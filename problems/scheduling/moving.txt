@@ -1,0 +1,12 @@
+We are moving house and have six jobs: Pack, Paint, Move, Clean, Unpack and Internet. Days are numbered from 1.
+
+1. We have 5 days.
+2. We can only manage 2 jobs a day.
+3. The new flat has to be painted before the furniture moves in.
+4. Everything must be packed before the move.
+5. We unpack after the move, of course.
+6. The old flat is cleaned once we've moved out.
+7. The internet technician only comes on day 3.
+8. Painting must be finished by day 2.
+
+Goal: Unpack as early as possible.

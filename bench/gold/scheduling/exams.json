@@ -1,0 +1,91 @@
+{
+  "id": "exams",
+  "domain": "exam timetable",
+  "unit": "day",
+  "tasks": [
+    "Math",
+    "Physics",
+    "Chemistry",
+    "Biology",
+    "History",
+    "English"
+  ],
+  "intro": "We are planning the exam session for six exams: Math, Physics, Chemistry, Biology, History and English. Days are numbered from 1.",
+  "requirements": [
+    {
+      "text": "The session lasts 4 days.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "No more than 2 exams can be held on the same day.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Math and Physics share most students, so they can't be on the same day.",
+      "gold": [
+        [
+          "apart",
+          "Math",
+          "Physics"
+        ]
+      ]
+    },
+    {
+      "text": "Chemistry has to come after Math.",
+      "gold": [
+        [
+          "precedes",
+          "Math",
+          "Chemistry"
+        ]
+      ]
+    },
+    {
+      "text": "Biology and Chemistry are taught together, so their exams are on the same day.",
+      "gold": [
+        [
+          "same_step",
+          "Biology",
+          "Chemistry"
+        ]
+      ]
+    },
+    {
+      "text": "English must be done by day 2.",
+      "gold": [
+        [
+          "by",
+          "English",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "History is on day 1, when the big hall is free.",
+      "gold": [
+        [
+          "at",
+          "History",
+          1
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "We'd like Physics as late as possible.",
+    "gold": [
+      "latest",
+      "Physics"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+A translation agency has three documents to translate this week, a Contract, a Manual and a Leaflet, and four translators, Iris, Jon, Kemal and Lea. The hours each translator needs for each document are: Iris: Contract 6, Manual 8, Leaflet 5. Jon: Contract 4, Manual 6, Leaflet 7. Kemal: Contract 7, Manual 5, Leaflet 6. Lea: Contract 5, Manual 7, Leaflet 4.
+
+1. Every document is translated by exactly one translator.
+2. A translator takes at most one document.
+3. Jon doesn't translate legal texts, so he can't take the Contract.
+4. Iris and Lea are both needed on another project: at most one of them can take a document.
+
+Goal: As few hours of work as possible in total.

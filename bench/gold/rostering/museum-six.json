@@ -1,0 +1,149 @@
+{
+ "id": "museum-six",
+ "domain": "rostering",
+ "people": [
+  "Gil",
+  "Hal",
+  "Ivy",
+  "Jo",
+  "Kai",
+  "Lou"
+ ],
+ "shifts": [
+  "SatMorning",
+  "SatAfternoon",
+  "SatEvening",
+  "SunMorning",
+  "SunAfternoon",
+  "SunEvening"
+ ],
+ "intro": "Six guards, Gil, Hal, Ivy, Jo, Kai and Lou, watch the museum over the weekend. The shifts are SatMorning, SatAfternoon, SatEvening, SunMorning, SunAfternoon and SunEvening.",
+ "requirements": [
+  {
+   "text": "Each shift needs exactly two guards.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "satmorning",
+       "satafternoon",
+       "satevening",
+       "sunmorning",
+       "sunafternoon",
+       "sunevening"
+      ]
+     }
+    },
+    {
+     "form": "S has_at_most N",
+     "args": {
+      "N": 2,
+      "S": [
+       "satmorning",
+       "satafternoon",
+       "satevening",
+       "sunmorning",
+       "sunafternoon",
+       "sunevening"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody works two shifts on the same day.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "satmorning",
+       "satafternoon",
+       "satevening"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "sunmorning",
+       "sunafternoon",
+       "sunevening"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody works Saturday evening and then Sunday morning.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "satevening",
+       "sunmorning"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Jo only works afternoons.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "jo"
+      ],
+      "S": [
+       "satmorning",
+       "satevening",
+       "sunmorning",
+       "sunevening"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Kai must work Saturday evening.",
+   "gold": [
+    {
+     "form": "P works S",
+     "args": {
+      "P": [
+       "kai"
+      ],
+      "S": [
+       "satevening"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Gil and Hal never work together.",
+   "gold": [
+    {
+     "form": "P apart Q",
+     "args": {
+      "P": "gil",
+      "Q": "hal"
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Spread the shifts as evenly as possible.",
+  "gold": {
+   "args": {},
+   "form": "balance"
+  }
+ }
+}

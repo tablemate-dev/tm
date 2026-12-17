@@ -1,0 +1,10 @@
+Our call center has six agents, Ava, Bo, Cy, Di, Ed and Flo, and one shift per weekday: Mon, Tue, Wed, Thu and Fri.
+
+1. We need at least three agents on Monday and Friday, and two on the other days.
+2. Never more than three agents on a day: the room is small.
+3. Everyone works at least two days and at most three.
+4. We need a Spanish speaker every day, and only Bo and Flo speak Spanish.
+5. Ava and Cy share a car, so they work the same days.
+6. Di is only available from Wednesday to Friday.
+
+Goal: Ed should work as little as possible.

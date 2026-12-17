@@ -1,0 +1,91 @@
+{
+  "id": "wedding",
+  "domain": "event preparation",
+  "unit": "week",
+  "tasks": [
+    "Venue",
+    "Invitations",
+    "Catering",
+    "Cake",
+    "Music",
+    "Decorations"
+  ],
+  "intro": "We have six things to organise for our wedding: Venue, Invitations, Catering, Cake, Music and Decorations. Weeks are numbered from 1.",
+  "requirements": [
+    {
+      "text": "We have 4 weeks left.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "We can handle 2 things a week, no more.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "The venue has to be booked before we send the invitations.",
+      "gold": [
+        [
+          "precedes",
+          "Venue",
+          "Invitations"
+        ]
+      ]
+    },
+    {
+      "text": "Catering and the cake come from the same bakery, so we sort them out in the same week.",
+      "gold": [
+        [
+          "same_step",
+          "Catering",
+          "Cake"
+        ]
+      ]
+    },
+    {
+      "text": "Decorations happen in the last week, week 4.",
+      "gold": [
+        [
+          "at",
+          "Decorations",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "The band must be booked by week 2.",
+      "gold": [
+        [
+          "by",
+          "Music",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Invitations go out no later than week 2.",
+      "gold": [
+        [
+          "by",
+          "Invitations",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Leave the cake as late as possible.",
+    "gold": [
+      "latest",
+      "Cake"
+    ]
+  }
+}

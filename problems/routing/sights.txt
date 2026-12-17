@@ -1,0 +1,9 @@
+A tourist walks from the Hotel to the Station and sees five sights on the way: the Castle, the Bridge, the Museum, the Market and the Park. The walking times in minutes are: Hotel-Castle 10, Hotel-Bridge 6, Hotel-Museum 8, Hotel-Market 12, Hotel-Park 9, Castle-Bridge 5, Castle-Museum 7, Castle-Market 9, Castle-Park 11, Bridge-Museum 4, Bridge-Market 8, Bridge-Park 6, Museum-Market 5, Museum-Park 7, Market-Park 4, Castle-Station 14, Bridge-Station 10, Museum-Station 9, Market-Station 6, Park-Station 5. Times are the same in both directions.
+
+1. Every sight is seen exactly once.
+2. The walk starts at the Hotel and ends at the Station.
+3. The Museum is seen before the Market.
+4. The Market is one of the last two sights.
+5. The Castle is seen right after the Bridge.
+
+Goal: The shortest walk in total.

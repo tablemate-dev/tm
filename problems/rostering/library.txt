@@ -1,0 +1,9 @@
+Our library desk is staffed by Kim, Lee and Mia over the weekend. The shifts are SatAM, SatPM, SunAM and SunPM.
+
+1. Every shift needs at least one person.
+2. Mia can't work on Sunday.
+3. Nobody works both shifts of the same day.
+4. Kim and Lee never work together.
+5. Everyone works at most two shifts.
+
+Goal: Spread the shifts as evenly as possible.

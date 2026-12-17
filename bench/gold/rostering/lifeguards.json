@@ -1,0 +1,135 @@
+{
+ "id": "lifeguards",
+ "domain": "rostering",
+ "people": [
+  "Ana",
+  "Bea",
+  "Cal",
+  "Dan"
+ ],
+ "shifts": [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun"
+ ],
+ "intro": "Four lifeguards, Ana, Bea, Cal and Dan, cover the pool for a week, one shift a day: Mon, Tue, Wed, Thu, Fri, Sat and Sun.",
+ "requirements": [
+  {
+   "text": "At least one lifeguard every day, and two on Saturday and Sunday.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 1,
+      "S": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri",
+       "sat",
+       "sun"
+      ]
+     }
+    },
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "sat",
+       "sun"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Each lifeguard works between two and three days.",
+   "gold": [
+    {
+     "form": "P works_at_least N",
+     "args": {
+      "N": 2,
+      "P": [
+       "ana",
+       "bea",
+       "cal",
+       "dan"
+      ]
+     }
+    },
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 3,
+      "P": [
+       "ana",
+       "bea",
+       "cal",
+       "dan"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Ana and Bea must not be on duty on the same day.",
+   "gold": [
+    {
+     "form": "P apart Q",
+     "args": {
+      "P": "ana",
+      "Q": "bea"
+     }
+    }
+   ]
+  },
+  {
+   "text": "Cal is away from Monday to Wednesday.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "cal"
+      ],
+      "S": [
+       "mon",
+       "tue",
+       "wed"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Dan works the whole weekend.",
+   "gold": [
+    {
+     "form": "P works S",
+     "args": {
+      "P": [
+       "dan"
+      ],
+      "S": [
+       "sat",
+       "sun"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Spread the days as evenly as possible.",
+  "gold": {
+   "args": {},
+   "form": "balance"
+  }
+ }
+}

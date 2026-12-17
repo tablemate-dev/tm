@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "nlp4lp",
+ "identifier": "nlp4lp_66",
+ "name": "Traveling Salesman Problem",
+ "sense": "min",
+ "objective": 1256
+}

@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "nlp4lp",
+ "identifier": "nlp4lp_64",
+ "name": "Consultant Assignment Optimization",
+ "sense": "min",
+ "objective": 290
+}

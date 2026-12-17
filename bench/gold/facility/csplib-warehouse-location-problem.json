@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "csplib",
+ "identifier": "CSPLib_34",
+ "name": "Warehouse Location Problem",
+ "sense": "min",
+ "objective": 383
+}

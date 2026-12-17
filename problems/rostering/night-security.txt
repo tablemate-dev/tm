@@ -1,0 +1,5 @@
+Three guards, Mo, Nia and Oz, cover the warehouse for four nights: Night1, Night2, Night3 and Night4.
+
+1. At least two guards every night.
+2. Nobody works two nights in a row.
+3. Oz can't do Night1.

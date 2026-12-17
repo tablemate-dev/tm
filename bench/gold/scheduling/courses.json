@@ -1,0 +1,93 @@
+{
+  "id": "courses",
+  "domain": "study plan",
+  "unit": "semester",
+  "tasks": [
+    "Calc1",
+    "Calc2",
+    "DiffEq",
+    "Prog1",
+    "Prog2",
+    "Discrete",
+    "Algo",
+    "Thesis"
+  ],
+  "intro": "I'm planning my degree: eight courses, Calc1, Calc2, DiffEq, Prog1, Prog2, Discrete, Algo and Thesis. Semesters are numbered from 1.",
+  "requirements": [
+    {
+      "text": "I want to graduate in 4 semesters.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "I can take at most 3 courses per semester.",
+      "gold": [
+        [
+          "capacity",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "Calc2 requires Calc1.",
+      "gold": [
+        [
+          "precedes",
+          "Calc1",
+          "Calc2"
+        ]
+      ]
+    },
+    {
+      "text": "DiffEq requires Calc2.",
+      "gold": [
+        [
+          "precedes",
+          "Calc2",
+          "DiffEq"
+        ]
+      ]
+    },
+    {
+      "text": "Prog2 requires Prog1.",
+      "gold": [
+        [
+          "precedes",
+          "Prog1",
+          "Prog2"
+        ]
+      ]
+    },
+    {
+      "text": "Algo requires both Prog2 and Discrete.",
+      "gold": [
+        [
+          "needs",
+          "Algo",
+          [
+            "Prog2",
+            "Discrete"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "The thesis can only be done after Algo and DiffEq.",
+      "gold": [
+        [
+          "needs",
+          "Thesis",
+          [
+            "Algo",
+            "DiffEq"
+          ]
+        ]
+      ]
+    }
+  ],
+  "goal": null
+}

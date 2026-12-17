@@ -1,0 +1,85 @@
+{
+  "id": "lab",
+  "domain": "lab experiments",
+  "unit": "day",
+  "tasks": [
+    "E1",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6"
+  ],
+  "intro": "I have six lab experiments to run, E1 to E6, on days numbered from 1.",
+  "requirements": [
+    {
+      "text": "I have the lab for 3 days.",
+      "gold": [
+        [
+          "horizon",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "There is one microscope, enough for 2 experiments a day.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "E1 and E2 use the same fresh sample, so they run on the same day.",
+      "gold": [
+        [
+          "same_step",
+          "E1",
+          "E2"
+        ]
+      ]
+    },
+    {
+      "text": "E3 uses the results of E1.",
+      "gold": [
+        [
+          "precedes",
+          "E1",
+          "E3"
+        ]
+      ]
+    },
+    {
+      "text": "E4 and E3 can't run on the same day.",
+      "gold": [
+        [
+          "apart",
+          "E3",
+          "E4"
+        ]
+      ]
+    },
+    {
+      "text": "E5 must run on day 1.",
+      "gold": [
+        [
+          "at",
+          "E5",
+          1
+        ]
+      ]
+    },
+    {
+      "text": "E6 can only run after E4.",
+      "gold": [
+        [
+          "precedes",
+          "E4",
+          "E6"
+        ]
+      ]
+    }
+  ],
+  "goal": null
+}

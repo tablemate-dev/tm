@@ -1,0 +1,29 @@
+You are responsible for organizing a fleet of delivery trucks to transport a set of 10 packages to their respective destinations. Each package has a fixed weight of 28 units, and each truck has a maximum capacity of 100 units. Your goal is to minimize the number of trucks used while ensuring that all packages are delivered and that no truck exceeds its capacity.
+
+#### Key Details:
+1. **Packages and Trucks**:  
+   - There are 10 packages, each weighing exactly 28 units.  
+   - There are 10 trucks available, each with a maximum capacity of 100 units.  
+
+2. **Objective**:  
+   - Minimize the total number of trucks used to deliver all packages.  
+
+3. **Constraints**:  
+   - Each package must be assigned to exactly one truck.  
+   - The total weight of packages assigned to any truck cannot exceed its capacity of 100 units.  
+
+#### Decisions to Make:  
+- Determine which packages are assigned to which trucks.  
+- Decide which trucks are used (a truck is considered "used" if it carries at least one package).  
+
+#### Numerical Parameters:  
+- Package weight: 28 units (same for all packages).  
+- Truck capacity: 100 units (same for all trucks).  
+
+#### Example of Feasibility:  
+- A single truck can carry up to 3 packages (3 × 28 = 84 units), but not 4 packages (4 × 28 = 112 units), as this would exceed the truck's capacity.  
+
+#### Goal:  
+Find the optimal assignment of packages to trucks such that the total number of trucks used is minimized, all packages are delivered, and no truck exceeds its capacity.  
+
+This problem requires careful planning to ensure efficient use of resources while meeting all delivery requirements.

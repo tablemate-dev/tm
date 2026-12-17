@@ -1,0 +1,9 @@
+I have to schedule the release of 5 software modules (Auth, Billing, Core, UI, Analytics) in sprints numbered from 1.
+
+1. Everything must be released within 3 sprints.
+2. Core must be done before Auth and Billing.
+3. UI needs both Auth and Core.
+4. Analytics cannot be in the same sprint as Billing (they use the same team).
+5. I can do at most 2 modules per sprint.
+
+Goal: I want Analytics finished as early as possible.

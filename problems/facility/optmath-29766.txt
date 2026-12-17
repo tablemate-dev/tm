@@ -1,0 +1,30 @@
+Facility Location for Maximum Dispersion
+
+You are tasked with selecting the optimal locations for setting up **2 facilities** out of **4 potential sites** (labeled as Node 0, Node 1, Node 2, and Node 3) to maximize the **dispersion** between the selected facilities. Dispersion is measured by the **distance** between pairs of facilities, with higher distances being more desirable. The distances between the sites are as follows:
+
+- **Node 0 and Node 1**: 15 units  
+- **Node 0 and Node 2**: 13 units  
+- **Node 0 and Node 3**: 13 units  
+- **Node 1 and Node 0**: 10 units  
+- **Node 1 and Node 2**: 13 units  
+- **Node 1 and Node 3**: 17 units  
+- **Node 2 and Node 0**: 18 units  
+- **Node 2 and Node 1**: 10 units  
+- **Node 2 and Node 3**: 15 units  
+- **Node 3 and Node 0**: 11 units  
+- **Node 3 and Node 1**: 17 units  
+- **Node 3 and Node 2**: 17 units  
+
+Your goal is to **maximize the total dispersion** between the selected facilities. However, the selection must adhere to the following rules:
+
+1. **Selection Constraint**: Exactly **2 facilities** must be selected from the 4 potential sites.  
+2. **Pairwise Activation Rules**:  
+   - A pair of facilities (e.g., Node 0 and Node 1) can only contribute to the total dispersion if **both facilities in the pair are selected**.  
+   - If only one facility in a pair is selected, that pair cannot contribute to the dispersion.  
+   - If neither facility in a pair is selected, the pair also cannot contribute to the dispersion.  
+
+For example:  
+- If **Node 0** and **Node 1** are both selected, their dispersion of **15 units** is added to the total.  
+- If **Node 0** is selected but **Node 1** is not, the pair (Node 0, Node 1) does not contribute to the total dispersion.  
+
+Your task is to determine which **2 facilities** to select to maximize the total dispersion while satisfying all the constraints.

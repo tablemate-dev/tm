@@ -1,0 +1,20 @@
+In a logistics and transportation scenario, a shipping company is tasked with selecting a subset of items to load onto a cargo ship for delivery. The ship has a maximum weight capacity of 23,820 units. There are 13 items available for shipment, each with a specific value and weight. The company aims to maximize the total value of the selected items while ensuring that the combined weight does not exceed the ship’s capacity.  
+
+Each item has the following attributes:  
+- **Item 0**: Value of 564 units, weight of 3,683 units.  
+- **Item 1**: Value of 369 units, weight of 3,168 units.  
+- **Item 2**: Value of 967 units, weight of 2,946 units.  
+- **Item 3**: Value of 243 units, weight of 2,290 units.  
+- **Item 4**: Value of 334 units, weight of 1,835 units.  
+- **Item 5**: Value of 107 units, weight of 1,845 units.  
+- **Item 6**: Value of 815 units, weight of 3,255 units.  
+- **Item 7**: Value of 999 units, weight of 2,229 units.  
+- **Item 8**: Value of 202 units, weight of 4,033 units.  
+- **Item 9**: Value of 279 units, weight of 2,518 units.  
+- **Item 10**: Value of 490 units, weight of 1,666 units.  
+- **Item 11**: Value of 556 units, weight of 732 units.  
+- **Item 12**: Value of 932 units, weight of 3,829 units.  
+
+The decision to be made is whether to include each item in the shipment. An item can either be fully included or excluded; partial selections are not allowed. The primary objective is to maximize the total value of the selected items. However, the total weight of the selected items must not exceed the ship’s capacity of 23,820 units.  
+
+This problem requires careful consideration of the trade-offs between the value and weight of each item to ensure the most valuable combination is selected without overloading the ship.

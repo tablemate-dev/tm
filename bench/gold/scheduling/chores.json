@@ -1,0 +1,70 @@
+{
+  "id": "chores",
+  "domain": "household",
+  "unit": "day",
+  "tasks": [
+    "Laundry",
+    "Dishes",
+    "Shopping",
+    "Cooking"
+  ],
+  "intro": "I have four chores, Laundry, Dishes, Shopping and Cooking, to fit into days numbered from 1.",
+  "requirements": [
+    {
+      "text": "Everything has to be done within 3 days.",
+      "gold": [
+        [
+          "horizon",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "At most 2 chores a day.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "I can only cook once the shopping is done.",
+      "gold": [
+        [
+          "precedes",
+          "Shopping",
+          "Cooking"
+        ]
+      ]
+    },
+    {
+      "text": "Laundry and dishes on different days.",
+      "gold": [
+        [
+          "apart",
+          "Laundry",
+          "Dishes"
+        ]
+      ]
+    },
+    {
+      "text": "The dishes have to be done by day 2.",
+      "gold": [
+        [
+          "by",
+          "Dishes",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Cooking as early as possible.",
+    "gold": [
+      "earliest",
+      "Cooking"
+    ]
+  },
+  "model": "1 :: forall(task(T), day(T) #=< 3).\n2 :: forall(D in 1..4, count(task(T), day(T) #= D) #=< 2).\n3 :: day(shopping) #< day(cooking).\n4 :: day(laundry) #\\= day(dishes).\n5 :: day(dishes) #=< 2.\ngoal :: minimize(day(cooking)).\n"
+}

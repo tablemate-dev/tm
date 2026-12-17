@@ -1,0 +1,88 @@
+{
+  "name": "tablemate",
+  "displayName": "tablemate",
+  "description": "Syntax and semantic highlighting for tablemate models (.tm)",
+  "version": "0.1.0",
+  "publisher": "mauro-di-nuzzo",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MauroDiNuzzo/tablemate.git"
+  },
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:tablemate"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "tablemate",
+        "aliases": [
+          "tablemate",
+          "tm"
+        ],
+        "extensions": [
+          ".tm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "tablemate",
+        "scopeName": "source.tablemate",
+        "path": "./syntaxes/tablemate.tmLanguage.json"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "table",
+        "superType": "type",
+        "description": "A table, named by TABLE"
+      },
+      {
+        "id": "define",
+        "superType": "enumMember",
+        "description": "A name of the model, named by GLOBAL"
+      },
+      {
+        "id": "column",
+        "superType": "property",
+        "description": "A column, named by KNOWN or UNKNOWN"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "tablemate",
+        "scopes": {
+          "table": [
+            "entity.name.type.table.tablemate"
+          ],
+          "define": [
+            "entity.name.constant.define.tablemate"
+          ],
+          "column": [
+            "variable.other.property.column.tablemate"
+          ],
+          "variable": [
+            "variable.other.row.tablemate"
+          ]
+        }
+      }
+    ],
+    "configurationDefaults": {
+      "[tablemate]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1"
+  }
+}

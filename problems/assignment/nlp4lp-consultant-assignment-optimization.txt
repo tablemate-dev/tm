@@ -1,0 +1,13 @@
+A company has several projects to be done by a fixed number of consultants. Each consultant may be assigned up to a maximum number of projects. Hiring consultants incurs a fixed cost and there is an additional cost incurred for assigning specific consultants to specific projects. Determine the assignment of consultants to projects that minimize the total cost.
+
+Data:
+- Number of projects (I): 5
+- Number of Consultants (J): 3
+- Fixed cost for project j (FixedCosts): 100, 150, 135
+- Additional cost for assigning consultant i to project j (AdditionalCosts): 
+  10, 12, 20
+  10, 8, 12
+  15, 8, 20
+  10, 6, 15
+  8, 10, 15
+- Maximum number of projects that can be assigned to a consultant (MaxProjectsPerConsultant): 3

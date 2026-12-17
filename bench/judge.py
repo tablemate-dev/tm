@@ -1,0 +1,484 @@
+"""Judging a tablemate model against the gold engine.
+
+    python -m bench.judge MODEL.tm...         each model against its problem's gold encoding
+    python -m bench.judge --references        every reference model in ../models
+
+The model is exported by export.pl (rows, CLP(FD)'s residual goals per numbered constraint, the
+objective, and the model's own answer), its rows are mapped onto the gold engine's variables by
+the names the text uses, and its constraints are translated into CPMpy. Then:
+
+    answer_ok         the model's answer is right: a plan that meets every gold requirement and
+                      reaches the gold optimum, or "no plan" with a conflict minimal in gold
+    model_ok          the whole model admits exactly the gold plans (on the requirements gold
+                      can meet together, when there is no plan), and has an objective exactly
+                      when the request has a goal
+    requirements_ok   how many numbered constraints admit exactly the plans of their gold
+                      requirement, on the table's domains
+
+Auxiliary variables (sums, counts, maxima) are defined by the chosen values; their definitions
+are kept as hard constraints and only the rest of a constraint is negated when looking for a
+plan that one side admits and the other does not.
+"""
+import json
+import re
+import subprocess
+import sys
+from itertools import count
+from pathlib import Path
+
+import cpmpy as cp
+
+from . import gold as G
+
+ROOT = Path(__file__).resolve().parent.parent
+EXPORT = Path(__file__).resolve().parent / "export.pl"
+MODELS = ROOT / "models"
+BIG = 10_000
+
+
+class Unjudgeable(Exception):
+    """The model can't be compared with gold (its table doesn't keep the text's names, or it
+    uses a CLP(FD) constraint the judge does not translate)."""
+
+
+# --- exporting --------------------------------------------------------------------------
+
+def export(path, timeout=300):
+    try:
+        out = subprocess.run(["swipl", str(EXPORT), "--", str(path)], capture_output=True, text=True,
+                             timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "error": f"the model took more than {timeout} s to translate and solve"}
+    try:
+        return json.loads(out.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        return {"status": "error", "error": (out.stderr or out.stdout).strip()[-800:]}
+
+
+def problem_of(path):
+    """The problem a reference model encodes: models/rostering/ward.tm is rostering/ward."""
+    path = Path(path)
+    pid = path.stem.replace("_", "-")
+    return G.load(path.parent.name, "library" if pid == "library-desk" else pid)
+
+
+def resolve_requirements(problem, exported):
+    """Map quoted requirement labels to the numbered gold requirements (a collection's problem has
+    none: its labels are free)."""
+    if exported.get("status") != "ok" or isinstance(problem, G.AnswerProblem):
+        return exported
+    requirements = {
+        int(number): text.strip()
+        for number, text in re.findall(r"^(\d+)\.\s+([^\n]+)", problem.text(), re.M)
+    }
+
+    def normalized(text):
+        return " ".join(re.findall(r"\w+", text.casefold()))
+
+    def number(label):
+        if isinstance(label, int) or label.isdecimal():
+            return int(label)
+        matches = [n for n, text in requirements.items() if normalized(text) == normalized(label)]
+        if len(matches) != 1:
+            raise ValueError(f'quoted requirement {label!r} matches {len(matches)} requirements; '
+                             "copy the exact requirement text")
+        return matches[0]
+
+    try:
+        mapped = {}
+        labels = {}
+        for label, block in exported["constraints"].items():
+            n = number(label)
+            if str(n) in mapped:
+                raise ValueError(f"requirement {n} has different labels; repeat exactly the same text")
+            mapped[str(n)] = block
+            labels[label] = n
+        answer = exported["answer"].copy()
+        if answer.get("status") == "unsat":
+            answer["conflict"] = [labels.get(str(label), label) for label in answer["conflict"]]
+        return {**exported, "constraints": mapped, "answer": answer}
+    except ValueError as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+# --- rows onto gold variables ---------------------------------------------------------------
+
+def row_map(problem, rows):
+    """{row value id: gold decision name}, by the names in each row's given columns."""
+    if problem.domain == "scheduling":
+        entities = {"task": {G.normal(t): t for t in problem.raw["tasks"]}}
+    else:
+        entities = {"person": {G.normal(p): p.lower() for p in problem.raw["people"]},
+                    "shift": {G.normal(s): s.lower() for s in problem.raw["shifts"]}}
+    mapping = {}
+    for row in rows:
+        given = [c for c in row if not isinstance(c, dict)]
+        chosen = [c["v"] for c in row if isinstance(c, dict)]
+        if len(chosen) != 1:
+            raise Unjudgeable("each row must have exactly one chosen value to compare it with gold")
+        found = {}
+        for kind, names in entities.items():
+            hits = {names[G.normal(g)] for g in given if G.normal(g) in names}
+            if len(hits) != 1:
+                raise Unjudgeable(f"the row {given} must name exactly one {kind} of the text")
+            found[kind] = hits.pop()
+        key = found["task"] if problem.domain == "scheduling" else (found["person"], found["shift"])
+        if key in mapping.values():
+            raise Unjudgeable(f"two rows are for {key}")
+        mapping[chosen[0]] = key
+    names, _ = G.Gold(problem).variables()
+    if set(mapping.values()) != set(names):
+        raise Unjudgeable("the table must have one row for every decision of the request")
+    return mapping
+
+
+# --- residual goals into CPMpy ----------------------------------------------------------------
+
+class Block:
+    """The constraints of one export block (the table, a numbered constraint, the objective):
+    definitions of auxiliary variables, and restrictions."""
+
+    _ids = count()
+
+    def __init__(self, goals, rowvars, extra=None):
+        self._id = next(self._ids)
+        self.rowvars = rowvars
+        self.aux = {}
+        self.defs, self.restrictions = [], []
+        self.false = goals is False
+        if self.false:
+            return
+        defined = self._definitions(goals)
+        for g, used in zip(goals, defined):
+            if not used:
+                self.restrictions.append(self.boolean(g))
+        undefined = set(self.aux) - self._defined
+        if undefined:
+            raise Unjudgeable(f"auxiliary variables without a definition: {sorted(undefined)}")
+        self.extra = self.integer(extra) if extra is not None else None
+
+    # definitions: aux #= Expr, Expr #<==> aux, global_cardinality's counts
+    def _definitions(self, goals):
+        self._defined = set()
+        used = []
+        for g in goals:
+            used.append(self._definition(g))
+        return used
+
+    def _definition(self, g):
+        f, a = g.get("f"), g.get("a", [])
+        if f in ("#=", "#<==>"):
+            for left, right in ((a[0], a[1]), (a[1], a[0])):
+                if self._is_new_aux(left) and left["v"] not in _vars(right):
+                    self._defined.add(left["v"])
+                    v = self.var(left)
+                    self.defs.append(v == (self.integer(right) if f == "#=" else self.boolean(right)))
+                    return True
+            # a linear equation that introduces an auxiliary, once (E + 12 #= D + C + B + A)
+            if f == "#=":
+                once = [n for n, k in _occurrences(g).items()
+                        if k == 1 and n.startswith("a") and n not in self._defined]
+                if once:
+                    self._defined.add(once[0])
+                    self.defs.append(self.integer(a[0]) == self.integer(a[1]))
+                    return True
+            return False
+        if f == "element" and (self._is_new_aux(a[0]) or self._is_new_aux(a[2])):
+            # element(I, List, V): V is the I-th of List (from 1). It defines V, or I when the
+            # list's values are distinct (a row found through a chosen value).
+            for t in (a[0], a[2]):
+                if self._is_new_aux(t):
+                    self._defined.add(t["v"])
+            self.defs.append(self._index_in_range(a[0], a[1]) & (self._element(a[0], a[1]) == self.integer(a[2])))
+            return True
+        if f == "tuples_in":
+            # tuples_in([[I, K1, ...]], Tuples): a row found through chosen values; defines I
+            for t in a[0]["list"][0]["list"]:
+                if self._is_new_aux(t):
+                    self._defined.add(t["v"])
+            self.defs.append(self._tuples(a[0], a[1]))
+            return True
+        if f == "global_cardinality":
+            values = [self.integer(x) for x in a[0]["list"]]
+            leftover = False
+            for pair in a[1]["list"]:
+                value, count = pair["a"]
+                expr = cp.Count(values, value)
+                if self._is_new_aux(count):
+                    self._defined.add(count["v"])
+                    self.defs.append(self.var(count) == expr)
+                else:
+                    self.restrictions.append(expr == self.integer(count))
+                    leftover = True
+            return True
+        return False
+
+    def _element(self, index, items):
+        return cp.cpm_array([self.integer(x) for x in items["list"]])[self.integer(index) - 1]
+
+    def _tuples(self, variables, tuples):
+        return cp.all([cp.Table([self.integer(x) for x in vs["list"]], [[int(x) for x in t["list"]] for t in tuples["list"]])
+                       for vs in variables["list"]])
+
+    def _index_in_range(self, index, items):
+        i = self.integer(index)
+        return (i >= 1) & (i <= len(items["list"]))
+
+    def _is_new_aux(self, t):
+        return isinstance(t, dict) and "v" in t and t["v"].startswith("a") and t["v"] not in self._defined
+
+    def var(self, t):
+        name = t["v"]
+        if name.startswith("r"):
+            return self.rowvars[name]
+        if name not in self.aux:
+            self.aux[name] = cp.intvar(-BIG, BIG, name=f"aux_{self._id}_{name}")
+        return self.aux[name]
+
+    def integer(self, t):
+        if isinstance(t, int):
+            return t
+        if "v" in t:
+            return self.var(t)
+        if "f" not in t:
+            raise Unjudgeable(f"unexpected term {t}")
+        f, a = t["f"], t["a"]
+        if f in _COMPARISONS or f in _LOGIC or f == "in":
+            return self.boolean(t)
+        x = [self.integer(y) for y in a]
+        if f == "+":
+            return x[0] + x[1]
+        if f == "-":
+            return -x[0] if len(x) == 1 else x[0] - x[1]
+        if f == "*":
+            return x[0] * x[1]
+        if f == "abs":
+            return cp.abs(x[0])
+        if f == "max":
+            return cp.max(x)
+        if f == "min":
+            return cp.min(x)
+        raise Unjudgeable(f"the judge does not translate {f}/{len(a)}")
+
+    def boolean(self, t):
+        if isinstance(t, int) or "v" in t:
+            return self.integer(t) == 1
+        f, a = t["f"], t["a"]
+        if f in _COMPARISONS:
+            return _COMPARISONS[f](self.integer(a[0]), self.integer(a[1]))
+        if f == "#\\" and len(a) == 1:
+            return ~self.boolean(a[0])
+        if f in _LOGIC:
+            x, y = self.boolean(a[0]), self.boolean(a[1])
+            return _LOGIC[f](x, y)
+        if f == "in":
+            return _in_domain(self.integer(a[0]), a[1])
+        if f == "tuples_in":
+            return self._tuples(a[0], a[1])
+        if f == "element":
+            return self._index_in_range(a[0], a[1]) & (self._element(a[0], a[1]) == self.integer(a[2]))
+        if f in ("all_distinct", "all_different"):
+            return cp.AllDifferent([self.integer(y) for y in a[0]["list"]])
+        if f == "global_cardinality":
+            values = [self.integer(y) for y in a[0]["list"]]
+            return cp.all([cp.Count(values, p["a"][0]) == self.integer(p["a"][1]) for p in a[1]["list"]])
+        raise Unjudgeable(f"the judge does not translate {f}/{len(a)}")
+
+    def holds(self):
+        """The block as one boolean, given its definitions."""
+        if self.false:
+            return cp.BoolVal(False)
+        return cp.all(self.restrictions) if self.restrictions else cp.BoolVal(True)
+
+
+_COMPARISONS = {"#=": lambda x, y: x == y, "#\\=": lambda x, y: x != y, "#<": lambda x, y: x < y,
+                "#>": lambda x, y: x > y, "#=<": lambda x, y: x <= y, "#>=": lambda x, y: x >= y}
+_LOGIC = {"#<==>": lambda x, y: x == y, "#==>": lambda x, y: (~x) | y, "#<==": lambda x, y: x | (~y),
+          "#\\/": lambda x, y: x | y, "#/\\": lambda x, y: x & y, "#\\": lambda x, y: x != y}
+
+
+def _occurrences(t, counts=None):
+    counts = {} if counts is None else counts
+    if isinstance(t, dict):
+        if "v" in t:
+            counts[t["v"]] = counts.get(t["v"], 0) + 1
+        for x in t.get("a", []) + t.get("list", []):
+            _occurrences(x, counts)
+    return counts
+
+
+def _vars(t):
+    if isinstance(t, dict):
+        if "v" in t:
+            return {t["v"]}
+        return set().union(*(_vars(x) for x in t.get("a", []) + t.get("list", [])))
+    return set()
+
+
+def _intervals(d):
+    if isinstance(d, int):
+        return [(d, d)]
+    f, a = d["f"], d["a"]
+    if f == "..":
+        low, high = (None if isinstance(x, dict) else x for x in a)
+        return [(low, high)]
+    if f == "\\/":
+        return _intervals(a[0]) + _intervals(a[1])
+    raise Unjudgeable(f"unexpected domain {d}")
+
+
+def _in_domain(x, d):
+    parts = []
+    for low, high in _intervals(d):
+        conds = ([x >= low] if low is not None else []) + ([x <= high] if high is not None else [])
+        parts.append(cp.all(conds) if conds else cp.BoolVal(True))
+    return cp.any(parts)
+
+
+# --- comparisons ---------------------------------------------------------------------------
+
+def _sat(constraints):
+    return bool(cp.Model([c for c in constraints if c is not True]).solve(solver="ortools"))
+
+
+def same_plans(hard, gold_constraints, blocks):
+    """Whether, under the hard constraints, the gold constraints and the blocks admit the same plans."""
+    defs = [d for b in blocks for d in b.defs]
+    mine = cp.all([b.holds() for b in blocks]) if blocks else cp.BoolVal(True)
+    theirs = cp.all(gold_constraints) if gold_constraints else cp.BoolVal(True)
+    return not _sat(hard + defs + [theirs, ~mine]) and not _sat(hard + defs + [mine, ~theirs])
+
+
+def judge_answer(problem, exported):
+    """A collection's problem: right when the model finds a plan with the gold's optimal value. Its
+    plan can't be checked (gold has the value only), nor its requirements (they aren't numbered)."""
+    score = {"usable": exported.get("status") == "ok", "answer_ok": False, "model_ok": None,
+             "requirements_ok": 0, "requirements": 0, "requirements_wrong": [], "plan_ok": None,
+             "optimal": None, "conflict_ok": None, "conflict": None, "objective_ok": None,
+             "unjudgeable": None, "numbers": None}
+    if not score["usable"]:
+        score["error"] = exported.get("error")
+        return score
+    objective = exported.get("objective")
+    score["objective_ok"] = objective is not None and objective.get("sense") == problem.goal["sense"]
+    answer = exported["answer"]
+    if answer.get("status") == "sat":
+        value = answer.get("objective")
+        score["optimal"] = value is not None and value == problem.objective
+        score["answer_ok"] = bool(score["optimal"] and score["objective_ok"])
+    elif answer.get("status") == "unsat":
+        score["conflict"] = answer.get("conflict")
+    return score
+
+
+def judge(problem, exported, facts=None, plan_only=False):
+    """The scores of an exported model; facts are the gold facts (cached across trials). plan_only:
+    its plan and answer only, whatever its labels (the benchmark's runs); otherwise also
+    requirement by requirement, its labels mapped to the request's numbers."""
+    if isinstance(problem, G.AnswerProblem):
+        return judge_answer(problem, exported)
+    if not plan_only:
+        exported = resolve_requirements(problem, exported)
+    if isinstance(problem, G.PyProblem):
+        from . import meaning
+        return meaning.judge(problem, exported, plan_only)
+    g = G.Gold(problem)
+    facts = facts or gold_facts(problem)
+    score = {"usable": exported.get("status") == "ok", "answer_ok": False, "model_ok": None if plan_only else False,
+             "requirements_ok": 0, "requirements": 0 if plan_only else len(problem.numbers), "plan_ok": None,
+             "optimal": None, "conflict_ok": None, "conflict": None, "objective_ok": None,
+             "unjudgeable": None, "numbers": None}
+    if not score["usable"]:
+        score["error"] = exported.get("error")
+        return score
+    if not plan_only:
+        numbers = sorted(int(n) for n in exported["constraints"])
+        if numbers != problem.numbers:
+            score["numbers"] = f"the model has constraints {numbers}, the request requirements {problem.numbers}"
+    score["objective_ok"] = (exported["objective"] is None) == (problem.goal is None)
+    answer = exported["answer"]
+    try:
+        mapping = row_map(problem, exported["rows"])
+    except Unjudgeable as e:
+        score["unjudgeable"] = str(e)
+        return score
+    # the answer
+    if answer["status"] == "sat":
+        ids = [c["v"] for row in exported["rows"] for c in row if isinstance(c, dict)]
+        values = {mapping[i]: v for i, v in zip(sorted(ids, key=lambda s: int(s[1:])), answer["values"])}
+        ok, value = g.check_values(values)
+        score["plan_ok"] = ok
+        if ok and problem.goal:
+            score["optimal"] = value == facts["optimum"]
+        score["answer_ok"] = ok and score["optimal"] is not False
+    elif answer["status"] == "unsat":
+        score["conflict"] = answer["conflict"]
+        score["answer_ok"] = not facts["has_plan"]
+        if not facts["has_plan"] and not plan_only:     # with free labels, the conflict can't be mapped
+            score["conflict_ok"] = g.is_minimal_conflict(answer["conflict"])
+    if plan_only:
+        return score
+    # the model
+    try:
+        names, structure = g.variables()
+        rowvars = {i: names[key] for i, key in mapping.items()}
+        table = Block(exported["table"]["goals"], rowvars)
+        hard = table.defs + [table.holds()]
+        blocks = {int(n): Block(b["goals"], rowvars) for n, b in exported["constraints"].items()}
+        wrong = [n for n in problem.numbers
+                 if not same_plans(hard, g.constraints(structure, [n]), [blocks[n]] if n in blocks else [])]
+        score["requirements_wrong"] = wrong
+        score["requirements_ok"] = len(problem.numbers) - len(wrong)
+        probe = facts["probe"]
+        whole = same_plans([], g.constraints(structure, probe),
+                           [table] + [blocks[n] for n in probe if n in blocks])
+        score["model_ok"] = whole and score["objective_ok"]
+    except Unjudgeable as e:
+        score["unjudgeable"] = str(e)
+    return score
+
+
+_FACTS = {}
+
+
+def gold_facts(problem):
+    if isinstance(problem, (G.PyProblem, G.AnswerProblem)):
+        return None
+    key = (problem.domain, problem.id)
+    if key not in _FACTS:
+        g = G.Gold(problem)
+        has_plan = g.feasible(problem.numbers)
+        _FACTS[key] = {"has_plan": has_plan, "optimum": g.optimum() if has_plan else None,
+                       "probe": g.relaxed()}
+    return _FACTS[key]
+
+
+def ok(score):
+    if score["requirements"] == 0:          # a collection's problem: judged by its answer
+        return bool(score["answer_ok"]) and not score["unjudgeable"]
+    return (score["answer_ok"] and score["model_ok"] and score["requirements_ok"] == score["requirements"]
+            and not score["numbers"] and not score["unjudgeable"])
+
+
+def main(argv):
+    paths = sorted(MODELS.glob("*/*.tm")) if argv == ["--references"] else [Path(a) for a in argv]
+    if not paths:
+        print(__doc__)
+        return 2
+    bad = 0
+    for path in paths:
+        try:
+            problem = problem_of(path)
+        except FileNotFoundError:
+            print(f"{path}: no gold problem (skipped)")
+            continue
+        score = judge(problem, export(path))
+        bad += not ok(score)
+        summary = {k: score[k] for k in ("answer_ok", "model_ok", "requirements_ok", "requirements")}
+        problems = {k: score[k] for k in ("error", "numbers", "unjudgeable") if score.get(k)}
+        print(f"{'ok ' if ok(score) else 'BAD'} {problem.domain}/{problem.id}: {summary} {problems or ''}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

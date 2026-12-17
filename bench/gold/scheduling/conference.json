@@ -1,0 +1,91 @@
+{
+  "id": "conference",
+  "domain": "conference program",
+  "unit": "session",
+  "tasks": [
+    "Keynote",
+    "TutorialA",
+    "TutorialB",
+    "TalkA",
+    "TalkB",
+    "Panel",
+    "Workshop"
+  ],
+  "intro": "We are building the program of a one-day conference with seven events: Keynote, TutorialA, TutorialB, TalkA, TalkB, Panel and Workshop. Sessions are numbered from 1.",
+  "requirements": [
+    {
+      "text": "The day has 4 sessions.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "There are only 2 rooms, so at most 2 events per session.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "The keynote opens the conference in session 1.",
+      "gold": [
+        [
+          "at",
+          "Keynote",
+          1
+        ]
+      ]
+    },
+    {
+      "text": "Both tutorials come after the keynote.",
+      "gold": [
+        [
+          "precedes",
+          "Keynote",
+          "TutorialA"
+        ],
+        [
+          "precedes",
+          "Keynote",
+          "TutorialB"
+        ]
+      ]
+    },
+    {
+      "text": "Alice gives TalkA and TalkB, so they must be in different sessions.",
+      "gold": [
+        [
+          "apart",
+          "TalkA",
+          "TalkB"
+        ]
+      ]
+    },
+    {
+      "text": "The panel closes the day in session 4.",
+      "gold": [
+        [
+          "at",
+          "Panel",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "The workshop builds on TutorialA, so it has to be later than it.",
+      "gold": [
+        [
+          "precedes",
+          "TutorialA",
+          "Workshop"
+        ]
+      ]
+    }
+  ],
+  "goal": null
+}

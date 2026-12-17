@@ -1,0 +1,8 @@
+A courier starts at the Depot, visits five shops, the Butcher, the Florist, the Grocer, the Chemist and the Tailor, and comes back to the Depot. The distances in km are: Depot-Butcher 4, Depot-Florist 3, Depot-Grocer 6, Depot-Chemist 7, Depot-Tailor 5, Butcher-Florist 2, Butcher-Grocer 5, Butcher-Chemist 6, Butcher-Tailor 4, Florist-Grocer 4, Florist-Chemist 5, Florist-Tailor 6, Grocer-Chemist 2, Grocer-Tailor 3, Chemist-Tailor 4. Distances are the same in both directions.
+
+1. Every shop is visited exactly once.
+2. The route starts and ends at the Depot.
+3. The Butcher comes before the Chemist.
+4. The Florist is one of the first two stops.
+
+Goal: The shortest route in total.

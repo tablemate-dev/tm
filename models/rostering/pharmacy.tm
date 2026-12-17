@@ -1,0 +1,39 @@
+# The pharmacy has two pharmacists, Pat and Ray, and three assistants, Sam, Tia and Uli. The shifts are MonAM, MonPM, TueAM and TuePM.
+#
+# 1. A pharmacist must be present on every shift.
+# 2. Each shift needs at least two staff in total.
+# 3. Nobody works more than two shifts.
+# 4. Pat only works in the afternoons.
+# 5. Ray has a training course on Tuesday afternoon.
+#
+# Goal: Spread the shifts as evenly as possible.
+
+GLOBAL pharmacists = (Pat, Ray)
+
+# One row per member of staff and shift; Works is 1 if they work that shift.
+TABLE roster
+  KNOWN   Staff              IN (Pat, Ray, Sam, Tia, Uli)
+  KNOWN   (Shift, Day, Part) IN ((MonAM, mon, am), (MonPM, mon, pm), (TueAM, tue, am), (TuePM, tue, pm))
+  UNKNOWN Works              IN 0..1
+
+CONSTRAINT "A pharmacist must be present on every shift."
+  FOREACH shift IN DOMAIN(roster.Shift)
+  MUSTBE SUM(roster[Shift = shift, Staff IN pharmacists].Works) >= 1
+
+CONSTRAINT "Each shift needs at least two staff in total."
+  FOREACH shift IN DOMAIN(roster.Shift)
+  MUSTBE SUM(roster[Shift = shift].Works) >= 2
+
+CONSTRAINT "Nobody works more than two shifts."
+  FOREACH staff IN DOMAIN(roster.Staff)
+  MUSTBE SUM(roster[Staff = staff].Works) <= 2
+
+CONSTRAINT "Pat only works in the afternoons."
+  FOREACH r IN roster[Staff = Pat, Part <> pm]
+  MUSTBE r.Works = 0
+
+CONSTRAINT "Ray has a training course on Tuesday afternoon."
+  MUSTBE roster[Staff = Ray, Shift = TuePM].Works = 0
+
+OBJECTIVE
+  MINIMIZE MAX(SUM(roster[Staff = staff].Works) FOR staff IN DOMAIN(roster.Staff))

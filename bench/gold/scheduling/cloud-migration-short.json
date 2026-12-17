@@ -1,0 +1,202 @@
+{
+  "id": "cloud-migration-short",
+  "domain": "cloud migration",
+  "unit": "window",
+  "tasks": [
+    "Network",
+    "IAM",
+    "Database",
+    "Cache",
+    "Queue",
+    "AuthSvc",
+    "Billing",
+    "API",
+    "Frontend",
+    "Monitoring",
+    "DNS"
+  ],
+  "intro": "We are migrating eleven services to the new cloud account: Network, IAM, Database, Cache, Queue, AuthSvc, Billing, API, Frontend, Monitoring and DNS. Each service moves in one maintenance window; windows are numbered from 1.",
+  "requirements": [
+    {
+      "text": "We have four maintenance windows.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "The ops team can migrate at most three services per window.",
+      "gold": [
+        [
+          "capacity",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "Network and IAM go first: no other service can move until both of them have.",
+      "gold": [
+        [
+          "needs",
+          "Database",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "Cache",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "Queue",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "AuthSvc",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "Billing",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "API",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "Frontend",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "Monitoring",
+          [
+            "Network",
+            "IAM"
+          ]
+        ],
+        [
+          "needs",
+          "DNS",
+          [
+            "Network",
+            "IAM"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "The database must be migrated before the cache, the queue and the billing service.",
+      "gold": [
+        [
+          "precedes",
+          "Database",
+          "Cache"
+        ],
+        [
+          "precedes",
+          "Database",
+          "Queue"
+        ],
+        [
+          "precedes",
+          "Database",
+          "Billing"
+        ]
+      ]
+    },
+    {
+      "text": "The API depends on AuthSvc, the database and the queue.",
+      "gold": [
+        [
+          "needs",
+          "API",
+          [
+            "AuthSvc",
+            "Database",
+            "Queue"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "The frontend can only switch once the API has moved.",
+      "gold": [
+        [
+          "precedes",
+          "API",
+          "Frontend"
+        ]
+      ]
+    },
+    {
+      "text": "DNS switches over together with the frontend.",
+      "gold": [
+        [
+          "same_step",
+          "DNS",
+          "Frontend"
+        ]
+      ]
+    },
+    {
+      "text": "Monitoring must not move in the same window as the database, nor in the same window as the API.",
+      "gold": [
+        [
+          "apart",
+          "Monitoring",
+          "Database"
+        ],
+        [
+          "apart",
+          "Monitoring",
+          "API"
+        ]
+      ]
+    },
+    {
+      "text": "Billing can't wait past window 3.",
+      "gold": [
+        [
+          "by",
+          "Billing",
+          3
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Get the frontend moved as early as possible.",
+    "gold": [
+      "earliest",
+      "Frontend"
+    ]
+  }
+}

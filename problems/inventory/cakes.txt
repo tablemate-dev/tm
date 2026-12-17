@@ -1,0 +1,9 @@
+A bakery plans how many cakes to bake on each of four days, Day1, Day2, Day3 and Day4. Customers want 3 cakes on Day1, 4 on Day2, 3 on Day3 and 2 on Day4. A cake can be sold on the day it is baked or kept for a later day. Baking a cake costs 2 euros on Day1, 3 on Day2, 2 on Day3 and 1 on Day4.
+
+1. Every day, the customers get all the cakes they want, from that day's baking or from the cakes kept.
+2. The oven bakes at most 6 cakes a day.
+3. At most 4 cakes can be kept overnight.
+4. The oven is serviced on Day3: no baking that day.
+5. No cakes are left at the end of Day4.
+
+Goal: Spend as little as possible on baking.

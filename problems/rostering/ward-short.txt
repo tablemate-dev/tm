@@ -1,0 +1,10 @@
+Five nurses, Ann, Ben, Cara, Dev and Eli, cover the ward from Monday to Wednesday, with a day shift (D) and a night shift (N) each day: MonD, MonN, TueD, TueN, WedD and WedN.
+
+1. Every shift needs at least two nurses.
+2. Each day shift must have at least one senior nurse; Ann and Cara are the seniors.
+3. Nobody can work a night shift and then the next day shift.
+4. Dev is on leave on Tuesday.
+5. Ben and Eli are trainees and must never be on the same shift.
+6. No one works more than two shifts.
+
+Goal: Spread the work as evenly as possible.

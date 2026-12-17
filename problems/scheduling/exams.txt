@@ -1,0 +1,11 @@
+We are planning the exam session for six exams: Math, Physics, Chemistry, Biology, History and English. Days are numbered from 1.
+
+1. The session lasts 4 days.
+2. No more than 2 exams can be held on the same day.
+3. Math and Physics share most students, so they can't be on the same day.
+4. Chemistry has to come after Math.
+5. Biology and Chemistry are taught together, so their exams are on the same day.
+6. English must be done by day 2.
+7. History is on day 1, when the big hall is free.
+
+Goal: We'd like Physics as late as possible.

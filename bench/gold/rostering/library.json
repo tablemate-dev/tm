@@ -1,0 +1,111 @@
+{
+ "id": "library",
+ "domain": "rostering",
+ "people": [
+  "Kim",
+  "Lee",
+  "Mia"
+ ],
+ "shifts": [
+  "SatAM",
+  "SatPM",
+  "SunAM",
+  "SunPM"
+ ],
+ "intro": "Our library desk is staffed by Kim, Lee and Mia over the weekend. The shifts are SatAM, SatPM, SunAM and SunPM.",
+ "requirements": [
+  {
+   "text": "Every shift needs at least one person.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 1,
+      "S": [
+       "satam",
+       "satpm",
+       "sunam",
+       "sunpm"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Mia can't work on Sunday.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "mia"
+      ],
+      "S": [
+       "sunam",
+       "sunpm"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody works both shifts of the same day.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "satam",
+       "satpm"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "sunam",
+       "sunpm"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Kim and Lee never work together.",
+   "gold": [
+    {
+     "form": "P apart Q",
+     "args": {
+      "P": "kim",
+      "Q": "lee"
+     }
+    }
+   ]
+  },
+  {
+   "text": "Everyone works at most two shifts.",
+   "gold": [
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 2,
+      "P": [
+       "kim",
+       "lee",
+       "mia"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Spread the shifts as evenly as possible.",
+  "gold": {
+   "args": {},
+   "form": "balance"
+  }
+ },
+ "model": "same_day(sat_am, sat_pm).\nsame_day(sun_am, sun_pm).\n1 :: forall(shift(S), count(person(P), works(P, S)) #>= 1).\n2 :: forall(S in [sun_am, sun_pm], works(mia, S) #= 0).\n3 :: forall((same_day(S1, S2), person(P)), works(P, S1) + works(P, S2) #=< 1).\n4 :: forall(shift(S), works(kim, S) + works(lee, S) #=< 1).\n5 :: forall(person(P), sum(shift(S), works(P, S)) #=< 2).\ngoal :: minimize(max(person(P), sum(shift(S), works(P, S)))).\n"
+}

@@ -1,0 +1,138 @@
+{
+ "id": "ward",
+ "domain": "rostering",
+ "people": [
+  "Ann",
+  "Ben",
+  "Cara",
+  "Dev",
+  "Eli"
+ ],
+ "shifts": [
+  "MonD",
+  "MonN",
+  "TueD",
+  "TueN",
+  "WedD",
+  "WedN"
+ ],
+ "intro": "Five nurses, Ann, Ben, Cara, Dev and Eli, cover the ward from Monday to Wednesday, with a day shift (D) and a night shift (N) each day: MonD, MonN, TueD, TueN, WedD and WedN.",
+ "requirements": [
+  {
+   "text": "Every shift needs at least two nurses.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "mond",
+       "monn",
+       "tued",
+       "tuen",
+       "wedd",
+       "wedn"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Each day shift must have at least one senior nurse; Ann and Cara are the seniors.",
+   "gold": [
+    {
+     "form": "S needs N of G",
+     "args": {
+      "G": [
+       "ann",
+       "cara"
+      ],
+      "N": 1,
+      "S": [
+       "mond",
+       "tued",
+       "wedd"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody can work a night shift and then the next day shift.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "monn",
+       "tued"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "tuen",
+       "wedd"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Dev is on leave on Tuesday.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "dev"
+      ],
+      "S": [
+       "tued",
+       "tuen"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Ben and Eli are trainees and must never be on the same shift.",
+   "gold": [
+    {
+     "form": "P apart Q",
+     "args": {
+      "P": "ben",
+      "Q": "eli"
+     }
+    }
+   ]
+  },
+  {
+   "text": "No one works more than three shifts.",
+   "gold": [
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 3,
+      "P": [
+       "ann",
+       "ben",
+       "cara",
+       "dev",
+       "eli"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Spread the work as evenly as possible.",
+  "gold": {
+   "args": {},
+   "form": "balance"
+  }
+ }
+}

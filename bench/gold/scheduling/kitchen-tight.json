@@ -1,0 +1,87 @@
+{
+  "id": "kitchen-tight",
+  "domain": "cooking",
+  "unit": "slot",
+  "tasks": [
+    "Chop",
+    "Boil",
+    "Fry",
+    "Sauce",
+    "Bake",
+    "Plate"
+  ],
+  "intro": "I'm cooking dinner and split it into six jobs: Chop, Boil, Fry, Sauce, Bake and Plate. I work in time slots numbered from 1.",
+  "requirements": [
+    {
+      "text": "All the jobs must fit within 3 slots.",
+      "gold": [
+        [
+          "horizon",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "I can handle at most 2 jobs in the same slot.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Boiling can only start once the chopping is done.",
+      "gold": [
+        [
+          "precedes",
+          "Chop",
+          "Boil"
+        ]
+      ]
+    },
+    {
+      "text": "The sauce depends on both the fried onions and the boiled pasta.",
+      "gold": [
+        [
+          "needs",
+          "Sauce",
+          [
+            "Fry",
+            "Boil"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "Plating comes after the sauce and after the baking.",
+      "gold": [
+        [
+          "needs",
+          "Plate",
+          [
+            "Sauce",
+            "Bake"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "Baking and frying both need the oven area, so not in the same slot.",
+      "gold": [
+        [
+          "apart",
+          "Bake",
+          "Fry"
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Plate as early as possible.",
+    "gold": [
+      "earliest",
+      "Plate"
+    ]
+  }
+}

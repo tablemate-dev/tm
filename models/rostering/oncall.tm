@@ -1,0 +1,35 @@
+# Four engineers, Ola, Pia, Quin and Raj, share the on-call duty for the next month. Each week is a shift: Week1, Week2, Week3 and Week4.
+#
+# 1. Exactly one engineer is on call each week.
+# 2. Nobody is on call two weeks in a row.
+# 3. Raj is on holiday in week 2.
+# 4. Pia has to take week 4.
+# 5. Ola must be on call at least once.
+#
+# Goal: Quin should be on call as little as possible.
+
+TABLE duty
+  KNOWN   Engineer      IN (Ola, Pia, Quin, Raj)
+  KNOWN   (Shift, Week) IN ((Week1, 1), (Week2, 2), (Week3, 3), (Week4, 4))
+  UNKNOWN OnCall        IN 0..1
+
+CONSTRAINT "Exactly one engineer is on call each week."
+  FOREACH week IN DOMAIN(duty.Week)
+  MUSTBE SUM(duty[Week = week].OnCall) = 1
+
+CONSTRAINT "Nobody is on call two weeks in a row."
+  FOREACH this IN duty[Week < 4]
+  #MUSTBE this.OnCall + duty[Engineer = this.Engineer, Week = this.Week + 1].OnCall <= 1
+  MUSTBE duty[Engineer = this.Engineer, Week = this.Week + 1].OnCall = 0 WHENEVER this.OnCall = 1
+
+CONSTRAINT "Raj is on holiday in week 2."
+  MUSTBE duty[Engineer = Raj, Week = 2].OnCall = 0
+
+CONSTRAINT "Pia has to take week 4."
+  MUSTBE duty[Engineer = Pia, Week = 4].OnCall = 1
+
+CONSTRAINT "Ola must be on call at least once."
+  MUSTBE SUM(duty[Engineer = Ola].OnCall) >= 1
+
+OBJECTIVE
+  MINIMIZE SUM(duty[Engineer = Quin].OnCall)

@@ -1,0 +1,93 @@
+{
+ "id": "night-security-four",
+ "domain": "rostering",
+ "people": [
+  "Mo",
+  "Nia",
+  "Oz",
+  "Pat"
+ ],
+ "shifts": [
+  "Night1",
+  "Night2",
+  "Night3",
+  "Night4"
+ ],
+ "intro": "Four guards, Mo, Nia, Oz and Pat, cover the warehouse for four nights: Night1, Night2, Night3 and Night4.",
+ "requirements": [
+  {
+   "text": "At least two guards every night.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "night1",
+       "night2",
+       "night3",
+       "night4"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody works two nights in a row.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "night1",
+       "night2"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "night2",
+       "night3"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "night3",
+       "night4"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Oz can't do Night1.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "oz"
+      ],
+      "S": [
+       "night1"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Pat should work as few nights as possible.",
+  "gold": {
+   "args": {
+    "P": "pat"
+   },
+   "form": "fewest P"
+  }
+ }
+}

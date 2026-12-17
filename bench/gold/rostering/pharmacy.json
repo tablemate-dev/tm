@@ -1,0 +1,116 @@
+{
+ "id": "pharmacy",
+ "domain": "rostering",
+ "people": [
+  "Pat",
+  "Ray",
+  "Sam",
+  "Tia",
+  "Uli"
+ ],
+ "shifts": [
+  "MonAM",
+  "MonPM",
+  "TueAM",
+  "TuePM"
+ ],
+ "intro": "The pharmacy has two pharmacists, Pat and Ray, and three assistants, Sam, Tia and Uli. The shifts are MonAM, MonPM, TueAM and TuePM.",
+ "requirements": [
+  {
+   "text": "A pharmacist must be present on every shift.",
+   "gold": [
+    {
+     "form": "S needs N of G",
+     "args": {
+      "G": [
+       "pat",
+       "ray"
+      ],
+      "N": 1,
+      "S": [
+       "monam",
+       "monpm",
+       "tueam",
+       "tuepm"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Each shift needs at least two staff in total.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "monam",
+       "monpm",
+       "tueam",
+       "tuepm"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody works more than two shifts.",
+   "gold": [
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 2,
+      "P": [
+       "pat",
+       "ray",
+       "sam",
+       "tia",
+       "uli"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Pat only works in the afternoons.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "pat"
+      ],
+      "S": [
+       "monam",
+       "tueam"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Ray has a training course on Tuesday afternoon.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "ray"
+      ],
+      "S": [
+       "tuepm"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Spread the shifts as evenly as possible.",
+  "gold": {
+   "args": {},
+   "form": "balance"
+  }
+ }
+}

@@ -1,0 +1,10 @@
+Six guards, Gil, Hal, Ivy, Jo, Kai and Lou, watch the museum over the weekend. The shifts are SatMorning, SatAfternoon, SatEvening, SunMorning, SunAfternoon and SunEvening.
+
+1. Each shift needs exactly two guards.
+2. Nobody works two shifts on the same day.
+3. Nobody works Saturday evening and then Sunday morning.
+4. Jo only works afternoons.
+5. Kai must work Saturday evening.
+6. Gil and Hal never work together.
+
+Goal: Spread the shifts as evenly as possible.

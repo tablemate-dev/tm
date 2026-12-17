@@ -1,0 +1,9 @@
+Four lifeguards, Ana, Bea, Cal and Dan, cover the pool for a week, one shift a day: Mon, Tue, Wed, Thu, Fri, Sat and Sun.
+
+1. At least one lifeguard every day, and two on Saturday and Sunday.
+2. Each lifeguard works between two and three days.
+3. Ana and Bea must not be on duty on the same day.
+4. Cal is away from Monday to Wednesday.
+5. Dan works the whole weekend.
+
+Goal: Spread the days as evenly as possible.

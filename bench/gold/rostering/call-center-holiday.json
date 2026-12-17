@@ -1,0 +1,176 @@
+{
+ "id": "call-center-holiday",
+ "domain": "rostering",
+ "people": [
+  "Ava",
+  "Bo",
+  "Cy",
+  "Di",
+  "Ed",
+  "Flo"
+ ],
+ "shifts": [
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri"
+ ],
+ "intro": "Our call center has six agents, Ava, Bo, Cy, Di, Ed and Flo, and one shift per weekday: Mon, Tue, Wed, Thu and Fri.",
+ "requirements": [
+  {
+   "text": "We need at least three agents on Monday and Friday, and two on the other days.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 3,
+      "S": [
+       "mon",
+       "fri"
+      ]
+     }
+    },
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "tue",
+       "wed",
+       "thu"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Never more than three agents on a day: the room is small.",
+   "gold": [
+    {
+     "form": "S has_at_most N",
+     "args": {
+      "N": 3,
+      "S": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Everyone works at least two days and at most three.",
+   "gold": [
+    {
+     "form": "P works_at_least N",
+     "args": {
+      "N": 2,
+      "P": [
+       "ava",
+       "bo",
+       "cy",
+       "di",
+       "ed",
+       "flo"
+      ]
+     }
+    },
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 3,
+      "P": [
+       "ava",
+       "bo",
+       "cy",
+       "di",
+       "ed",
+       "flo"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "We need a Spanish speaker every day, and only Bo and Flo speak Spanish.",
+   "gold": [
+    {
+     "form": "S needs N of G",
+     "args": {
+      "G": [
+       "bo",
+       "flo"
+      ],
+      "N": 1,
+      "S": [
+       "mon",
+       "tue",
+       "wed",
+       "thu",
+       "fri"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Ava and Cy share a car, so they work the same days.",
+   "gold": [
+    {
+     "form": "P with Q",
+     "args": {
+      "P": "ava",
+      "Q": "cy"
+     }
+    }
+   ]
+  },
+  {
+   "text": "Di is only available from Wednesday to Friday.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "di"
+      ],
+      "S": [
+       "mon",
+       "tue"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Bo and Flo both take Friday off.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "bo",
+       "flo"
+      ],
+      "S": [
+       "fri"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Ed should work as little as possible.",
+  "gold": {
+   "args": {
+    "P": "ed"
+   },
+   "form": "fewest P"
+  }
+ }
+}

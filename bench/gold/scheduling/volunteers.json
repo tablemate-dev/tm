@@ -1,0 +1,86 @@
+{
+  "id": "volunteers",
+  "domain": "volunteer rota",
+  "unit": "day",
+  "tasks": [
+    "Ann",
+    "Bob",
+    "Carl",
+    "Dan",
+    "Eve",
+    "Fay",
+    "Gus"
+  ],
+  "intro": "Seven volunteers (Ann, Bob, Carl, Dan, Eve, Fay and Gus) each work one day of our 3-day festival. Days are numbered from 1.",
+  "requirements": [
+    {
+      "text": "The festival lasts 3 days.",
+      "gold": [
+        [
+          "horizon",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "At most 3 volunteers are needed on any day.",
+      "gold": [
+        [
+          "capacity",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "Ann and Bob are a couple and want to work the same day.",
+      "gold": [
+        [
+          "same_step",
+          "Ann",
+          "Bob"
+        ]
+      ]
+    },
+    {
+      "text": "Carl and Dan don't get along: put them on different days.",
+      "gold": [
+        [
+          "apart",
+          "Carl",
+          "Dan"
+        ]
+      ]
+    },
+    {
+      "text": "Eve can only come on day 3.",
+      "gold": [
+        [
+          "at",
+          "Eve",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "Gus is new, so Fay must have worked a day before Gus does, to show him around later.",
+      "gold": [
+        [
+          "precedes",
+          "Fay",
+          "Gus"
+        ]
+      ]
+    },
+    {
+      "text": "Ann can't work the same day as Eve.",
+      "gold": [
+        [
+          "apart",
+          "Ann",
+          "Eve"
+        ]
+      ]
+    }
+  ],
+  "goal": null
+}

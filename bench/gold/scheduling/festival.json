@@ -1,0 +1,129 @@
+{
+  "id": "festival",
+  "domain": "music festival",
+  "unit": "slot",
+  "tasks": [
+    "Opener",
+    "Folk",
+    "Jazz",
+    "Rock",
+    "Punk",
+    "Indie",
+    "Blues",
+    "Reunion",
+    "Support",
+    "Headliner"
+  ],
+  "intro": "Ten acts play our festival on two stages: Opener, Folk, Jazz, Rock, Punk, Indie, Blues, Reunion, Support and Headliner. Time slots are numbered from 1, and each act plays one slot.",
+  "requirements": [
+    {
+      "text": "The evening has five slots.",
+      "gold": [
+        [
+          "horizon",
+          5
+        ]
+      ]
+    },
+    {
+      "text": "With two stages, at most two acts can play in the same slot.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "The opener plays in slot 1.",
+      "gold": [
+        [
+          "at",
+          "Opener",
+          1
+        ]
+      ]
+    },
+    {
+      "text": "The headliner closes the night in the last slot.",
+      "gold": [
+        [
+          "at",
+          "Headliner",
+          5
+        ]
+      ]
+    },
+    {
+      "text": "The support act plays right before the headliner's slot, so in slot 4.",
+      "gold": [
+        [
+          "at",
+          "Support",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "Jazz and Blues share a drummer, so they can't play in the same slot, and neither can Rock and Punk, who share the backline.",
+      "gold": [
+        [
+          "apart",
+          "Jazz",
+          "Blues"
+        ],
+        [
+          "apart",
+          "Rock",
+          "Punk"
+        ]
+      ]
+    },
+    {
+      "text": "Folk must play before both Indie and the Reunion.",
+      "gold": [
+        [
+          "needs",
+          "Indie",
+          [
+            "Folk"
+          ]
+        ],
+        [
+          "needs",
+          "Reunion",
+          [
+            "Folk"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "The Reunion and Rock play at the same time, to split the crowd.",
+      "gold": [
+        [
+          "same_step",
+          "Reunion",
+          "Rock"
+        ]
+      ]
+    },
+    {
+      "text": "Blues has to be over by slot 2.",
+      "gold": [
+        [
+          "by",
+          "Blues",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Put Indie as late as possible.",
+    "gold": [
+      "latest",
+      "Indie"
+    ]
+  }
+}

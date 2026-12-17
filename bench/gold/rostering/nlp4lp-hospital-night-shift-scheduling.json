@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "nlp4lp",
+ "identifier": "nlp4lp_4",
+ "name": "Hospital Night Shift Scheduling",
+ "sense": "min",
+ "objective": 15
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>tablemate playground</title>
+    <script>
+    // The theme before the first paint: the one chosen last (app.mjs saves it), else the system's.
+    (() => {
+        let theme = null;
+        try { theme = localStorage.getItem("tablemate.theme"); } catch (e) { /* storage can be blocked */ }
+        if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+    })();
+    </script>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="app.mjs"></script>
+</head>
+<body>
+<div id="loading" class="loading" role="status">
+    <div class="loading-card"><span class="spinner" aria-hidden="true"></span>Loading the playground&hellip;</div>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div class="app" id="app" inert aria-busy="true">
+    <aside class="sidebar side-panel" id="sidebar">
+        <div class="side-head">
+            <div class="brand">tablemate</div>
+            <button id="sidebar-toggle" class="icon fold" data-label="sidebar"></button>
+        </div>
+        <div class="side-content" id="sidebar-content">
+            <button id="new-file" class="nav-item"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>New model</button>
+            <label class="search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="search" type="search" placeholder="Search models" autocomplete="off" aria-label="Search models"></label>
+            <nav>
+                <section id="pinned-section" hidden><h2>Pinned</h2><ul id="pinned"></ul></section>
+                <section id="recent-section" hidden><h2>Recent</h2><ul id="recent"></ul></section>
+                <section id="results-section" hidden><h2>Search results</h2><ul id="results"></ul></section>
+                <section><h2>Examples</h2><div id="examples"></div></section>
+            </nav>
+            <label class="setting" title="Keep a log of what happens in each model (edits, checks, runs, the assistant), saved with it, for studying where people get stuck">
+                <input type="checkbox" id="log"> Record a session log
+            </label>
+        </div>
+        <div class="resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the sidebar"></div>
+    </aside>
+
+    <main class="workspace">
+        <header>
+            <input id="title" class="title" value="Untitled model" aria-label="Model name" spellcheck="false">
+            <button id="about" class="icon" type="button" title="About tablemate" aria-label="About tablemate"></button>
+            <button id="theme" class="icon theme-switch" type="button" title="Switch between light and dark" aria-label="Switch between light and dark">
+                <svg class="moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                <svg class="sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+            <label class="picker solver" title="The solver: Run translates the model into Prolog, solved with CLP(FD), SWI-Prolog's library of constraints on integers">
+                <span>Solver</span>
+                <select id="solver" aria-label="Solver"><option>CLP(FD) · SWI-Prolog</option></select>
+            </label>
+            <button id="solve" class="primary" disabled title="Solve the model (Ctrl+Enter)">Run&nbsp;&nbsp;&#9654;</button>
+        </header>
+        <div id="notice" class="notice" hidden></div>
+        <div class="section-head">
+            <span class="tools">
+                <button id="undo" class="icon" disabled title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+                <button id="redo" class="icon" disabled title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+            </span>
+            <span class="label"></span>
+            <span class="tools">
+                <button id="toggle-code" class="icon toggle" hidden aria-pressed="false" aria-label="The reference model"></button>
+                <button id="copy-model" class="icon" title="Copy the model" aria-label="Copy the model"></button>
+                <button id="clear-model" class="icon" title="Clear the model (Ctrl+Z undoes it)" aria-label="Clear the model"></button>
+            </span>
+        </div>
+        <div class="editor" id="draft" aria-label="The model"></div>
+        <div id="check" class="check muted">empty</div>
+        <section id="output" class="output" aria-live="polite"></section>
+    </main>
+
+    <section class="assistant side-panel" id="assistant" hidden>
+        <div class="resizer" id="assistant-resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the assistant"></div>
+        <header>
+            <button id="assistant-toggle" class="icon fold" data-label="assistant"></button>
+            <div class="title">Assistant</div>
+            <label class="picker model" title="The local LLM the assistant runs on (Ollama)"><span>LLM</span><select id="model" required aria-label="LLM"><option value="">loading…</option></select></label>
+        </header>
+        <div class="side-content" id="assistant-content">
+            <div id="messages" class="messages">
+                <div id="welcome" class="welcome">
+                    <p>Ask for help with the model: to propose the tables for the request, a constraint for a requirement, a fix for an error. It sees the editor (the request is in its comments at the top); its proposals go into the editor, tested, for you to <b>Keep</b> or <b>Discard</b>, block by block.</p>
+                </div>
+            </div>
+            <form id="composer" class="composer" autocomplete="off">
+                <div class="prompt">
+                    <textarea id="input" rows="2" placeholder="Ask the assistant (Enter sends, Shift+Enter for a new line)"></textarea>
+                    <button id="send" class="send" type="submit" title="Send (Enter)" aria-label="Send">
+                        <svg class="send-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <svg class="stop-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+</body>
+</html>

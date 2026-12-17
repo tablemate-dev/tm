@@ -1,0 +1,9 @@
+A caterer stores eight batches of food in a freezer with three drawers, Top, Middle and Bottom. The batches take, in litres: Soup 6, Stew 5, Fish 4, Bread 3, Peas 2, Cake 4, Berries 3 and Sorbet 5.
+
+1. Every batch goes in exactly one drawer.
+2. A drawer holds at most 11 litres.
+3. The Fish must not share a drawer with the Cake or with the Berries.
+4. The Sorbet and the Stew go in the Bottom drawer, the coldest.
+5. A drawer holds at most four batches.
+
+Goal: Use as few drawers as possible.

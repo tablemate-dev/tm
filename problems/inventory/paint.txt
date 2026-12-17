@@ -1,0 +1,9 @@
+A hardware shop orders tins of paint at the start of each of four weeks, Week1, Week2, Week3 and Week4, and an order arrives at once. It sells 5 tins in Week1, 8 in Week2, 6 in Week3 and 7 in Week4, and has 2 tins in stock at the start of Week1. A tin costs 4 euros in Week1, 5 in Week2, 3 in Week3 and 6 in Week4, and every tin left in stock at the end of a week costs 1 euro.
+
+1. Every week, the shop has enough tins for its sales, from that week's order or from stock.
+2. An order is at most 12 tins.
+3. The storeroom holds at most 8 tins at the end of a week.
+4. The supplier is closed in Week2: no order that week.
+5. At least 2 tins are left in stock at the end of Week4.
+
+Goal: Spend as little as possible on tins and on keeping them.

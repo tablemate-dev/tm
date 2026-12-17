@@ -1,0 +1,9 @@
+Four engineers, Ola, Pia, Quin and Raj, share the on-call duty for the next month. Each week is a shift: Week1, Week2, Week3 and Week4.
+
+1. Exactly one engineer is on call each week.
+2. Nobody is on call two weeks in a row.
+3. Raj is on holiday in week 2.
+4. Pia has to take week 4.
+5. Ola must be on call at least once.
+
+Goal: Quin should be on call as little as possible.

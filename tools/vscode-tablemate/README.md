@@ -1,0 +1,8 @@
+# tablemate for VS Code
+
+Highlighting for tablemate models (`.tm`), in two layers:
+
+- **Syntax** ([syntaxes/tablemate.tmLanguage.json](syntaxes/tablemate.tmLanguage.json)), a TextMate grammar: blocks, columns, statements, aggregates, connectives, `row.Column`, numbers and ranges, comments, and capitalised values. Lower-case keywords (`in`, `sum(`) show as errors, as the translator rejects them. A grammar sees one line at a time and keeps no memory, so it colours words by their shape only.
+- **Semantic** ([extension.js](extension.js)): reads the whole file and colours every use of a declared name like its declaration: tables (`TABLE`), lists (`DEFINE`) and columns (`KNOWN`, `UNKNOWN`) everywhere, and rows and values named by `FOREACH`, `FOR` and `LET` within their block. The token types map to the grammar's scopes in [package.json](package.json) (`semanticTokenScopes`), so any theme colours them as their declarations. It is plain JavaScript with no dependencies: nothing to build.
+
+Package it with `make vsix` at the repository root (it installs [@vscode/vsce](https://github.com/microsoft/vscode-vsce) here on first use), which writes `tablemate-<version>.vsix` in this folder. Install it in VS Code with Extensions: Install from VSIX... (in the Command Palette, Ctrl+Shift+P), or `code --install-extension tools/vscode-tablemate/tablemate-0.1.0.vsix`. After editing the grammar or `extension.js`, package and install it again, then reload the window (Developer: Reload Window). Developer: Inspect Editor Tokens and Scopes shows, under the cursor, both the grammar's scope and the semantic token type. The scanner is tested with `make test-js` (or `node --test tools/vscode-tablemate/extension.test.js`).

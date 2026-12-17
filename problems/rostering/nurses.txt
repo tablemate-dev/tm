@@ -1,0 +1,5 @@
+A hospital supervisor needs to create a schedule for four nurses over a three-day period. Each day is divided into three 8-hour shifts.
+
+1. Every day, each shift is assigned to a single nurse.
+2. Every day, no nurse works more than one shift.
+3. Each nurse is assigned to at least two shifts during the three-day period.

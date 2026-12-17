@@ -1,0 +1,13 @@
+A seaport unloads shipping containers off of rail cars, holds them in its yard on a transport system, and then loads them onto ships. The demand for containers by ships varies every month, and this demand must be fulfilled. There is an unloading cost per container that indicates how much it costs to unload a single container from the rail car. The unloading capacity specifies the maximum number of containers that can be unloaded in a month. For each container kept in the yard until the subsequent month, there is a holding cost. Due to space limitations, the yard can store a maximum number of containers at the end of any month. Initially, at the start of the first month, the yard had some containers. Additionally, the yard should not contain any containers after the end of the last month. Further, loading containers onto ships necessitates the rental of cranes. There is a maximum number of cranes that can be rented each month, each with a capacity to load containers. There is also a cost associated with each crane. Determine a strategy to minimize costs from unloading, storage, and crane rentals over the period.
+
+Data:
+- The number of time periods (T): 4
+- Demand at time t (Demands): 450, 700, 500, 750
+- Unloading cost at time t (UnloadCosts): 75, 100, 105, 130
+- Unloading capacity at time t (UnloadCapacity): 800, 500, 450, 700
+- Cost for holding containers (HoldingCost): 20
+- Maximum number of containers that can be held (MaxContainer): 500
+- Initial number of containers at the start (InitContainer): 200
+- Number of cranes available for unloading (NumCranes): 4
+- Capacity of each crane (CraneCapacity): 200
+- Cost for renting each crane (CraneCost): 1000

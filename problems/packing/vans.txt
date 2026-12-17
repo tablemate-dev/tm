@@ -1,0 +1,8 @@
+We are moving six boxes with three vans, Van1, Van2 and Van3. The boxes weigh: Books 18 kg, Crockery 12 kg, Lamp 5 kg, Plants 9 kg, Tools 15 kg and Linen 7 kg.
+
+1. Every box goes in exactly one van.
+2. A van carries at most 35 kg.
+3. The Lamp and the Plants are fragile and must not travel in the same van.
+4. The Tools go in Van1, which has a rack for them.
+
+Goal: Use as few vans as possible.

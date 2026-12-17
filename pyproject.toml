@@ -1,0 +1,13 @@
+[project]
+name = "tablemate-bench"
+version = "0.0.1"
+description = "LLMs writing tablemate models from text, judged against independent gold encodings"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "cpmpy",
+    "ortools",
+]
+
+[tool.uv]
+package = false

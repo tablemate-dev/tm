@@ -1,0 +1,13 @@
+Ten acts play our festival on two stages: Opener, Folk, Jazz, Rock, Punk, Indie, Blues, Reunion, Support and Headliner. Time slots are numbered from 1, and each act plays one slot.
+
+1. The evening has five slots.
+2. With two stages, at most two acts can play in the same slot.
+3. The opener plays in slot 1.
+4. The headliner closes the night in the last slot.
+5. The support act plays right before the headliner's slot, so in slot 4.
+6. Jazz and Blues share a drummer, so they can't play in the same slot, and neither can Rock and Punk, who share the backline.
+7. Folk must play before both Indie and the Reunion.
+8. The Reunion and Rock play at the same time, to split the crowd.
+9. Blues has to be over by slot 2.
+
+Goal: Put Indie as late as possible.

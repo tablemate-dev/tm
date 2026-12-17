@@ -1,0 +1,78 @@
+{
+  "id": "release-tight",
+  "domain": "software release",
+  "unit": "sprint",
+  "tasks": [
+    "Auth",
+    "Billing",
+    "Core",
+    "UI",
+    "Analytics"
+  ],
+  "intro": "I have to schedule the release of 5 software modules (Auth, Billing, Core, UI, Analytics) in sprints numbered from 1.",
+  "requirements": [
+    {
+      "text": "Everything must be released within 2 sprints.",
+      "gold": [
+        [
+          "horizon",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Core must be done before Auth and Billing.",
+      "gold": [
+        [
+          "precedes",
+          "Core",
+          "Auth"
+        ],
+        [
+          "precedes",
+          "Core",
+          "Billing"
+        ]
+      ]
+    },
+    {
+      "text": "UI needs both Auth and Core.",
+      "gold": [
+        [
+          "needs",
+          "UI",
+          [
+            "Auth",
+            "Core"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "Analytics cannot be in the same sprint as Billing (they use the same team).",
+      "gold": [
+        [
+          "apart",
+          "Analytics",
+          "Billing"
+        ]
+      ]
+    },
+    {
+      "text": "I can do at most 2 modules per sprint.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "I want Analytics finished as early as possible.",
+    "gold": [
+      "earliest",
+      "Analytics"
+    ]
+  }
+}

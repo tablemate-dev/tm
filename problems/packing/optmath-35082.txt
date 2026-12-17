@@ -1,0 +1,23 @@
+You are managing the distribution of six critical medical supplies to various hospitals in a region. Each medical supply has a specific weight, and the goal is to pack these supplies into transport containers (bins) efficiently. Each container has a maximum capacity of 100 units. The weights of the supplies are as follows:  
+
+- Supply 1 weighs 31 units  
+- Supply 2 weighs 32 units  
+- Supply 3 weighs 34 units  
+- Supply 4 weighs 33 units  
+- Supply 5 weighs 28 units  
+- Supply 6 weighs 32 units  
+
+Your task is to assign each supply to a container in such a way that the total weight of supplies in any container does not exceed its capacity of 100 units. Additionally, each supply must be assigned to exactly one container.  
+
+You have six containers available (Container 0 to Container 5), but you want to minimize the number of containers used to reduce transportation costs. Each container incurs a fixed cost when used, so your objective is to determine the smallest number of containers required to pack all the supplies while respecting the capacity constraints.  
+
+To summarize:  
+1. **Objective**: Minimize the total number of containers used.  
+2. **Constraints**:  
+   - The total weight of supplies in any container cannot exceed 100 units.  
+   - Each supply must be assigned to exactly one container.  
+3. **Decision Variables**:  
+   - Whether a container is used or not.  
+   - Which supplies are assigned to which containers.  
+
+This problem requires careful planning to ensure that all supplies are packed efficiently while minimizing the number of containers used. The solution will help optimize transportation logistics and reduce costs for the healthcare system.

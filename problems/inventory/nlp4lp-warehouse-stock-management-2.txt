@@ -1,0 +1,7 @@
+Determine the amount of buying and selling in each period to maximize the profit over the months, given the constraints of maximum storage Capacity, holding costs HoldingCost, selling prices Price, and buying costs Cost.
+
+Data:
+- capacity: 10
+- holding_cost: 2
+- price: 1, 2, 100
+- cost: 100, 1, 100

@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+
+# Folder for temporary notes
+temp/
+
+# Previous language experiments
+experiments/
+
+# Benchmark results
+bench/results/
+
+# Playground threads (local)
+web/threads/
+
+# Third-party problem collections
+collections/
+
+# The playground's static build and its npm dependencies
+web/dist/
+web/node_modules/
+web/vendor-src/node_modules/
+
+# The VS Code extension's packaging tool, and the package it makes
+tools/vscode-tablemate/node_modules/
+tools/vscode-tablemate/*.vsix
+tools/vscode-tablemate/LICENSE

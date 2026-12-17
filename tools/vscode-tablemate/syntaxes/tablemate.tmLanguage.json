@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "tablemate",
+  "scopeName": "source.tablemate",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#mistyped" },
+    { "include": "#blocks" },
+    { "include": "#columns" },
+    { "include": "#statements" },
+    { "include": "#aggregates" },
+    { "include": "#connectives" },
+    { "include": "#field" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#names" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.number-sign.tablemate", "match": "#.*$" },
+    "string": { "name": "string.quoted.double.tablemate", "match": "\"(?:\\\\.|[^\"\\\\])*\"" },
+    "mistyped": {
+      "comment": "a keyword in another case where the keyword belongs (src/ir.pl's mistyped_keyword); elsewhere a name",
+      "patterns": [
+        { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE|HOLDS)\\b)((?i:global|table|answer|constraint|objective|known|unknown|foreach|local|mustbe|minimize|maximize|holds))\\b",
+          "captures": { "1": { "name": "invalid.illegal.keyword-case.tablemate" } } },
+        { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF|EXACTLY|ATLEAST|ATMOST)\\b)(?i:in|for|and|or|not|whenever|of|exactly|atleast|atmost)\\b",
+          "name": "invalid.illegal.keyword-case.tablemate" },
+        { "match": "\\b(?!(?:SUM|COUNT|MAX|MIN|DOMAIN)\\b)(?i:sum|count|max|min|domain)\\s*(?=\\()",
+          "name": "invalid.illegal.keyword-case.tablemate" },
+        { "match": "\\b(?!(?:ALL|NONE)\\b)(?i:all|none)(?=\\s+(?i:of)\\b)",
+          "name": "invalid.illegal.keyword-case.tablemate" }
+      ]
+    },
+    "blocks": {
+      "patterns": [
+        { "match": "\\b(CONSTRAINT)\\b", "name": "keyword.control.block.tablemate" },
+        { "match": "\\b(ANSWER)\\b", "name": "keyword.control.block.tablemate" },
+        { "match": "\\b(TABLE)\\s+([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "entity.name.type.table.tablemate" } } },
+        { "match": "\\b(GLOBAL)\\s+([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "entity.name.constant.define.tablemate" } } },
+        { "match": "\\b(OBJECTIVE)\\b", "name": "keyword.control.block.tablemate" }
+      ]
+    },
+    "columns": {
+      "patterns": [
+        { "match": "\\bKNOWN\\b", "name": "storage.modifier.given.tablemate" },
+        { "match": "\\bUNKNOWN\\b", "name": "storage.modifier.choose.tablemate" }
+      ]
+    },
+    "statements": {
+      "match": "\\b(FOREACH|LOCAL|MUSTBE|HOLDS|MINIMIZE|MAXIMIZE)\\b",
+      "name": "keyword.control.statement.tablemate"
+    },
+    "aggregates": {
+      "patterns": [
+        { "match": "\\b(SUM|COUNT|MAX|MIN|DOMAIN)\\s*(?=\\()", "name": "support.function.aggregate.tablemate" }
+      ]
+    },
+    "connectives": {
+      "patterns": [
+        { "match": "\\b(IN|FOR|AND|OR|NOT|WHENEVER|ATLEAST|ATMOST|EXACTLY|ALL|NONE|OF|ROWS)\\b", "name": "keyword.control.connective.tablemate" }
+      ]
+    },
+    "field": {
+      "match": "\\b([A-Za-z_]\\w*)(\\.)([A-Za-z_]\\w*)\\b",
+      "captures": {
+        "1": { "name": "variable.other.row.tablemate" },
+        "2": { "name": "punctuation.accessor.tablemate" },
+        "3": { "name": "variable.other.property.column.tablemate" }
+      }
+    },
+    "numbers": {
+      "patterns": [
+        { "match": "\\b\\d+(\\.\\.)\\d+\\b", "name": "constant.numeric.range.tablemate",
+          "captures": { "1": { "name": "keyword.operator.range.tablemate" } } },
+        { "match": "\\b\\d+\\b", "name": "constant.numeric.tablemate" }
+      ]
+    },
+    "operators": {
+      "match": "<=|>=|<>|!=|=|<|>|\\+|-|\\*",
+      "name": "keyword.operator.tablemate"
+    },
+    "names": {
+      "patterns": [
+        { "match": "\\b[A-Z][A-Za-z0-9_]*\\b", "name": "constant.other.value.tablemate" },
+        { "match": "\\b[a-z_][A-Za-z0-9_]*\\b", "name": "variable.other.tablemate" }
+      ]
+    }
+  }
+}

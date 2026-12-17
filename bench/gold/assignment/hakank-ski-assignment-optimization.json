@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "hakank",
+ "identifier": "OR_LP_IP_Scheduling_problem_1",
+ "name": "Ski Assignment Optimization",
+ "sense": "min",
+ "objective": 7
+}

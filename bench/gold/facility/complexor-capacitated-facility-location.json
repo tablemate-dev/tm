@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "complexor",
+ "identifier": "complexor_CFLP",
+ "name": "Capacitated Facility Location",
+ "sense": "min",
+ "objective": 95090
+}

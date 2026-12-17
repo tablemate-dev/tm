@@ -1,0 +1,13 @@
+The Rogo problem is a puzzle where the goal is to find a loop through a grid of fixed length that contains as many reward points as possible. The grid is a 2D matrix where each cell can be either white (empty), black (not allowed to pass), or contain a reward point. The loop must start and end at the same cell, and it can only move to a neighboring cell (up, down, left, or right, but not diagonally). The problem is to find the loop that collects the maximum number of reward points. The problem is defined by the number of rows and columns of the grid, the maximum length of the loop, the grid itself, and the best known value of the collected reward points. The solution is the path of the loop and the total number of collected reward points.
+
+Data:
+- rows: 5
+- cols: 9
+- max_steps: 12
+- best: 8
+- problem: 
+  2, W, W, W, W, W, W, W, W
+  W, 3, W, W, 1, W, W, 2, W
+  W, W, W, W, W, W, B, W, 2
+  W, W, 2, B, W, W, W, W, W
+  W, W, W, W, 2, W, W, 1, W

@@ -1,0 +1,9 @@
+A print shop has three jobs, Flyers, Posters and Cards, and two machines, the Printer and the Cutter. Flyers need the Printer for 2 hours and then the Cutter for 1; Posters need the Printer for 3 hours and then the Cutter for 2; Cards need the Printer for 1 hour and then the Cutter for 2. Hours are counted from 0, and every step starts on a whole hour.
+
+1. A job is cut only once it is printed.
+2. A machine works on one job at a time.
+3. Everything must be finished by hour 6.
+4. The Cutter is being repaired: no cutting starts before hour 2.
+5. The Posters must be finished by hour 5: the customer collects them then.
+
+Goal: Finish all the jobs as early as possible.

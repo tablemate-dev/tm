@@ -1,0 +1,9 @@
+A delivery robot in an office starts at its Dock, takes parcels to four rooms, the Lab, the Library, the Office and the Studio, and goes back to the Dock. The distances in metres are: Dock-Lab 30, Dock-Library 20, Dock-Office 40, Dock-Studio 25, Lab-Library 15, Lab-Office 20, Lab-Studio 35, Library-Office 30, Library-Studio 10, Office-Studio 25. Distances are the same in both directions.
+
+1. Every room is visited exactly once.
+2. The route starts and ends at the Dock.
+3. The Lab is visited before the Office.
+4. The Office is one of the first two stops.
+5. The Lab is visited right after the Library.
+
+Goal: The shortest route in total.

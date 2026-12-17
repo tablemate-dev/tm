@@ -1,0 +1,9 @@
+I'm planning my degree: eight courses, Calc1, Calc2, DiffEq, Prog1, Prog2, Discrete, Algo and Thesis. Semesters are numbered from 1.
+
+1. I want to graduate in 3 semesters.
+2. I can take at most 3 courses per semester.
+3. Calc2 requires Calc1.
+4. DiffEq requires Calc2.
+5. Prog2 requires Prog1.
+6. Algo requires both Prog2 and Discrete.
+7. The thesis can only be done after Algo and DiffEq.

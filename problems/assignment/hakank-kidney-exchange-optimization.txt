@@ -1,0 +1,45 @@
+The problem is a simple model of kidney exchange, inspired by Pascal Van Hentenryck's introduction of the Coursera Course Discrete Optimization. The objective is to maximize the number of kidney exchanges given the compatibility. A person receiving a kidney must be able to give a kidney, which means we are looking for cycles. The problem is defined for a certain number of people, and for each person, there is a set of people who are compatible with them for a kidney exchange. The problem also considers people that have no potential donors and can't get a kidney. The decision variables are which kidney does person p get (or p if he/she gets no kidney) and the total number of people who get a kidney. The constraints ensure that only the compatible people are in the domains and remove incompatible people. The problem is to find the assignment of kidneys to people that maximizes the total number of people who get a kidney.
+
+Data:
+- num_people: 40
+- compatible: 
+  24, 35
+  27, 35
+  7, 35
+  6, 29
+  38
+  33
+  14, 31
+  25
+  27, 34
+  1, 11
+  6, 14, 32
+  9, 36
+  19, 26, 30
+  15, 37
+  20, 23, 37
+  32, 39
+  8, 9, 36
+  38
+  18, 28
+  4, 23, 26
+  20
+  35
+  12, 36
+  9, 25
+  9, 24
+  40
+  8, 34, 37
+  4, 8, 18, 23
+  1, 14, 31, 33
+  12, 29
+  21
+  22, 34
+  32
+  14, 29
+  6, 40
+  10, 13, 17, 26
+  27, 34
+  1
+  35
+  25, 28

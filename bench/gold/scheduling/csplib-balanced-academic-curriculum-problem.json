@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "csplib",
+ "identifier": "CSPLib_30",
+ "name": "Balanced Academic Curriculum Problem",
+ "sense": "min",
+ "objective": 20
+}

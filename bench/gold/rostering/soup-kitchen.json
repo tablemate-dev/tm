@@ -1,0 +1,131 @@
+{
+ "id": "soup-kitchen",
+ "domain": "rostering",
+ "people": [
+  "Eva",
+  "Fin",
+  "Gus",
+  "Hana",
+  "Ivo",
+  "Jay"
+ ],
+ "shifts": [
+  "Mon",
+  "Wed",
+  "Fri"
+ ],
+ "intro": "Six volunteers, Eva, Fin, Gus, Hana, Ivo and Jay, help at the soup kitchen, which opens on Mon, Wed and Fri.",
+ "requirements": [
+  {
+   "text": "Each session needs at least two volunteers and no more than three.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 2,
+      "S": [
+       "mon",
+       "wed",
+       "fri"
+      ]
+     }
+    },
+    {
+     "form": "S has_at_most N",
+     "args": {
+      "N": 3,
+      "S": [
+       "mon",
+       "wed",
+       "fri"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Every session needs someone with a food-safety certificate: Eva, Gus or Ivo.",
+   "gold": [
+    {
+     "form": "S needs N of G",
+     "args": {
+      "G": [
+       "eva",
+       "gus",
+       "ivo"
+      ],
+      "N": 1,
+      "S": [
+       "mon",
+       "wed",
+       "fri"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Fin and Jay always come together.",
+   "gold": [
+    {
+     "form": "P with Q",
+     "args": {
+      "P": "fin",
+      "Q": "jay"
+     }
+    }
+   ]
+  },
+  {
+   "text": "Hana can only come on Wednesday.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "hana"
+      ],
+      "S": [
+       "mon",
+       "fri"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Everybody helps at least once.",
+   "gold": [
+    {
+     "form": "P works_at_least N",
+     "args": {
+      "N": 1,
+      "P": [
+       "eva",
+       "fin",
+       "gus",
+       "hana",
+       "ivo",
+       "jay"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Gus comes at most once.",
+   "gold": [
+    {
+     "form": "P works_at_most N",
+     "args": {
+      "N": 1,
+      "P": [
+       "gus"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": null
+}

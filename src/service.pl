@@ -1,0 +1,138 @@
+/*  The translate-and-solve step of a front end, as data: a model file in, a dict out (ready
+    for json_write_dict/3). Kept free of any I/O but reading the model, so that the same module
+    runs under swipl (service_main.pl, called by the web server) and, later, swipl-wasm.
+
+        check_model(+File, -Dict)   the model translated and loaded, with what it declares
+        solve_model(+File, -Dict)   the same, with its answer: the best plan or a minimal conflict
+        test_model(+File, +Labels, -Dict)  the same, and whether the constraints labelled Labels
+                                    rule out any plan the other blocks allow (rules_out: true,
+                                    false, or null if it can't be said: no plan, or no condition)
+
+    Dict is _{status: error, error: Message, line: Line} (line null if unknown) when the model
+    can't be read or run, and otherwise _{status: ok, ...}:
+
+        tables       [_{name, columns, unknown}]: name null for a one-table model; unknown, the
+                     chosen columns
+        constraints  the constraints' labels (their quoted texts)
+        objective    true if the model has one
+        answer_tables  the tables its ANSWER names, or null if it has none
+        prolog       the Prolog it is translated into
+        answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
+                     rows}], objective: Value or null} or _{status: unsat, conflict: [Label]};
+                     either with answer_tables, as above
+*/
+
+:- module(service, [check_model/2, solve_model/2, test_model/3, error_dict/2]).
+
+:- use_module(tablemate).
+:- use_module(ir).
+:- use_module(library(apply)).
+:- use_module(library(lists)).
+:- use_module(library(pairs)).
+
+check_model(File, Dict) :-
+    catch(checked(File, _, Dict), Error, error_dict(Error, Dict)).
+
+solve_model(File, Dict) :-
+    catch(( checked(File, M, Dict0),
+            answer(M, Dict0.tables, Answer0),
+            Answer = Answer0.put(answer_tables, Dict0.answer_tables),
+            Dict = Dict0.put(answer, Answer) ),
+          Error, error_dict(Error, Dict)).
+
+test_model(File, Labels, Dict) :-
+    catch(( solve_model(File, Dict0),
+            (   Dict0.status == ok, Labels \== [], Dict0.answer.status == sat
+            ->  ir_load(File, M, [reify(Labels)]),
+                rules_out(M, Result),
+                ( Result == unknown -> RulesOut = null ; RulesOut = Result )
+            ;   RulesOut = null
+            ),
+            Dict = Dict0.put(rules_out, RulesOut) ),
+          Error, error_dict(Error, Dict)).
+
+checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
+                   answer_tables: AnswerTables}) :-
+    ir_prolog(File, Prolog),
+    ir_load(File, M),
+    rows(M, Rows),
+    tables(M, Rows, Tables),
+    constraint_numbers(M, Numbers),
+    maplist(label(M), Numbers, Labels),
+    (   catch(clause(M:objective(_, _), _), _, fail) -> Objective = true ; Objective = false ),
+    (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ).
+
+% The tables of M, each with its columns and those that are chosen (a variable in some row).
+tables(M, Rows, Tables) :-
+    findall(T-Cs, catch(M:columns(T, Cs), _, fail), Pairs),
+    (   Pairs == []
+    ->  ( catch(M:columns(Columns), _, fail) -> true ; Rows = [Row|_], length(Row, N), numbered_columns(N, Columns) ),
+        unknown_columns(Columns, Rows, Unknown),
+        Tables = [_{name: null, columns: Columns, unknown: Unknown}]
+    ;   findall(_{name: T, columns: Cs, unknown: Unknown},
+                ( member(T-Cs, Pairs),
+                  table_rows(T, Rows, TRows),
+                  unknown_columns(Cs, TRows, Unknown) ),
+                Tables)
+    ).
+
+numbered_columns(N, Columns) :-
+    numlist(1, N, Ns),
+    maplist([I, C]>>format(atom(C), "column~w", [I]), Ns, Columns).
+
+table_rows(T, Rows, TRows) :-
+    findall(Values, member([T|Values], Rows), TRows).
+
+unknown_columns(Columns, Rows, Unknown) :-
+    findall(C, ( nth1(I, Columns, C), once(( member(Row, Rows), nth1(I, Row, V), var(V) )) ), Unknown).
+
+label(M, N, Label) :-
+    (   atom(N)
+    ->  Label = N
+    ;   catch(tablemate:constraint_text(M, N, Text), _, fail)
+    ->  format(string(Label), "~w. ~s", [N, Text])
+    ;   term_string(N, Label)
+    ).
+
+answer(M, Tables, Answer) :-
+    (   plan(M, Rows)
+    ->  maplist(shown(M), Rows, Shown),
+        maplist(solved_table(Shown), Tables, Solved),
+        ( objective_value(M, Rows, V) -> true ; V = null ),
+        Answer = _{status: sat, tables: Solved, objective: V}
+    ;   conflict(M, Conflict)
+    ->  maplist(label(M), Conflict, Labels),
+        Answer = _{status: unsat, conflict: Labels}
+    ;   Answer = _{status: unsat, conflict: []}
+    ).
+
+shown(M, Row, Shown) :-
+    tablemate:shown_row(M, Row, Shown).
+
+solved_table(Rows, Table, Table.put(rows, TRows)) :-
+    (   Table.name == null
+    ->  TRows = Rows
+    ;   table_rows(Table.name, Rows, TRows)
+    ).
+
+%!  error_dict(+Error, -Dict) is det.
+%
+%   An error thrown while translating, loading or solving a model, as a message for its author.
+error_dict(Error, _{status: error, error: Message, line: Line}) :-
+    (   Error = ir_error(Line, _), ir_error_message(Error, Message0)
+    ->  Message = Message0
+    ;   Line = null,
+        (   Error = error(no_single_row(Context, Given, N), _)
+        ->  no_single_row_message(Context, Given, N, Message)
+        ;   message_text(Error, Message0)
+        ->  Message = Message0
+        ;   term_string(Error, Message)
+        )
+    ).
+
+% Prolog's own message for an error, as it would print it.
+message_text(Error, Text) :-
+    catch(( phrase('$messages':translate_message(Error), Lines),
+            with_output_to(string(Text0), print_message_lines(current_output, '', Lines)),
+            split_string(Text0, "", " \n", [Text]) ),
+          _, fail).

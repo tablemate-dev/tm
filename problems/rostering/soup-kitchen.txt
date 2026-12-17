@@ -1,0 +1,8 @@
+Six volunteers, Eva, Fin, Gus, Hana, Ivo and Jay, help at the soup kitchen, which opens on Mon, Wed and Fri.
+
+1. Each session needs at least two volunteers and no more than three.
+2. Every session needs someone with a food-safety certificate: Eva, Gus or Ivo.
+3. Fin and Jay always come together.
+4. Hana can only come on Wednesday.
+5. Everybody helps at least once.
+6. Gus comes at most once.

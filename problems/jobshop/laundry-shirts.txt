@@ -1,0 +1,9 @@
+A laundry has three loads, Sheets, Towels and Shirts, and three machines, the Washer, the Dryer and the Iron. Sheets need the Washer for 2 hours and then the Dryer for 2. Towels need the Washer for 1 hour and then the Dryer for 2. Shirts need the Washer for 1 hour, then the Dryer for 1, and then the Iron for 2. Hours are counted from 0, and every step starts on a whole hour.
+
+1. Each step of a load starts only once the step before it is finished.
+2. A machine does one load at a time.
+3. Everything must be done by hour 9.
+4. The Shirts are washed first: no other load is washed before them.
+5. The Sheets must be dry by hour 6, for the guest room.
+
+Goal: Finish all the loads as early as possible.

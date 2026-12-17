@@ -1,0 +1,8 @@
+A recycling company can open depots at three sites, Ridge, Shore and Vale, for four towns, Alton, Brent, Corby and Dunn. The towns send, in tonnes a week: Alton 4, Brent 3, Corby 5, Dunn 2. Opening a depot costs 20 at Ridge, 15 at Shore and 18 at Vale. Carrying a tonne costs: Alton: to Ridge 1, to Shore 3, to Vale 2. Brent: to Ridge 2, to Shore 1, to Vale 3. Corby: to Ridge 3, to Shore 2, to Vale 1. Dunn: to Ridge 2, to Shore 2, to Vale 1.
+
+1. Every town sends its waste to exactly one depot.
+2. A town can only send to a depot that is open.
+3. A depot takes at most 9 tonnes a week.
+4. Brent can't use the Vale depot: there's no road.
+
+Goal: The lowest total cost, opening and carrying together.

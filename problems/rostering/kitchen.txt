@@ -1,0 +1,10 @@
+Five cooks, Tom, Uma, Vic, Wes and Xia, run the kitchen at the weekend. The shifts are FriLunch, FriDinner, SatLunch, SatDinner and SunLunch.
+
+1. Dinners need at least three cooks, lunches at least two.
+2. Every dinner needs at least one of the two chefs, Tom or Uma.
+3. Vic can only work on Friday.
+4. Wes and Xia are flatmates and always work together.
+5. Tom and Uma don't work the same shift.
+6. Nobody works more than four shifts.
+
+Goal: Spread the work as evenly as possible.

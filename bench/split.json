@@ -1,0 +1,205 @@
+{
+ "_note": "Dev problems may be looked at to improve the language, messages and prompt; held-out ones only through their scores. Near-duplicate pairs stay in the same half. Problems without a plan: dev 3 rostering and 4 scheduling, held-out 3 and 5. The scheduling and rostering kitchens are different problems. New domains: dev is the pilot problem (already inspected) and one more; held-out is a problem and its near-duplicate variant. Without a plan: dev robot, printshop, clinics; held-out projects-crowded, freezer-small, icecream-heatwave.",
+ "rostering": {
+  "dev": [
+   "kitchen",
+   "kitchen-tight",
+   "museum",
+   "museum-six",
+   "oncall",
+   "ward",
+   "ward-short",
+   "csplib-bus-driver-scheduling",
+   "optmath-124534",
+   "optmath-45718",
+   "optmath-59614",
+   "optmath-67321"
+  ],
+  "heldout": [
+   "call-center",
+   "call-center-holiday",
+   "lifeguards",
+   "night-security",
+   "night-security-four",
+   "pharmacy",
+   "pharmacy-short",
+   "soup-kitchen",
+   "nlp4lp-hospital-night-shift-scheduling",
+   "optmath-147764",
+   "optmath-55060",
+   "optmath-6205"
+  ]
+ },
+ "scheduling": {
+  "dev": [
+   "cloud-migration",
+   "cloud-migration-short",
+   "courses",
+   "courses-fast",
+   "exams",
+   "festival",
+   "lab",
+   "lab-crowded",
+   "release",
+   "release-tight",
+   "csplib-balanced-academic-curriculum-problem",
+   "optmath-121096",
+   "optmath-49189"
+  ],
+  "heldout": [
+   "conference",
+   "kitchen",
+   "kitchen-tight",
+   "moving",
+   "moving-paint",
+   "pipeline",
+   "pipeline-short",
+   "product-launch",
+   "product-launch-deadline",
+   "renovation",
+   "renovation-short",
+   "volunteers",
+   "wedding",
+   "hakank-conference-timetable-construction",
+   "optmath-31786",
+   "optmath-97543"
+  ]
+ },
+ "assignment": {
+  "dev": [
+   "translators",
+   "labs",
+   "hakank-kidney-exchange-optimization",
+   "nlp4lp-consultant-assignment-optimization",
+   "optmath-2293",
+   "optmath-64449"
+  ],
+  "heldout": [
+   "projects",
+   "projects-crowded",
+   "hakank-ski-assignment-optimization",
+   "optmath-172115",
+   "optmath-33115",
+   "optmath-81855"
+  ]
+ },
+ "packing": {
+  "dev": [
+   "vans",
+   "suitcases",
+   "nlp4lp-knapsack-problem",
+   "optmath-200437",
+   "optmath-34118",
+   "optmath-473",
+   "optmath-87281"
+  ],
+  "heldout": [
+   "freezer",
+   "freezer-small",
+   "optmath-131164",
+   "optmath-29608",
+   "optmath-35082",
+   "optmath-6062",
+   "optmath-91333"
+  ]
+ },
+ "routing": {
+  "dev": [
+   "courier",
+   "robot",
+   "nlp4lp-traveling-salesman-problem",
+   "optmath-158665",
+   "optmath-5048",
+   "optmath-66586"
+  ],
+  "heldout": [
+   "sights",
+   "sights-park",
+   "optmath-11602",
+   "optmath-94055",
+   "optmath-48987",
+   "optmath-55588"
+  ]
+ },
+ "jobshop": {
+  "dev": [
+   "workshop",
+   "printshop",
+   "optmath-127326",
+   "optmath-90031"
+  ],
+  "heldout": [
+   "laundry",
+   "laundry-shirts",
+   "optmath-2270"
+  ]
+ },
+ "inventory": {
+  "dev": [
+   "cakes",
+   "paint",
+   "nlp4lp-seaport-container-management",
+   "optmath-113562",
+   "optmath-28244"
+  ],
+  "heldout": [
+   "icecream",
+   "icecream-heatwave",
+   "nlp4lp-warehouse-stock-management-2",
+   "optmath-13900",
+   "optmath-96551"
+  ]
+ },
+ "facility": {
+  "dev": [
+   "warehouses",
+   "clinics",
+   "complexor-capacitated-facility-location",
+   "optmath-130216",
+   "optmath-155064",
+   "optmath-200388",
+   "optmath-54807"
+  ],
+  "heldout": [
+   "depots",
+   "depots-shared",
+   "csplib-warehouse-location-problem",
+   "optmath-154767",
+   "optmath-176732",
+   "optmath-29766",
+   "optmath-92177"
+  ]
+ },
+ "production": {
+  "dev": [
+   "mamo-0d6d12",
+   "mamo-725dae",
+   "mamo-d21685",
+   "mamo-e53672",
+   "mamo-ff504d"
+  ],
+  "heldout": [
+   "mamo-66ac5f",
+   "mamo-a1d029",
+   "mamo-dc3f4d",
+   "mamo-e6a04b",
+   "optmath-3781"
+  ]
+ },
+ "puzzles": {
+  "dev": [
+   "hakank-coin-puzzle",
+   "hakank-maximum-density-still-life",
+   "hakank-rogo-puzzle",
+   "hakank-five-puzzle",
+   "hakank-golomb-rulers"
+  ],
+  "heldout": [
+   "hakank-equal-vision-puzzle",
+   "hakank-maximum-clique",
+   "hakank-minimum-difference-with-unique-digits",
+   "hakank-smallest-number-with-persistence-five",
+   "hakank-gardner-s-sum-square-problem"
+  ]
+ }
+}

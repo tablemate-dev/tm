@@ -1,0 +1,185 @@
+// node --test web/
+import test from "node:test";
+import assert from "node:assert/strict";
+import { merge, splitBlocks, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges } from "./static/draft.mjs";
+import { render } from "./static/markdown.mjs";
+import { shapeTest } from "./static/testing.mjs";
+import { shareLink, readShare } from "./static/share.mjs";
+import { scan, mistyped } from "./static/tablemate-lang.mjs";
+import { createRequire } from "node:module";
+import { readFileSync, readdirSync } from "node:fs";
+import { llmMessages, verdictText, resultText } from "./static/prompts.mjs";
+import { llmLine } from "./static/about.mjs";
+
+const TABLE = 'TABLE chores\n  KNOWN Chore IN (a, b)\n  UNKNOWN Day IN 1..3\n';
+
+test("a proposal replaces the blocks it redefines and adds the others in order", () => {
+    const draft = TABLE + '\nCONSTRAINT "One a day."\n  MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    const proposal = '# the second requirement\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n\nCONSTRAINT "One a day."\n  MUSTBE 3 = 3\n';
+    const { text, replaced, added } = merge(draft, proposal);
+    assert.deepEqual(replaced, ["CONSTRAINT One a day."]);
+    assert.deepEqual(added, ["CONSTRAINT Two."]);
+    assert.deepEqual(splitBlocks(text).blocks.map((b) => b.key),
+                     ["TABLE chores", "CONSTRAINT One a day.", "CONSTRAINT Two.", "OBJECTIVE"]);
+    assert.match(text, /MUSTBE 3 = 3/);
+    assert.match(text, /# the second requirement\nCONSTRAINT "Two."/);
+});
+
+test("a GLOBAL goes before the tables, and the draft's preamble is kept", () => {
+    const { text } = merge("# my notes\n\n" + TABLE, "GLOBAL late = b\n");
+    assert.equal(text, "# my notes\n\nGLOBAL late = b\n\n" + TABLE);
+});
+
+test("the ANSWER goes after the tables, and the constraints before the objective", () => {
+    const draft = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    const { text } = merge(draft, 'CONSTRAINT "Two."\n  MUSTBE 2 = 2\n\nANSWER chores\n');
+    assert.deepEqual(splitBlocks(text).blocks.map((b) => b.key),
+                     ["TABLE chores", "ANSWER", "CONSTRAINT One.", "CONSTRAINT Two.", "OBJECTIVE"]);
+});
+
+test("the LLM is shown the ANSWER's tables only", () => {
+    const table = (name) => ({ name, columns: ["A"], rows: [[1]] });
+    const result = { status: "ok", answer: { status: "sat", objective: null, answer_tables: ["visit"],
+                                             tables: [table("distance"), table("visit")] } };
+    const text = resultText(result);
+    assert.match(text, /TABLE visit/);
+    assert.match(text, /Not shown: TABLE distance/);
+    assert.doesNotMatch(text, /TABLE distance \(/);
+});
+
+test("only code with blocks is a model; unclosed fences count while streaming", () => {
+    const { codes } = render("Here:\n```tablemate\n" + TABLE + "```\n\nand `x`:\n```\nswipl run\n```\n```\nOBJECTIVE\n  MINIMIZE 1");
+    assert.deepEqual(codes.map(isModel), [true, false, true]);
+});
+
+test("a reply's proposal is the last version of each block, without what is accepted as it is", () => {
+    const accepted = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n';
+    const proposal = proposalOf(['CONSTRAINT "Two."\n  MUSTBE 2 = 2\n',
+                                 TABLE + '  UNKNOWN Late IN 0..1\n\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  HOLDS "why"\n']);
+    const { shown, blocks } = compare(accepted, proposal);
+    assert.deepEqual(blocks.map((b) => [b.key, b.status, b.holds]),
+                     [["TABLE chores", "adds-columns", false], ["CONSTRAINT Two.", "new", true]]);
+    assert.deepEqual(blocks[0].columns, ["Late"]);
+    assert.doesNotMatch(shown, /MUSTBE 2 = 2|CONSTRAINT "One."/);
+    assert.equal(compare(accepted, 'CONSTRAINT "One."\n  MUSTBE 3 = 3\n').blocks[0].status, "changed");
+    assert.equal(blockAt(accepted + '\nCONSTRAINT "Two."\n  MUSTBE x\n', 9), "CONSTRAINT Two.");
+});
+
+test("the LLM gets what was new with each message: the request, the model, the last solve, and the test", () => {
+    const thread = { messages: [
+        { role: "user", content: "tables, please", request: "the problem", model: "" },
+        { role: "assistant", content: "```tablemate\n" + TABLE + "```", test: { status: "ok", plans: "none", conflict: ["One a day."] } },
+        { role: "user", content: "why?", run: { result: { status: "ok", answer: { status: "unsat", conflict: ["One a day."] } },
+                                               verdict: { status: "ok", note: "Right: the request has no plan." } } },
+        { role: "assistant", content: "Because.", test: { status: "ok" }, applied: true },
+        { role: "user", content: "thanks" },
+    ] };
+    const out = llmMessages(thread, "LANG");
+    assert.deepEqual(out.map((m) => m.role), ["system", "user", "assistant", "user", "assistant", "user"]);
+    assert.match(out[0].content, /LANG/);
+    assert.equal(out[1].content, "The request:\n> the problem\n\nThe editor is empty.\n\ntables, please");
+    assert.match(out[3].content, /^The test of your proposal:\nThe proposal reads\.\nWith it, no plan meets every block\. These can't hold together:\n- One a day\./);
+    assert.match(out[3].content, /I solved the model:\n\nNo plan\. These constraints cannot hold together:\n- One a day\.\n\nChecked against the correct answer: Right: the request has no plan\.\n\nwhy\?$/);
+    assert.equal(out[5].content, "thanks");
+});
+
+test("the user's edits are told by block, ignoring comments and indentation", () => {
+    const known = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n';
+    const edited = TABLE.replace("1..3", "1..4") + '\n# mine\nCONSTRAINT "One."\n    MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    assert.equal(describeChanges(changes(known, edited)), 'changed TABLE chores; added OBJECTIVE; removed CONSTRAINT Two.');
+    const out = llmMessages({ messages: [{ role: "user", content: "next", model: edited, edits: "changed TABLE chores" }] }, "L");
+    assert.match(out[1].content, /^I edited the model myself: I changed TABLE chores\.\nThe model in the editor:/);
+});
+
+test("the block at a line is what a test needs: its kind, label and whether it HOLDS", () => {
+    const text = TABLE + '\n# why\nCONSTRAINT "One."\n  HOLDS "by the table"\n';
+    assert.deepEqual(blockInfoAt(text, 2), { key: "TABLE chores", kind: "TABLE", label: null, holds: false });
+    assert.deepEqual(blockInfoAt(text, 7), { key: "CONSTRAINT One.", kind: "CONSTRAINT", label: "One.", holds: true });
+    assert.equal(blockInfoAt("# nothing yet\n", 1), null);
+    // a comment just above a block is in it, as the shading and merging count it
+    assert.equal(blockAt(text, 5), "CONSTRAINT One.");
+    assert.equal(blockAt(text, 4), "TABLE chores");
+});
+
+test("a proposal with a TABLE is the whole model: what it leaves out is removed, a block under a new name is renamed", () => {
+    const model = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n';
+    const whole = compare(model, TABLE.replace("chores", "tasks") + '\nCONSTRAINT "Uno."\n  MUSTBE 1 = 1\n');
+    assert.equal(whole.whole, true);
+    assert.deepEqual(whole.blocks.map((b) => [b.key, b.status, b.from ?? null]),
+                     [["TABLE tasks", "renamed", "TABLE chores"], ["CONSTRAINT Uno.", "renamed", "CONSTRAINT One."],
+                      ["CONSTRAINT Two.", "removed", null]]);
+    assert.doesNotMatch(applied(model, whole), /Two\.|chores/);
+    const part = compare(model, 'CONSTRAINT "Three."\n  MUSTBE 3 = 3\n');
+    assert.equal(part.whole, false);
+    assert.match(applied(model, part), /One\.[^]*Two\.[^]*Three\./);
+});
+
+test("a review shows each block a proposal changes, adds or removes, with the lines of the proposed text", () => {
+    const original = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n\nCONSTRAINT "one"\n  MUSTBE t[A = x].B = 1\n\n' +
+                     'CONSTRAINT "two"\n  MUSTBE t[A = y].B = 2\n\nCONSTRAINT "three"\n  MUSTBE t[A = y].B = 1\n\nOBJECTIVE\n  MINIMIZE SUM(t.B)\n';
+    const whole = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n\n# renamed, and a comment\nCONSTRAINT "uno"\n  MUSTBE t[A = x].B = 1\n\n' +
+                  'CONSTRAINT "three"\n  MUSTBE t[A = y].B = 2\n\nCONSTRAINT "four"\n  MUSTBE t[A = x].B >= 1\n';
+    const proposed = applied(original, compare(original, proposalOf([whole])));
+    assert.deepEqual(reviewChanges(original, proposed).map(({ status, key, from, last, old }) => [status, key, from, last, old]), [
+        ["changed", "CONSTRAINT uno", 5, 7, 'CONSTRAINT "one"\n  MUSTBE t[A = x].B = 1'],
+        // "two" was before "three": it goes back there; the removed come first at a line
+        ["removed", "CONSTRAINT two", 9, 8, 'CONSTRAINT "two"\n  MUSTBE t[A = y].B = 2'],
+        ["changed", "CONSTRAINT three", 9, 10, 'CONSTRAINT "three"\n  MUSTBE t[A = y].B = 1'],
+        ["new", "CONSTRAINT four", 12, 13, null],
+        // the objective was last: it goes back at the end
+        ["removed", "OBJECTIVE", 15, 14, "OBJECTIVE\n  MINIMIZE SUM(t.B)"],
+    ]);
+    // the same blocks, with other comments and indentation, change nothing
+    assert.deepEqual(reviewChanges(original, original.replace('CONSTRAINT "one"', '# note\nCONSTRAINT "one"').replace("  MUSTBE t[A = y].B = 2", "    MUSTBE t[A = y].B = 2")), []);
+});
+
+test("a share link carries the model, its name and its example, and nothing else is taken for one", async () => {
+    const model = "# Four chores.\n\nTABLE chores\n  KNOWN Chore IN (Laundry, Dishes)\n  UNKNOWN Day IN 1..3\n";
+    const link = await shareLink("http://example.org/play/", { title: "Chores", model, source: { domain: "scheduling", id: "chores" } });
+    assert.match(link, /^http:\/\/example\.org\/play\/#share=z[\w-]+$/);
+    assert.deepEqual(await readShare(new URL(link).hash), { title: "Chores", model, source: { domain: "scheduling", id: "chores" } });
+    assert.deepEqual((await readShare(new URL(await shareLink("http://x/", { title: "", model: "TABLE t" })).hash)),
+                     { title: "Shared model", model: "TABLE t", source: null });
+    for (const hash of ["#mxqqawyaagkuvl", "#share=", "#share=zAAAA", "#share=r" + btoa('{"m": 3}')]) assert.equal(await readShare(hash), null);
+});
+
+test("a test shows a table's rows with its chosen values as ?, and what a constraint rules out", () => {
+    const raw = { status: "ok", tables: [], rules_out: false,
+                  answer: { status: "sat", objective: null, tables: [{ name: null, columns: ["A", "B"], unknown: ["B"], rows: [["x", 1], ["y", 2]] }] } };
+    const tables = shapeTest(raw, [{ kind: "TABLE", label: null }]);
+    assert.deepEqual(tables.tables[0], { name: null, columns: ["A", "B"], unknown: ["B"], count: 2, sample: [["x", "?"], ["y", "?"]] });
+    const c = shapeTest(raw, [{ kind: "CONSTRAINT", label: "x early", holds: false }]);
+    assert.deepEqual([c.plans, c.rules_out, c.tables], ["some", false, undefined]);
+    const none = shapeTest({ ...raw, answer: { status: "unsat", conflict: ["x late"] } }, [{ kind: "CONSTRAINT", label: "x late" }]);
+    assert.deepEqual([none.plans, none.conflict, none.rules_out], ["none", ["x late"], undefined]);
+    assert.deepEqual(shapeTest({ status: "error", error: "bad", line: 3 }, []), { status: "error", error: "bad", line: 3 });
+});
+
+test("a keyword in another case is marked where the keyword belongs, and is a name elsewhere", () => {
+    assert.equal(mistyped("Constraint", true, ' "a"'), "CONSTRAINT");
+    assert.equal(mistyped("Constraint", false, ""), null);              // a value Constraint, mid-line
+    assert.equal(mistyped("in", false, " (a)"), "IN");
+    assert.equal(mistyped("count", false, "(t)"), "COUNT");
+    assert.equal(mistyped("Count", false, ") <= 2"), null);             // a column Count
+    assert.equal(mistyped("None", false, " of t.On"), "NONE");
+    assert.equal(mistyped("None", false, ")"), null);
+    assert.equal(mistyped("IN", false, " (a)"), null);
+});
+
+test("the editor marks declared names as the VS Code extension does, on every reference model", () => {
+    const vscode = createRequire(import.meta.url)("../tools/vscode-tablemate/extension.js");
+    const key = (r) => `${r.token.line}:${r.token.start}:${r.token.text}:${r.type}:${r.declaration}`;
+    const root = new URL("../models/", import.meta.url);
+    for (const domain of readdirSync(root))
+        for (const file of readdirSync(new URL(`${domain}/`, root)).filter((f) => f.endsWith(".tm"))) {
+            const text = readFileSync(new URL(`${domain}/${file}`, root), "utf8");
+            assert.deepEqual(scan(text).map(key), vscode.scan(text).map(key), `${domain}/${file}`);
+        }
+});
+
+test("the About window's LLM line says which LLM the assistant runs on, or why there is none", () => {
+    assert.match(llmLine({ isStatic: true, models: [], model: "" }), /^N\/A .*local install/);
+    assert.match(llmLine({ isStatic: false, models: [], model: "" }), /^N\/A .*Ollama/);
+    assert.match(llmLine({ isStatic: false, models: ["gemma4:12b"], model: "" }), /^none chosen/);
+    assert.match(llmLine({ isStatic: false, models: ["gemma4:12b"], model: "gemma4:12b" }), /^gemma4:12b /);
+});

@@ -1,0 +1,5 @@
+A hospital wants to make a weekly night shift (12pm-8am) schedule for its nurses. If each nurse works x number of days in a row on the night shift, followed by 7 - x number of days off, given the demand of nurses per night shift of each day of the week, find the minimal number of nurses the hospital needs to hire and their configuration.
+
+Data:
+- The planning period for nurse staffing (Period): 4
+- Array of demands for nurses for 7 days (Demand): 0, 5, 9, 15, 4, 7, 3

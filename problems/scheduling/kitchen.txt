@@ -1,0 +1,10 @@
+I'm cooking dinner and split it into six jobs: Chop, Boil, Fry, Sauce, Bake and Plate. I work in time slots numbered from 1.
+
+1. All the jobs must fit within 4 slots.
+2. I can handle at most 2 jobs in the same slot.
+3. Boiling can only start once the chopping is done.
+4. The sauce depends on both the fried onions and the boiled pasta.
+5. Plating comes after the sauce and after the baking.
+6. Baking and frying both need the oven area, so not in the same slot.
+
+Goal: Plate as early as possible.

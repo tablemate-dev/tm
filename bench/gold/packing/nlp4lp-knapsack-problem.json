@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "nlp4lp",
+ "identifier": "nlp4lp_36",
+ "name": "Knapsack Problem",
+ "sense": "max",
+ "objective": 20
+}

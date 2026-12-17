@@ -1,0 +1,10 @@
+The pharmacy has two pharmacists, Pat and Ray, and three assistants, Sam, Tia and Uli. The shifts are MonAM, MonPM, TueAM and TuePM.
+
+1. A pharmacist must be present on every shift.
+2. Each shift needs at least two staff in total.
+3. Nobody works more than two shifts.
+4. Pat only works in the afternoons.
+5. Ray has a training course on Tuesday afternoon.
+6. Ray is also busy on Tuesday morning.
+
+Goal: Spread the shifts as evenly as possible.

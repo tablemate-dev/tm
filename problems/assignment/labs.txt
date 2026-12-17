@@ -1,0 +1,9 @@
+A university has five lab sessions to staff this week, Mon1, Mon2, Tue1, Wed1 and Wed2, and three teaching assistants, Ana, Ben and Cy. Each assistant has rated each session from 1 (dislikes it) to 5 (likes it): Ana: Mon1 5, Mon2 3, Tue1 2, Wed1 4, Wed2 1. Ben: Mon1 2, Mon2 4, Tue1 5, Wed1 3, Wed2 3. Cy: Mon1 4, Mon2 4, Tue1 1, Wed1 2, Wed2 5. Mon1 and Mon2 run at the same time, and so do Wed1 and Wed2.
+
+1. Every session has exactly one assistant.
+2. An assistant takes at most two sessions.
+3. Sessions that run at the same time have different assistants.
+4. Ben can't teach on Wednesday.
+5. Ana and Cy each take at least one session.
+
+Goal: The highest total rating.

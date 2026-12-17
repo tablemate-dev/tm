@@ -1,0 +1,106 @@
+// What the assistant is told: the language (docs/language.md, the benchmark's prompt) and how to
+// help in the playground; and a file's chat as the LLM's messages. Pure: no DOM.
+
+export const GUIDANCE = `--- How you help ---
+
+The user writes a tablemate model in an editor, and asks you for help when they want it. With a message you may get the model as it stands in the editor, its error, and the last time it was solved: each only when it is new to you. The request (the problem in words) is in the comments at the top of the model; keep them as they are.
+
+The request is prose: find its requirements yourself. Each becomes a CONSTRAINT labelled with the requirement in quotes, in the request's words; one the tables already make hold gets HOLDS "why" as its only statement. The tables come first, with the ANSWER; a goal becomes the OBJECTIVE.
+
+The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT label, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
+
+When the model is solved you see the result, and for an example problem whether the plan is right against the correct answer.`;
+
+export const FIX = "Please propose a fix. I'll decide whether to keep it.";
+
+// what: whose test it is, "The proposal" (the assistant's) or "The model" (a block of the editor).
+export function testText(t, what = "The proposal") {
+    if (!t) return "";
+    if (t.status !== "ok") return `${what} does not read${t.block ? ` (in ${t.block})` : ""}: ${t.error}`;
+    const out = [`${what} reads.`];
+    for (const table of t.tables || [])
+        if (table.count != null)
+            out.push(`${table.name ? `TABLE ${table.name}` : "The table"}: ${table.count} rows; chosen: ${table.unknown.join(", ") || "nothing"}.`);
+    if (t.plans === "none")
+        out.push(t.conflict?.length
+            ? `With it, no plan meets every block. These can't hold together:\n${t.conflict.map((c) => `- ${c}`).join("\n")}\nThat is right if the request has no plan; otherwise one of them forbids too much.`
+            : "With it, no plan meets every block, even with no requirement: check the tables.");
+    if (t.rules_out === true) out.push("It rules out some plans that the other blocks allow.");
+    if (t.rules_out === false) out.push("It rules out no plan that the other blocks allow: as written, it adds nothing. That is right only if the tables already make it hold (then HOLDS \"why\" says so).");
+    if (t.holds) out.push("HOLDS: nothing to test, only the reason to check.");
+    if (t.objective != null) out.push(`The best plan has objective ${t.objective}.`);
+    return out.join("\n");
+}
+
+export function systemPrompt(language) {
+    return `You help a user write a model in tablemate. This is its language:\n\n${language.trim()}\n\n${GUIDANCE}`;
+}
+
+function tableText(table) {
+    const head = table.name ? `TABLE ${table.name}` : "TABLE";
+    const rows = table.rows.map((r) => "  " + r.join(", "));
+    return [head + ` (${table.columns.join(", ")})`, ...rows].join("\n");
+}
+
+// The tables of a plan split into those the ANSWER names (all, without an ANSWER) and the others.
+export function answerTables(a) {
+    const names = a.answer_tables;
+    if (!names) return { answer: a.tables, others: [] };
+    const named = (t) => t.name === null || names.includes(t.name);
+    return { answer: a.tables.filter(named), others: a.tables.filter((t) => !named(t)) };
+}
+
+// A service result (src/service.pl) as text, for the LLM and for copying: the ANSWER's tables.
+export function resultText(result) {
+    if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
+    const a = result.answer;
+    if (!a) return "The model reads correctly.";
+    if (a.status === "timeout") return "The solver found no answer in time.";
+    if (a.status === "unsat")
+        return a.conflict.length
+            ? `No plan. These constraints cannot hold together:\n${a.conflict.map((c) => `- ${c}`).join("\n")}`
+            : "No plan, even with no constraint: check the tables.";
+    const objective = a.objective === null ? "" : `\nObjective: ${a.objective}`;
+    const { answer, others } = answerTables(a);
+    const rest = others.length ? `\n\n(Not shown: ${others.map((t) => `TABLE ${t.name}`).join(", ")}.)` : "";
+    return `The best plan:\n${answer.map(tableText).join("\n\n")}${objective}${rest}`;
+}
+
+// The plan's verdict against gold (bench/verdict.py) as text, for the LLM and the page.
+export function verdictText(v) {
+    if (v.status === "ok") {
+        const broken = v.broken?.length
+            ? `\n${v.broken.map((b) => `- Requirement ${b.number}: "${b.text}"`).join("\n")}`
+            : "";
+        return `Checked against the correct answer: ${v.note}${broken}`;
+    }
+    return `It could not be checked against the correct answer: ${v.note || v.error}`;
+}
+
+// The file's chat as the LLM's messages. A user message carries what was new to the LLM when it was
+// sent (app.mjs sets it): the request, the model (with the user's edits), its error, the last
+// result and its verdict; and the test of the last proposal, unless it was applied.
+export function llmMessages(thread, language) {
+    const out = [{ role: "system", content: systemPrompt(language) }];
+    let feedback = "";
+    for (const m of thread.messages) {
+        if (m.role === "assistant") {
+            if (m.content.trim()) out.push({ role: "assistant", content: m.content });
+            feedback = m.test && !m.applied ? `The test of your proposal:\n${testText(m.test)}\n\n` : "";
+            continue;
+        }
+        if (m.role !== "user") continue;
+        const request = m.request != null ? `The request:\n${quote(m.request)}\n\n` : "";
+        const edits = m.edits ? `I edited the model myself: I ${m.edits}.\n` : "";
+        const model = m.model == null ? "" : m.model.trim()
+            ? `${edits}The model in the editor:\n\`\`\`tablemate\n${m.model.trim()}\n\`\`\`\n\n`
+            : "The editor is empty.\n\n";
+        const error = m.checkError ? `The model does not read:\n${m.checkError}\n\n` : "";
+        const run = m.run ? `I solved the model:\n\n${resultText(m.run.result)}${m.run.verdict ? `\n\n${verdictText(m.run.verdict)}` : ""}\n\n` : "";
+        out.push({ role: "user", content: feedback + request + model + error + run + m.content });
+        feedback = "";
+    }
+    return out;
+}
+
+const quote = (text) => text.split("\n").map((l) => `> ${l}`).join("\n");

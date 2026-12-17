@@ -1,0 +1,8 @@
+In a heatwave, an ice-cream maker plans how many tubs to make on each of five days, Mon, Tue, Wed, Thu and Fri. The shops want 4 tubs on Mon, 6 on Tue, 3 on Wed, 12 on Thu and 5 on Fri. There are 3 tubs in the freezer on Monday morning. Making a tub costs 3 euros from Mon to Wed, and 4 on Thu and Fri, when the staff are paid overtime.
+
+1. Every day, the shops get all the tubs they want, from that day's making or from the freezer.
+2. At most 6 tubs are made a day.
+3. The freezer holds at most 5 tubs at the end of a day.
+4. The machine is cleaned on Wed: at most 2 tubs are made that day.
+
+Goal: Spend as little as possible on making tubs.

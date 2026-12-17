@@ -1,0 +1,101 @@
+{
+  "id": "moving",
+  "domain": "moving house",
+  "unit": "day",
+  "tasks": [
+    "Pack",
+    "Paint",
+    "Move",
+    "Clean",
+    "Unpack",
+    "Internet"
+  ],
+  "intro": "We are moving house and have six jobs: Pack, Paint, Move, Clean, Unpack and Internet. Days are numbered from 1.",
+  "requirements": [
+    {
+      "text": "We have 5 days.",
+      "gold": [
+        [
+          "horizon",
+          5
+        ]
+      ]
+    },
+    {
+      "text": "We can only manage 2 jobs a day.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "The new flat has to be painted before the furniture moves in.",
+      "gold": [
+        [
+          "precedes",
+          "Paint",
+          "Move"
+        ]
+      ]
+    },
+    {
+      "text": "Everything must be packed before the move.",
+      "gold": [
+        [
+          "precedes",
+          "Pack",
+          "Move"
+        ]
+      ]
+    },
+    {
+      "text": "We unpack after the move, of course.",
+      "gold": [
+        [
+          "precedes",
+          "Move",
+          "Unpack"
+        ]
+      ]
+    },
+    {
+      "text": "The old flat is cleaned once we've moved out.",
+      "gold": [
+        [
+          "precedes",
+          "Move",
+          "Clean"
+        ]
+      ]
+    },
+    {
+      "text": "The internet technician only comes on day 3.",
+      "gold": [
+        [
+          "at",
+          "Internet",
+          3
+        ]
+      ]
+    },
+    {
+      "text": "Painting must be finished by day 2.",
+      "gold": [
+        [
+          "by",
+          "Paint",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Unpack as early as possible.",
+    "gold": [
+      "earliest",
+      "Unpack"
+    ]
+  }
+}

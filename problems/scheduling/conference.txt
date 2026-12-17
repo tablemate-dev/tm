@@ -1,0 +1,9 @@
+We are building the program of a one-day conference with seven events: Keynote, TutorialA, TutorialB, TalkA, TalkB, Panel and Workshop. Sessions are numbered from 1.
+
+1. The day has 4 sessions.
+2. There are only 2 rooms, so at most 2 events per session.
+3. The keynote opens the conference in session 1.
+4. Both tutorials come after the keynote.
+5. Alice gives TalkA and TalkB, so they must be in different sessions.
+6. The panel closes the day in session 4.
+7. The workshop builds on TutorialA, so it has to be later than it.

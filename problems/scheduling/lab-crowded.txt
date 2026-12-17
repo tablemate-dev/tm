@@ -1,0 +1,9 @@
+I have six lab experiments to run, E1 to E6, on days numbered from 1.
+
+1. I have the lab for 3 days.
+2. There is one microscope, enough for 2 experiments a day.
+3. E1 and E2 use the same fresh sample, so they run on the same day.
+4. E3 uses the results of E1.
+5. E5 must run on day 1.
+6. E6 can only run after E3.
+7. E4 needs E5's results.

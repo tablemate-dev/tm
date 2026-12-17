@@ -1,0 +1,9 @@
+We are packing seven things into two suitcases, the Red one and the Blue one. They weigh: Camera 2 kg, Boots 3 kg, Laptop 2 kg, Jacket 4 kg, Books 5 kg, Shoes 2 kg and Toiletries 1 kg.
+
+1. Everything goes in exactly one suitcase.
+2. A suitcase holds at most 12 kg.
+3. The Camera and the Laptop go in the same suitcase, the one we carry on board.
+4. The Books and the Jacket don't fit together: they go in different suitcases.
+5. The Red suitcase holds at most three things.
+
+Goal: The heavier suitcase as light as possible.

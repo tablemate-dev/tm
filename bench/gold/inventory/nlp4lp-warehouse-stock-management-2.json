@@ -1,0 +1,8 @@
+{
+ "collection": "text2zinc",
+ "source": "nlp4lp",
+ "identifier": "",
+ "name": "Warehouse Stock Management",
+ "sense": "max",
+ "objective": 970
+}

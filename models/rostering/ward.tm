@@ -1,0 +1,47 @@
+# Five nurses, Ann, Ben, Cara, Dev and Eli, cover the ward from Monday to Wednesday, with a day shift (D) and a night shift (N) each day: MonD, MonN, TueD, TueN, WedD and WedN.
+#
+# 1. Every shift needs at least two nurses.
+# 2. Each day shift must have at least one senior nurse; Ann and Cara are the seniors.
+# 3. Nobody can work a night shift and then the next day shift.
+# 4. Dev is on leave on Tuesday.
+# 5. Ben and Eli are trainees and must never be on the same shift.
+# 6. No one works more than three shifts.
+#
+# Goal: Spread the work as evenly as possible.
+
+GLOBAL seniors = (Ann, Cara)
+
+# Every table keeps the names the text uses (MonD); days are also numbered, Monday is 1.
+TABLE roster
+  KNOWN   Nurse              IN (Ann, Ben, Cara, Dev, Eli)
+  KNOWN   (Shift, Day, Part) IN ((MonD, 1, day), (MonN, 1, night), (TueD, 2, day),
+                                 (TueN, 2, night), (WedD, 3, day), (WedN, 3, night))
+  UNKNOWN Works              IN 0..1
+
+CONSTRAINT "Every shift needs at least two nurses."
+  FOREACH d IN DOMAIN(roster.Day)
+  FOREACH part IN DOMAIN(roster.Part)
+  MUSTBE SUM(roster[Day = d, Part = part].Works) >= 2
+
+CONSTRAINT "Each day shift must have at least one senior nurse; Ann and Cara are the seniors."
+  FOREACH d IN DOMAIN(roster[Part = day].Day)
+  MUSTBE SUM(roster[Day = d, Part = day, Nurse IN seniors].Works) >= 1
+
+CONSTRAINT "Nobody can work a night shift and then the next day shift."
+  FOREACH night IN roster[Part = night, Day < 3]
+  MUSTBE night.Works + roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day].Works <= 1
+
+CONSTRAINT "Dev is on leave on Tuesday."
+  FOREACH r IN roster[Nurse = Dev, Day = 2]
+  MUSTBE r.Works = 0
+
+CONSTRAINT "Ben and Eli are trainees and must never be on the same shift."
+  FOREACH ben IN roster[Nurse = Ben]
+  MUSTBE ben.Works + roster[Nurse = Eli, Day = ben.Day, Part = ben.Part].Works <= 1
+
+CONSTRAINT "No one works more than three shifts."
+  FOREACH nurse IN DOMAIN(roster.Nurse)
+  MUSTBE SUM(roster[Nurse = nurse].Works) <= 3
+
+OBJECTIVE
+  MINIMIZE MAX(SUM(roster[Nurse = nurse].Works) FOR nurse IN DOMAIN(roster.Nurse))

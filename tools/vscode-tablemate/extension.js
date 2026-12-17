@@ -1,0 +1,85 @@
+// Semantic highlighting for tablemate: every use of a declared name gets the colour of its
+// declaration. The grammar colours words by their shape, line by line; this reads the whole
+// file, so it knows that Legs is a TABLE wherever Legs appears.
+//
+// Names: tables (TABLE x), GLOBAL names (GLOBAL x) and columns (KNOWN x, UNKNOWN x, KNOWN (x, y)),
+// everywhere; rows and values named in a block (FOREACH x IN, FOR x IN, LOCAL x =), in their block.
+
+const TYPES = ['table', 'define', 'column', 'variable'];
+const MODIFIERS = ['declaration'];
+const BLOCKS = new Set(['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE']);
+
+// The words and punctuation of the text, as {text, line, start}, without comments and quoted text.
+function lex(text) {
+    const tokens = [];
+    text.split(/\r?\n/).forEach((source, line) => {
+        const pattern = /"(?:\\.|[^"\\])*"|#.*|[A-Za-z_]\w*|\d+|\S/g;
+        for (const m of source.matchAll(pattern)) {
+            if (m[0][0] === '"' || m[0][0] === '#') continue;
+            tokens.push({ text: m[0], line, start: m.index });
+        }
+    });
+    return tokens;
+}
+
+// [{token, type, declaration}] for every token that is a declared name, in the text's order.
+function scan(text) {
+    const tokens = lex(text);
+    const word = (i) => tokens[i] && /^[A-Za-z_]/.test(tokens[i].text) ? tokens[i].text : null;
+    const is = (i, t) => tokens[i] && tokens[i].text === t;
+
+    // Blocks: from one block keyword to the next.
+    const blocks = [];
+    tokens.forEach((t, i) => {
+        if (BLOCKS.has(t.text) || blocks.length === 0) blocks.push({ from: i, names: new Map() });
+        t.block = blocks[blocks.length - 1];
+    });
+
+    // First pass: the declarations. Global names map to their type, a block's names to 'variable'.
+    const global = new Map();
+    const declarations = new Set();
+    const declare = (i, type, names) => {
+        if (!word(i) || names.has(tokens[i].text)) return;
+        names.set(tokens[i].text, type);
+        declarations.add(i);
+    };
+    tokens.forEach((t, i) => {
+        if (t.text === 'TABLE') declare(i + 1, 'table', global);
+        else if (t.text === 'GLOBAL') declare(i + 1, 'define', global);
+        else if ((t.text === 'KNOWN' || t.text === 'UNKNOWN') && is(i + 1, '(')) {
+            for (let j = i + 2; tokens[j] && !is(j, ')'); j++) declare(j, 'column', global);
+        } else if (t.text === 'KNOWN' || t.text === 'UNKNOWN') declare(i + 1, 'column', global);
+        else if ((t.text === 'FOREACH' || t.text === 'FOR') && is(i + 2, 'IN')) declare(i + 1, 'variable', t.block.names);
+        else if (t.text === 'LOCAL' && is(i + 2, '=')) declare(i + 1, 'variable', t.block.names);
+    });
+
+    // Second pass: every use. After a dot it is a column (rota.Shift, late.Person); elsewhere the
+    // block's own names come first, as they hide global ones.
+    const found = [];
+    tokens.forEach((t, i) => {
+        if (!word(i)) return;
+        const type = is(i - 1, '.')
+            ? (global.get(t.text) === 'column' ? 'column' : null)
+            : t.block.names.get(t.text) || global.get(t.text);
+        if (type) found.push({ token: t, type, declaration: declarations.has(i) });
+    });
+    return found;
+}
+
+function activate(context) {
+    const vscode = require('vscode');
+    const legend = new vscode.SemanticTokensLegend(TYPES, MODIFIERS);
+    const provider = {
+        provideDocumentSemanticTokens(document) {
+            const builder = new vscode.SemanticTokensBuilder(legend);
+            for (const { token, type, declaration } of scan(document.getText())) {
+                builder.push(token.line, token.start, token.text.length, TYPES.indexOf(type), declaration ? 1 : 0);
+            }
+            return builder.build();
+        },
+    };
+    context.subscriptions.push(
+        vscode.languages.registerDocumentSemanticTokensProvider({ language: 'tablemate' }, provider, legend));
+}
+
+module.exports = { activate, scan };

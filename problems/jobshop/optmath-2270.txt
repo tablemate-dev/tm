@@ -1,0 +1,8 @@
+In a manufacturing facility, the task is to schedule five jobs across two machines to minimize the total completion time (makespan). Each job consists of two operations that must be performed in sequence, with the second operation starting only after the first operation is completed. All operations take exactly 1 unit of time to complete. The operations are assigned to machines as follows: Operation 0 of Job 0, Operation 1 of Job 1, Operation 0 of Job 2, Operation 0 of Job 3, and Operation 0 of Job 4 are assigned to Machine 1. Operation 1 of Job 0, Operation 0 of Job 1, Operation 1 of Job 2, Operation 1 of Job 3, and Operation 1 of Job 4 are assigned to Machine 2. 
+
+The scheduling must respect the following constraints: 
+1. **Precedence Constraints**: For each job, the second operation cannot start until the first operation is completed. 
+2. **Machine Capacity Constraints**: No two operations assigned to the same machine can overlap in time. The order of operations on each machine is determined by binary decision variables, which enforce that if one operation is scheduled before another on the same machine, the second operation cannot start until the first is completed. A large constant (100,000) is used to enforce these constraints. 
+3. **Makespan Definition**: The total completion time must be at least as large as the completion time of every operation. 
+
+The objective is to minimize the total completion time (makespan) of all jobs, ensuring that all operations are scheduled without violating the precedence and machine capacity constraints. The start times for all operations must be non-negative, and the binary decision variables determine the order of operations on each machine.

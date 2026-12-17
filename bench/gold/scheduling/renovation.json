@@ -1,0 +1,142 @@
+{
+  "id": "renovation",
+  "domain": "renovation",
+  "unit": "day",
+  "tasks": [
+    "Demolition",
+    "Plumbing",
+    "Electrical",
+    "Plaster",
+    "Paint",
+    "Floor",
+    "Kitchen",
+    "Bathroom",
+    "Cleanup",
+    "Inspection"
+  ],
+  "intro": "We are renovating a flat, with ten jobs: Demolition, Plumbing, Electrical, Plaster, Paint, Floor, Kitchen, Bathroom, Cleanup and Inspection. Days are numbered from 1.",
+  "requirements": [
+    {
+      "text": "The builders have seven days.",
+      "gold": [
+        [
+          "horizon",
+          7
+        ]
+      ]
+    },
+    {
+      "text": "No more than two trades can be on site on the same day.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Demolition comes first, before the plumbing and the electrical work.",
+      "gold": [
+        [
+          "precedes",
+          "Demolition",
+          "Plumbing"
+        ],
+        [
+          "precedes",
+          "Demolition",
+          "Electrical"
+        ]
+      ]
+    },
+    {
+      "text": "Plastering only after both the plumbing and the electrical work are done.",
+      "gold": [
+        [
+          "needs",
+          "Plaster",
+          [
+            "Plumbing",
+            "Electrical"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "Painting after plastering, and the floor after painting.",
+      "gold": [
+        [
+          "precedes",
+          "Plaster",
+          "Paint"
+        ],
+        [
+          "precedes",
+          "Paint",
+          "Floor"
+        ]
+      ]
+    },
+    {
+      "text": "The kitchen and the bathroom are fitted after the plumbing, and not on the same day as each other.",
+      "gold": [
+        [
+          "precedes",
+          "Plumbing",
+          "Kitchen"
+        ],
+        [
+          "precedes",
+          "Plumbing",
+          "Bathroom"
+        ],
+        [
+          "apart",
+          "Kitchen",
+          "Bathroom"
+        ]
+      ]
+    },
+    {
+      "text": "Cleanup comes after the floor, the kitchen and the bathroom.",
+      "gold": [
+        [
+          "needs",
+          "Cleanup",
+          [
+            "Floor",
+            "Kitchen",
+            "Bathroom"
+          ]
+        ]
+      ]
+    },
+    {
+      "text": "The inspection is after the cleanup.",
+      "gold": [
+        [
+          "precedes",
+          "Cleanup",
+          "Inspection"
+        ]
+      ]
+    },
+    {
+      "text": "The inspector comes on day 7.",
+      "gold": [
+        [
+          "at",
+          "Inspection",
+          7
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "Finish the kitchen as early as possible.",
+    "gold": [
+      "earliest",
+      "Kitchen"
+    ]
+  }
+}

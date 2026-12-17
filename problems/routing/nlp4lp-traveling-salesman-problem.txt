@@ -1,0 +1,12 @@
+A traveler starts in one city and needs to visit several cities for business. We are given the distances between each pair of cities in miles. These distances are symmetric which means the distance from city a to city b is the same as the distance from city b to city a. The traveler must return to the city they started in after visiting all the cities. Determine the shortest route that the traveler can take to visit all the cities and return to back to the starting city.
+
+Data:
+- Number of towns to visit (N): 6
+- Index of the start city (StartCity): 0
+- Distance from city i to city j (Distances): 
+  0, 182, 70, 399, 56, 214
+  182, 0, 255, 229, 132, 267
+  70, 255, 0, 472, 127, 287
+  399, 229, 472, 0, 356, 484
+  56, 132, 127, 356, 0, 179
+  214, 267, 287, 484, 179, 0

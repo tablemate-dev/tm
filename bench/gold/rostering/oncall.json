@@ -1,0 +1,135 @@
+{
+ "id": "oncall",
+ "domain": "rostering",
+ "people": [
+  "Ola",
+  "Pia",
+  "Quin",
+  "Raj"
+ ],
+ "shifts": [
+  "Week1",
+  "Week2",
+  "Week3",
+  "Week4"
+ ],
+ "intro": "Four engineers, Ola, Pia, Quin and Raj, share the on-call duty for the next month. Each week is a shift: Week1, Week2, Week3 and Week4.",
+ "requirements": [
+  {
+   "text": "Exactly one engineer is on call each week.",
+   "gold": [
+    {
+     "form": "S needs N",
+     "args": {
+      "N": 1,
+      "S": [
+       "week1",
+       "week2",
+       "week3",
+       "week4"
+      ]
+     }
+    },
+    {
+     "form": "S has_at_most N",
+     "args": {
+      "N": 1,
+      "S": [
+       "week1",
+       "week2",
+       "week3",
+       "week4"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Nobody is on call two weeks in a row.",
+   "gold": [
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "week1",
+       "week2"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "week2",
+       "week3"
+      ]
+     }
+    },
+    {
+     "form": "at_most_one_of S",
+     "args": {
+      "S": [
+       "week3",
+       "week4"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Raj is on holiday in week 2.",
+   "gold": [
+    {
+     "form": "P off S",
+     "args": {
+      "P": [
+       "raj"
+      ],
+      "S": [
+       "week2"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Pia has to take week 4.",
+   "gold": [
+    {
+     "form": "P works S",
+     "args": {
+      "P": [
+       "pia"
+      ],
+      "S": [
+       "week4"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "text": "Ola must be on call at least once.",
+   "gold": [
+    {
+     "form": "P works_at_least N",
+     "args": {
+      "N": 1,
+      "P": [
+       "ola"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "goal": {
+  "text": "Quin should be on call as little as possible.",
+  "gold": {
+   "args": {
+    "P": "quin"
+   },
+   "form": "fewest P"
+  }
+ }
+}

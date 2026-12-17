@@ -1,0 +1,9 @@
+Determine the optimal production, inventory, and sales plan for three products (product_0, product_1, and product_2) over four periods to maximize total profit, calculated as revenue from sales minus holding costs. The profit per unit sold is $169 for product_0, $123 for product_1, and $108 for product_2. The holding cost is $10 per unit per period for all products. 
+
+At the start of the planning horizon (period 0), the production of each product must equal the sum of its sales and inventory for that period. For each subsequent period, the inventory carried over from the previous period plus the production in the current period must equal the sum of sales and inventory for that period. 
+
+The factory has three machines: a grinder, a drill, and a borer. Each product requires specific machine time: product_0 requires 2 hours on the grinder, 2 hours on the drill, and 2 hours on the borer; product_1 requires 1 hour on the grinder, 1 hour on the drill, and 2 hours on the borer; product_2 requires 2 hours on the grinder, 1 hour on the drill, and 2 hours on the borer. The grinder has a capacity of 240 hours per period, the drill has 120 hours, and the borer has 120 hours, except in period 2 when the borer is unavailable (0 hours). 
+
+The maximum inventory capacity for each product in any period is 50 units. The maximum number of units that can be sold for each product in each period is: period 0: product_0 ≤ 38, product_1 ≤ 27, product_2 ≤ 32; period 1: product_0 ≤ 25, product_1 ≤ 21, product_2 ≤ 34; period 2: product_0 ≤ 29, product_1 ≤ 48, product_2 ≤ 31; period 3: product_0 ≤ 37, product_1 ≤ 40, product_2 ≤ 39. At the end of the planning horizon (period 3), the inventory for each product must be exactly 10 units. 
+
+The goal is to determine the number of units to produce, store, and sell for each product in each period to maximize profit while adhering to all constraints.

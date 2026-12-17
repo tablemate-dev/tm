@@ -1,0 +1,25 @@
+You are tasked with selecting a set of facilities to maximize the overall dispersion between them. There are four potential facility locations: **Node 0**, **Node 1**, **Node 2**, and **Node 3**. Your goal is to select exactly **3 facilities** out of these four locations to ensure that the total dispersion (a measure of how spread out the facilities are) is maximized.
+
+Each pair of facilities has a specific dispersion value associated with it, which represents how beneficial it is to have both facilities selected together. The dispersion values between the facilities are as follows:
+
+- **Node 0 and Node 1**: 12  
+- **Node 0 and Node 2**: 13  
+- **Node 0 and Node 3**: 13  
+- **Node 1 and Node 0**: 17  
+- **Node 1 and Node 2**: 19  
+- **Node 1 and Node 3**: 17  
+- **Node 2 and Node 0**: 18  
+- **Node 2 and Node 1**: 15  
+- **Node 2 and Node 3**: 18  
+- **Node 3 and Node 0**: 16  
+- **Node 3 and Node 1**: 14  
+- **Node 3 and Node 2**: 17  
+
+The dispersion value is only counted if both facilities in a pair are selected. For example, if **Node 0** and **Node 1** are both chosen, the dispersion value of **12** is added to the total. However, if only one of them is selected, the dispersion value for that pair is not included.
+
+Your decisions are constrained by the following rules:
+1. You must select exactly **3 facilities** out of the four available locations.
+2. For any pair of facilities, the dispersion value can only be counted if both facilities in the pair are selected.
+3. The selection of facilities must be binary: each facility is either fully selected (1) or not selected at all (0).
+
+Your objective is to determine which **3 facilities** to select to maximize the total dispersion across all selected pairs. This will ensure that the chosen facilities are as spread out as possible, based on the given dispersion values.

@@ -1,0 +1,107 @@
+{
+  "id": "pipeline-short",
+  "domain": "data pipeline",
+  "unit": "stage",
+  "tasks": [
+    "Extract",
+    "Validate",
+    "Transform",
+    "Load",
+    "Index",
+    "Report",
+    "Backup"
+  ],
+  "intro": "Our nightly data pipeline has seven jobs: Extract, Validate, Transform, Load, Index, Report and Backup. The night is divided into stages numbered from 1.",
+  "requirements": [
+    {
+      "text": "The maintenance window has 4 stages.",
+      "gold": [
+        [
+          "horizon",
+          4
+        ]
+      ]
+    },
+    {
+      "text": "We have two workers, so at most 2 jobs run in the same stage.",
+      "gold": [
+        [
+          "capacity",
+          2
+        ]
+      ]
+    },
+    {
+      "text": "Validate only runs once Extract has finished.",
+      "gold": [
+        [
+          "precedes",
+          "Extract",
+          "Validate"
+        ]
+      ]
+    },
+    {
+      "text": "Transform needs validated data.",
+      "gold": [
+        [
+          "precedes",
+          "Validate",
+          "Transform"
+        ]
+      ]
+    },
+    {
+      "text": "Load comes after Transform.",
+      "gold": [
+        [
+          "precedes",
+          "Transform",
+          "Load"
+        ]
+      ]
+    },
+    {
+      "text": "Index and Report both need the data loaded first.",
+      "gold": [
+        [
+          "precedes",
+          "Load",
+          "Index"
+        ],
+        [
+          "precedes",
+          "Load",
+          "Report"
+        ]
+      ]
+    },
+    {
+      "text": "Backup must not run in the same stage as Load, because of disk contention.",
+      "gold": [
+        [
+          "apart",
+          "Backup",
+          "Load"
+        ]
+      ]
+    },
+    {
+      "text": "Backup has to be finished by stage 2.",
+      "gold": [
+        [
+          "by",
+          "Backup",
+          2
+        ]
+      ]
+    }
+  ],
+  "goal": {
+    "text": "The report should be ready as early as possible.",
+    "gold": [
+      "earliest",
+      "Report"
+    ]
+  }
+}

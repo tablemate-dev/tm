@@ -183,7 +183,7 @@ async function exportFile(id, what) {
         if (r.status !== "ok") return notice(`The model doesn't read, so it has no Prolog yet: ${r.error}`);
         // the library is loaded from where this solver has it: the file says where it is instead
         text = r.prolog.replace(/^:- use_module\('[^']*tablemate'\)\.$/m,
-            "% tablemate's library (src/tablemate.pl of github.com/MauroDiNuzzo/tablemate). The best plan, or a\n" +
+            "% tablemate's library (src/tablemate.pl of github.com/tablemate-dev/tm). The best plan, or a\n" +
             "% minimal conflict: swipl -p library=TABLEMATE/src TABLEMATE/src/answer.pl THIS-FILE.pl\n" +
             ":- use_module(library(tablemate)).");
     }

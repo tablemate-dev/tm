@@ -2,7 +2,7 @@
 
 import { showDialog } from "./dialog.mjs";
 
-export const REPOSITORY = "https://github.com/MauroDiNuzzo/tablemate";
+export const REPOSITORY = "https://github.com/tablemate-dev/tm";
 const COPYRIGHT = "© 2026 Mauro DiNuzzo";
 
 /** The LLM line: the assistant's model, or why there is none ({isStatic, models, model}). */
@@ -43,7 +43,7 @@ export function showAbout({ solver, llm }) {
                   "You state the problem as tables with blanks, and each requirement as a constraint; the solver fills in the blanks, ",
                   "and every plan or conflict is reported against your own requirements."),
         lines,
-        paragraph(link(REPOSITORY, "github.com/MauroDiNuzzo/tablemate")),
+        paragraph(link(REPOSITORY, "github.com/tablemate-dev/tm")),
         paragraph(`${COPYRIGHT} · `, link(`${REPOSITORY}/blob/main/LICENSE`, "MIT License"), " · ",
                   link(`${REPOSITORY}/blob/main/THIRD_PARTY.md`, "third-party credits")),
     );

@@ -1,0 +1,82 @@
+# Publishes the static playground (web/dist/, built by `make site`) to GitHub Pages,
+# at https://tablemate-dev.github.io/tm/, on every push to main that changes what the site
+# is built from, and on demand (Actions -> "Deploy the playground" -> Run workflow).
+# Pages must use "GitHub Actions" as its source (Settings -> Pages).
+# To deploy only by hand, comment the `push` trigger (and its `branches` and `paths`) below.
+name: Deploy the playground
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # everything the build reads or publishes, and the tests run before it: a change elsewhere
+    # (bench, other docs, the VS Code extension) does not redeploy; run the workflow by hand if needed
+    paths:
+      - "web/static/**"
+      - "web/build.py"
+      - "web/examples.py"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "web/test_web.mjs"
+      - "src/**"
+      - "tests/**"
+      - "models/**"
+      - "problems/**"
+      - "docs/language.md"
+      - "LICENSE"
+      - "THIRD_PARTY.md"
+      - "Makefile"
+      - ".github/workflows/pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # for the library's and the translator's tests (the site itself runs swipl-wasm, from npm)
+      - name: Install SWI-Prolog
+        run: |
+          sudo apt-add-repository -y ppa:swi-prolog/stable
+          sudo apt-get update
+          sudo apt-get install -y swi-prolog-nox
+
+      # the Prolog the site ships (src/) and the playground's Node tests
+      - name: Test
+        run: make test-prolog test-js
+
+      # swipl-wasm, pinned in web/package.json; the build itself needs only Python's standard library
+      - name: Build the site
+        run: |
+          npm ci --prefix web
+          make site PY=python3
+          touch web/dist/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

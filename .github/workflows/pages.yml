@@ -25,6 +25,7 @@ on:
       - "docs/language.md"
       - "LICENSE"
       - "THIRD_PARTY.md"
+      - "VERSION"
       - "Makefile"
       - ".github/workflows/pages.yml"
 

@@ -3,10 +3,11 @@ SHELL := /bin/bash
 
 PY ?= .venv/bin/python
 VSCODE := tools/vscode-tablemate
-VSIX_VERSION := $(shell node -p 'require("./$(VSCODE)/package.json").version' 2>/dev/null)
+# VERSION (NUMBER DATE) is the single source of truth; `make release VERSION=x.y.z` sets it
+VERSION_NUMBER := $(word 1,$(file < VERSION))
 NPM_DIRS := web web/vendor-src $(VSCODE)
 
-.PHONY: all help deps tools vendor site vsix playground serve-site test test-prolog test-python test-js clean
+.PHONY: all help deps tools generate check vendor site vsix playground serve-site test test-prolog test-python test-js clean release
 
 all: ## Install missing dependencies and build the editor bundle, the static site and the VS Code extension
 	$(MAKE) deps
@@ -44,17 +45,23 @@ tools:
 $(PY):
 	uv venv .venv
 
+generate: ## Copy the version in VERSION into the VS Code extension's package files
+	python3 tools/sync_version.py
+
+check: ## Verify that the package versions match VERSION
+	python3 tools/sync_version.py --check
+
 vendor: ## Rebuild the editor's CodeMirror bundle (web/static/vendor/codemirror.js)
 	cd web/vendor-src && { [ -d node_modules ] || npm install; } && npm run build
 
 site: ## Build the static playground (web/dist), with SWI-Prolog in the browser
 	{ [ -d web/node_modules ] || npm install --prefix web; } && $(PY) -m web.build
 
-vsix: ## Package the VS Code extension as tools/vscode-tablemate/tablemate-<version>.vsix (install it manually)
+vsix: generate ## Package the VS Code extension as tools/vscode-tablemate/tablemate-<VERSION>.vsix (install it manually)
 	rm -f $(VSCODE)/tablemate-*.vsix
 	cp LICENSE $(VSCODE)/LICENSE
 	cd $(VSCODE) && { [ -d node_modules ] || npm install; } && \
-	    npx vsce package -o tablemate-$(VSIX_VERSION).vsix
+	    npx vsce package -o tablemate-$(VERSION_NUMBER).vsix
 
 # PORT=n picks another port; OPEN=0 does not open a browser
 PORT ?=
@@ -73,8 +80,8 @@ test: ## Run every test suite
 test-prolog: ## The library's and the translator's tests (SWI-Prolog)
 	swipl -g run_tests -t halt tests/tablemate_tests.pl
 
-test-python: $(PY) ## The judge's and the server's tests
-	$(PY) -m unittest bench.test_judge web.test_server
+test-python: $(PY) ## The judge's, the server's and the release script's tests
+	$(PY) -m unittest bench.test_judge web.test_server tests.test_release
 
 test-js: ## The playground's and the VS Code extension's Node tests
 	node --test web/test_web.mjs $(VSCODE)/extension.test.js
@@ -82,3 +89,9 @@ test-js: ## The playground's and the VS Code extension's Node tests
 clean: ## Remove the static site and the packaged VSIX
 	rm -rf web/dist
 	rm -f $(VSCODE)/tablemate-*.vsix
+
+# VERSION=x.y.z is required; the rest is optional
+release: ## Release: make release VERSION=x.y.z [SUMMARY="..."] [DATE=] [SKIP_TESTS=1] [ALLOW_DIRTY=1]
+	@[ -n "$(VERSION)" ] || { echo 'usage: make release VERSION=x.y.z [SUMMARY="title"]' >&2; exit 1; }
+	python3 tools/release.py "$(VERSION)" $(if $(SUMMARY),--summary "$(SUMMARY)") \
+	    $(if $(DATE),--date "$(DATE)") $(if $(SKIP_TESTS),--skip-tests) $(if $(ALLOW_DIRTY),--allow-dirty)

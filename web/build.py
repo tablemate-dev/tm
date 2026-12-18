@@ -7,7 +7,7 @@
 web/static/ is copied as it is, but for api.mjs, which becomes api-wasm.mjs: the solver is
 src/service.pl in a Web Worker, models are kept in the browser, and there is no assistant and no
 check against gold. The site also gets the Prolog sources (prolog/), swipl-wasm (swipl/, with its
-licence), the language and example problems (config.json), LICENSE and THIRD_PARTY.md.
+licence), the language, the example problems and the version (config.json), LICENSE and THIRD_PARTY.md.
 """
 import argparse
 import functools
@@ -48,7 +48,8 @@ def build(dist=DIST):
     for f in PROLOG:
         shutil.copy(ROOT / "src" / f, dist / "prolog" / f)
     (dist / "prolog" / "files.json").write_text(json.dumps(PROLOG))
-    config = {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples()}
+    config = {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(),
+              "version": (ROOT / "VERSION").read_text().split()[0]}
     (dist / "config.json").write_text(json.dumps(config, ensure_ascii=False))
     size = sum(f.stat().st_size for f in dist.rglob("*") if f.is_file())
     print(f"built {dist} ({size / 1e6:.1f} MB)")

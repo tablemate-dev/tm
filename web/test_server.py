@@ -56,6 +56,9 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(bare["reference"])
         self.assertTrue(all(line == "#" or line.startswith("# ") for line in bare["model"].strip().split("\n")))
 
+    def test_config_carries_the_version(self):
+        self.assertEqual(self.call("GET", "/api/config")[1]["version"], (S.ROOT / "VERSION").read_text().split()[0])
+
     def test_judge_takes_example_problems_only(self):
         self.assertEqual(self.call("POST", "/api/judge", {"model": "", "domain": "..", "id": "x"})[1]["status"], "none")
         self.assertIn("restart the server", self.call("POST", "/api/judge", {"domain": "scheduling", "id": "chores"})[1]["error"])

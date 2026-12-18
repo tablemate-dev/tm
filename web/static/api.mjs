@@ -16,7 +16,7 @@ const post = (url, body, signal) =>
     fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 
 export async function loadConfig() {
-    return json(await fetch("/api/config"));          // {language, examples: [{domain, id, text}]}
+    return json(await fetch("/api/config"));          // {language, examples: [{domain, id, text}], prolog, version}
 }
 
 export const llm = {

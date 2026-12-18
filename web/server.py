@@ -7,7 +7,7 @@ then open http://127.0.0.1:8765 (--open does it).
 
 It serves web/static/, and an API that the page reaches only through web/static/api.mjs:
 
-    GET  /api/config                    the language (docs/language.md), the example problems, swipl's version
+    GET  /api/config                    the language (docs/language.md), the example problems, swipl's and tablemate's versions
     GET  /api/models                    the installed Ollama models
     POST /api/chat   {model, messages}  Ollama's streamed chat (NDJSON), passed through
     POST /api/check  {model}            src/service.pl: the model translated, or its error
@@ -50,7 +50,7 @@ THREAD_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CODE = [Path(__file__).resolve(), Path(__file__).resolve().parent / "examples.py"] + sorted((ROOT / "bench").glob("*.py"))
 LOADED = {p: p.stat().st_mtime for p in CODE}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+         ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
 
 
 # --- what the page calls ---------------------------------------------------------------------
@@ -71,7 +71,7 @@ PROLOG_VERSION = prolog_version()
 def config():
     stale = sorted(p.name for p in CODE if p.stat().st_mtime != LOADED[p])
     return {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(), "stale": stale,
-            "prolog": PROLOG_VERSION}
+            "prolog": PROLOG_VERSION, "version": (ROOT / "VERSION").read_text().split()[0]}
 
 
 def run_service(action, model, seconds=SOLVE_SECONDS, labels=None):

@@ -987,6 +987,7 @@ async function main() {
     });
     try {
         config = await loadConfig();
+        $("version").textContent = config.version ?? "";
         renderExamples();
         $("log").closest("label").hidden = !!config.static;
         await Promise.all([loadModels(), refreshFiles(), solver.ready()]);

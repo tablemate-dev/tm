@@ -9,7 +9,7 @@ const SECONDS = { check: 20, solve: 60, test: 30, version: 20 };
 const FILES = "tablemate.files";
 
 export async function loadConfig() {
-    const config = await (await fetch("config.json")).json();         // {language, examples}
+    const config = await (await fetch("config.json")).json();         // {language, examples, version}
     return { ...config, stale: [], static: true };
 }
 

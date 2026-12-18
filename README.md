@@ -30,6 +30,7 @@ Earlier experiments are in `experiments/`, which is not versioned.
 | `models/` |               reference models in tablemate (`.tm`); 10 of them also in Prolog (`.pl`) |
 | `docs/` |                 the documentation (below) |
 | `tools/vscode-tablemate` | a VS Code extension for `.tm` files: syntax and semantic highlighting (`make vsix`; see its README) |
+| `tools/release.py`, `tools/sync_version.py` | `make release` and `make generate`/`make check` (see [Version](#version)) |
 | `Makefile` |              builds, tests and runs everything (`make help`) |
 | `handover.md`  |          where things stand, and what to build next |
 | `tests/` |                the library's and the IR's tests, and each `.pl`/`.tm` pair against its known outcome |
@@ -63,7 +64,7 @@ swipl -g run_tests -t halt tests/tablemate_tests.pl   # 101 tests, about 9 s
 ```
 make playground    # the playground's server, opened in a browser (Ollama for the assistant); PORT=n, OPEN=0
 make serve-site    # the static playground (web/dist), served as it would be online, and opened
-make vsix          # tools/vscode-tablemate/tablemate-<version>.vsix, to install in VS Code
+make vsix          # tools/vscode-tablemate/tablemate-<VERSION>.vsix, to install in VS Code
 make test          # the Prolog, Python and Node tests
 ```
 
@@ -86,6 +87,16 @@ The benchmark also needs Ollama and Python (`make deps`, or `uv sync`):
 Several LLMs have been tried on a consumer 10GB GPU: `gwen3.5:9b`, `bonsai-2:9b`, `ornith-1.5:9b`, and `gemma4:12b`. Only the latter gave acceptable results, so we set a 12B LLM as the bare minimum. 
 
 
+
+## Version
+
+The `VERSION` file (`NUMBER DATE`) is the single source of truth: the playground shows it next to its name, and `make vsix` names the extension after it. `make generate` copies it into the VS Code extension's `package.json` and `package-lock.json`; `make check` fails if they differ. Changes are described under "## Unreleased" in [CHANGELOG.md](CHANGELOG.md) as they are made.
+
+```
+make release VERSION=x.y.z [SUMMARY="title"] [DATE=YYYY-MM-DD] [SKIP_TESTS=1] [ALLOW_DIRTY=1]
+```
+
+checks that the version is above the current one, that its tag is new and that the worktree is clean (`ALLOW_DIRTY=1` puts the uncommitted changes in the release commit); turns "## Unreleased" into "## x.y.z (DATE)" and updates `VERSION`; runs `make generate`, `make check` and `make test` (not with `SKIP_TESTS=1`); then makes the commit "Release x.y.z[: SUMMARY]" and the tag `vx.y.z`. If a step fails, `VERSION` and the changelog are put back. Nothing is pushed: the last line printed is the command to do it.
 
 ## Documentation
 

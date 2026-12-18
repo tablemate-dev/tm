@@ -1,8 +1,9 @@
-// The About window: what tablemate is, the solver and the LLM in use, the repository, the license.
+// The About window: the logo, what tablemate is, the solver and the LLM in use, the website, the repository, the license.
 
 import { showDialog } from "./dialog.mjs";
 
 export const REPOSITORY = "https://github.com/tablemate-dev/tm";
+export const WEBSITE = "https://tablemate.dev/";
 const COPYRIGHT = "© 2026 Mauro DiNuzzo";
 
 /** The LLM line: the assistant's model, or why there is none ({isStatic, models, model}). */
@@ -27,6 +28,18 @@ function paragraph(...parts) {
     return p;
 }
 
+function title(...parts) {
+    const p = document.createElement("h2");
+    p.append(...parts);
+    return p;
+}
+
+function spacer() {
+    const p = document.createElement("p") ;
+    p.style.height = "1em";
+    return p;
+}
+
 /** Opens the About window; solver and llm are the text of their lines. */
 export function showAbout({ solver, llm }) {
     const body = document.createElement("div");
@@ -38,14 +51,20 @@ export function showAbout({ solver, llm }) {
         dd.textContent = value;
         lines.append(dt, dd);
     }
+    const logo = document.createElement("span");
+    logo.className = "logo";
+    logo.setAttribute("role", "img");
+    logo.setAttribute("aria-label", "The tablemate armadillo");
     body.append(
-        paragraph("tablemate is a table-based modelling language, a bridge between a problem stated in words and a constraint solver. ",
+        logo,
+        title("About tablemate"),
+        paragraph(link(WEBSITE, "tablemate"), " is a table-based modelling language, a bridge between a problem stated in words and a constraint solver. ",
                   "You state the problem as tables with blanks, and each requirement as a constraint; the solver fills in the blanks, ",
                   "and every plan or conflict is reported against your own requirements."),
         lines,
-        paragraph(link(REPOSITORY, "github.com/tablemate-dev/tm")),
+        spacer(),
         paragraph(`${COPYRIGHT} · `, link(`${REPOSITORY}/blob/main/LICENSE`, "MIT License"), " · ",
                   link(`${REPOSITORY}/blob/main/THIRD_PARTY.md`, "third-party credits")),
     );
-    return showDialog({ title: "About tablemate", body, buttons: [{ label: "Close", value: true, kind: "primary" }] });
+    return showDialog({ title: "", body, buttons: [{ label: "Close", value: true, kind: "primary" }] });
 }

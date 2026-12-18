@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org/). While the major numb
 
 ## 0.1.1 (2026-12-18)
 
-- The first tagged version (release), with update Playground palette and versioning.
+- The first tagged version (release), with updated Playground palette and versioning.
 
 ## 0.1.0 (2026-12-18)
 

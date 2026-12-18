@@ -1,11 +1,11 @@
 /* The tablemate playground. Colours follow the website's palette (tablemate.dev: green-greys around #233536,
    the accent teal #16817c); the token colours are the same on both. */
 
-@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
 @font-face { font-family: "Google Sans"; font-weight: 400; font-display: swap; src: url("fonts/google-sans-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Google Sans"; font-weight: 600; font-display: swap; src: url("fonts/google-sans-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Google Sans"; font-weight: 700; font-display: swap; src: url("fonts/google-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Google Sans Code"; src: url("fonts/google-sans-code-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Google Sans Code"; src: url("fonts/google-sans-code-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 
 :root, :root[data-theme="light"] {
     color-scheme: light;
@@ -15,7 +15,7 @@
     --tok-string: #a8531b; --tok-number: #1a6fa8; --tok-keyword: #7a4fa3; --tok-value: #1f7a4d;
     --tok-table: #0b6e8a; --tok-define: #8a5a00; --tok-column: #3b5bb5; --tok-variable: #9a3d6b;
     --shadow: 0 1px 2px rgba(24, 48, 46, 0.06), 0 4px 18px rgba(24, 48, 46, 0.06);
-    --mono: "JetBrains Mono", ui-monospace, monospace;
+    --mono: "Google Sans Code", ui-monospace, monospace;
     --sans: "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 /* the dark theme: the switch in the header sets data-theme (index.html sets it first from the saved

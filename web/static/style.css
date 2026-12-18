@@ -1,4 +1,5 @@
-/* The tablemate playground. Colours follow ../../bo-lang/bo/playground. */
+/* The tablemate playground. Colours follow the website's palette (tablemate.dev: green-greys around #233536,
+   the accent teal #16817c); the token colours are the same on both. */
 
 @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); }
@@ -8,12 +9,12 @@
 
 :root, :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6a7385; --border: #d9dde5;
-    --hover: rgba(20, 30, 60, 0.07); --accent: #3b6fd4; --accent-text: #ffffff;
-    --danger: #b3261e; --ok: #1f9d55; --warn: #d99a00; --error-bg: #fde3e1; --unknown: #eaf1ff;
+    --bg: #f4f7f6; --panel: #ffffff; --text: #1a2827; --muted: #4d6160; --border: #d2dddb;
+    --hover: rgba(24, 48, 46, 0.07); --accent: #16817c; --accent-text: #ffffff; --accent-ink: #16817c;
+    --danger: #b3261e; --ok: #1f9d55; --warn: #d99a00; --error-bg: #fde3e1; --unknown: #dde9e7;
     --tok-string: #a8531b; --tok-number: #1a6fa8; --tok-keyword: #7a4fa3; --tok-value: #1f7a4d;
     --tok-table: #0b6e8a; --tok-define: #8a5a00; --tok-column: #3b5bb5; --tok-variable: #9a3d6b;
-    --shadow: 0 1px 2px rgba(20, 30, 60, 0.06), 0 4px 18px rgba(20, 30, 60, 0.06);
+    --shadow: 0 1px 2px rgba(24, 48, 46, 0.06), 0 4px 18px rgba(24, 48, 46, 0.06);
     --mono: "JetBrains Mono", ui-monospace, monospace;
     --sans: "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -21,9 +22,10 @@
    choice, else the system's) */
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #14171d; --panel: #1c2029; --text: #e3e7ee; --muted: #8d96a8; --border: #2f3542;
-    --hover: rgba(255, 255, 255, 0.07); --accent: #6d9bf1; --accent-text: #0d1117;
-    --danger: #f2867c; --ok: #4cc38a; --warn: #f0c04a; --error-bg: #3a2020; --unknown: #1d2a44;
+    --bg: #101817; --panel: #16211f; --text: #e1ebe9; --muted: #9db2af; --border: #2a3c3a;
+    /* white on the teal reads at 4.7:1; the teal as text on the panel only at 3.5:1, hence a lighter ink */
+    --hover: rgba(225, 235, 233, 0.07); --accent: #16817c; --accent-text: #ffffff; --accent-ink: #75a59e;
+    --danger: #f2867c; --ok: #4cc38a; --warn: #f0c04a; --error-bg: #3a2020; --unknown: #1c3331;
     --tok-string: #e8a56a; --tok-number: #7ec0ee; --tok-keyword: #c9a8ee; --tok-value: #7fd6a4;
     --tok-table: #6fd0ea; --tok-define: #e8c46a; --tok-column: #9db4f5; --tok-variable: #ee9cc4;
 }
@@ -220,7 +222,7 @@ input.title { min-width: 4em; font-family: var(--mono); font-size: 15px; }
           border-radius: 10px; overflow: hidden; background: var(--panel); font-size: 15px; }
 .picker span { display: flex; align-items: center; padding: 0 10px; background: var(--muted); color: var(--panel); font-weight: 400; }
 .picker select { border: none; border-radius: 0; min-width: 7em; color: var(--text); padding: 0 8px; background: var(--panel); }
-button.icon.toggle[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+button.icon.toggle[aria-pressed="true"] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .typing::after { content: "▍"; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
@@ -245,25 +247,25 @@ button.icon.toggle[aria-pressed="true"] { color: var(--accent); background: colo
 
 /* a model's menu (menu.mjs) */
 .menu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 190px; padding: 4px; background: var(--panel);
-        border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow), 0 8px 24px rgba(10, 15, 30, 0.12); }
+        border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow), 0 8px 24px rgba(8, 20, 19, 0.12); }
 .menu button { display: flex; align-items: center; gap: 10px; border: none; background: none; border-radius: 6px; padding: 6px 10px; text-align: left; font-size: 14px; }
 .menu button svg { color: var(--muted); flex-shrink: 0; }
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--hover); outline: none; }
 
 /* a modal dialog (dialog.mjs) */
 dialog.dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: 12px;
-                background: var(--panel); color: var(--text); box-shadow: var(--shadow), 0 12px 40px rgba(10, 15, 30, 0.2); }
-dialog.dialog::backdrop { background: rgba(10, 15, 30, 0.45); }
+                background: var(--panel); color: var(--text); box-shadow: var(--shadow), 0 12px 40px rgba(8, 20, 19, 0.2); }
+dialog.dialog::backdrop { background: rgba(8, 20, 19, 0.45); }
 .dialog h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
 .dialog .dialog-body { margin: 0 0 1.1rem; line-height: 1.45; }
 .dialog .about p { margin: 0 0 0.8rem; }
-/* the logo (logo.png, as on tablemate.dev) is a mask filled with the brand's teal, so it suits both themes */
-.dialog .about .logo { display: block; width: 64px; aspect-ratio: 320 / 293; margin: 0 auto 0.9rem; background: #16817c;
+/* the logo (logo.png, as on tablemate.dev) is a mask filled with the accent teal, in both themes */
+.dialog .about .logo { display: block; width: 64px; aspect-ratio: 320 / 293; margin: 0 auto 0.9rem; background: var(--accent);
     -webkit-mask: url("logo.png") center / contain no-repeat; mask: url("logo.png") center / contain no-repeat; }
 .dialog .about dl { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.8rem; margin: 0 0 0.8rem; font-size: 14px; }
 .dialog .about dt { color: var(--muted); }
 .dialog .about dd { margin: 0; }
-.dialog .about a { color: var(--accent); }
+.dialog .about a { color: var(--accent-ink); }
 .dialog .dialog-buttons { display: flex; align-items: center; justify-content: center; gap: 0.5rem; }
 /*.dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }*/
 .dialog button.danger { background: var(--danger); border-color: var(--danger); color: var(--accent-text); }

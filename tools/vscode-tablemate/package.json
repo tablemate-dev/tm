@@ -2,7 +2,7 @@
   "name": "tablemate",
   "displayName": "tablemate",
   "description": "Syntax and semantic highlighting for tablemate models (.tm)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "mauro-di-nuzzo",
   "license": "MIT",
   "repository": {

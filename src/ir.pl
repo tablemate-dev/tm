@@ -715,6 +715,8 @@ expressions([E|Es]) --> expression(E), ( [p(',')] -> expressions(Es) ; { Es = []
 
 desugar(Statements, Ctx, Tree) :-
     nb_setval(ir_fresh, 0),
+    model_names(Statements-Ctx, Names),
+    nb_setval(ir_names, Names),
     (   member(N1-foreach([_, _|_]), Statements)
     ->  error(N1, "a FOREACH has one loop: put each on its own line, FOREACH a IN ... then \c
                   FOREACH b IN ...; the statements after the last one repeat for every combination", [])
@@ -1037,15 +1039,24 @@ desugar_expr(short(F, Args), N, Ctx, Scope, P, E) :- !,
 desugar_expr(comp(F, E, Bindings), N, Ctx, Scope, P, A) :-
     desugar_comp(F, E, Bindings, N, Ctx, Scope, P, A).
 
-% A lookup's row: a fresh alias, named after its table.
+% A lookup's row: a fresh alias, named after its table. It must not be a name the model uses
+% (rows called aircraft_1 in a table aircraft), in any case, as it also names Prolog variables.
 fresh_alias(Table, Scope, Alias) :-
+    nb_getval(ir_names, Names),
     repeat,
     nb_getval(ir_fresh, I0),
     I is I0 + 1,
     nb_setval(ir_fresh, I),
     format(atom(Alias), "~w_~w", [Table, I]),
     \+ memberchk(_-Alias, Scope),
+    downcase_atom(Alias, Lower),
+    \+ ord_memberchk(Lower, Names),
     !.
+
+% The atoms of a term, in lower case, as an ordered set.
+model_names(Term, Names) :-
+    findall(L, ( sub_term(A, Term), atom(A), downcase_atom(A, L) ), Ls),
+    sort(Ls, Names).
 
 % SUM(t[...].Col), MAX(t.Col), COUNT(t[...]), MAX(a, b, ...).
 desugar_short(count, [Rows], N, Ctx, Scope, P, E) :-

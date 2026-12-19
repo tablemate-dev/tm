@@ -806,6 +806,14 @@ test(whenever_guards_the_whole_requirement) :-
     ir_plans(Text, Plans),
     Plans =:= 18.
 
+% A lookup's hidden row is named after its table (t_1, t_2...), never after a row's name:
+% here the condition's lookup came first and took t_1, the name the requirement looks for.
+test(lookup_rows_are_not_named_like_the_rows) :-
+    Text = "TABLE t\n  KNOWN Name IN (t_0, t_1)\n  UNKNOWN D IN 1..2\n\c
+            CONSTRAINT \"r\"\n  MUSTBE t[Name = t_1].D = 2 WHENEVER t[Name = t_0].D = 1\n",
+    ir_plans(Text, Plans),
+    Plans =:= 3.
+
 test(one_whenever_per_mustbe) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day = 1 WHENEVER c.Chore = cooking WHENEVER c.Day > 1\n", Text),
     ir_error(Text, Message),

@@ -259,6 +259,17 @@ MUSTBE p.Kg <= 25 WHENEVER p.Truck = Small
 MINIMIZE COUNT(SUM(parcels[Truck = t].Kg) > 0 FOR t IN DOMAIN(parcels.Truck))
 ```
 
+**A cost only past a limit** (early or late, over or under). `MAX(0, ...)` is the amount past it, and 0 on the other side: no condition needed. Put each row's rates in its table.
+```
+TABLE tasks
+  KNOWN   (Task, Due, EarlyCost, LateCost) IN ((Review, 3, 1, 5), (Print, 5, 2, 9))
+  UNKNOWN Day IN 1..7
+
+# Each day early costs EarlyCost, each day late LateCost.
+MINIMIZE SUM(x.EarlyCost * MAX(0, x.Due - x.Day) + x.LateCost * MAX(0, x.Day - x.Due) FOR x IN tasks)
+```
+The distance either way is `MAX(x.Day - x.Due, x.Due - x.Day)`.
+
 **Two kinds of thing, two tables.** When something is known or decided about a thing on its own (a truck's size, whether a site is open), give that thing a table of its own, and look its row up through the choice that points to it.
 ```
 TABLE parcels

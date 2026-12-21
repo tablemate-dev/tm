@@ -564,6 +564,45 @@ test(aggregates_that_depend_on_the_solver) :-
                assertion(Plans =:= N)
            )).
 
+% A loop's value with no row in the table counted adds nothing: 0 has no row in likes.
+test(loop_values_without_a_row_count_as_none) :-
+    Tables = "TABLE t\n  KNOWN P IN ~w\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
+              TABLE likes\n  KNOWN (P, C, N) IN ((~w, 1, 5), (~w, 2, 5))\n\c
+              CONSTRAINT \"r\"\n  FOREACH p IN ~w\n  FOREACH c IN DOMAIN(t.C)\n  MUSTBE t[P = p, C = c].X = 0 WHENEVER ~w\n",
+    forall(( member(Ps-A-B, ["0..2"-1-2, "(ann, bob, cy)"-bob-cy]),
+             member(Loop, ["DOMAIN(t.P)", Ps]),
+             member(When, ["COUNT(likes[P = p, C = c]) = 0", "SUM(likes[P = p, C = c].N) = 0",
+                           "COUNT(x.P = p AND x.C = c FOR x IN likes) = 0"]) ),
+           (   format(string(Text), Tables, [Ps, A, B, Loop, When]),
+               ir_plans(Text, Plans),
+               assertion(Plans =:= 4)
+           )).
+
+% ... but a name no table has, a value written in the brackets, and a loop with no value of the
+% column are still errors, as is a MAX or a row looked up by a value that may have none.
+test(values_that_are_mistakes_are_still_errors) :-
+    forall(member(S, ["FOREACH p IN (bob, cyy)\n  MUSTBE COUNT(likes[P = p]) + t[P = bob].X = 1",
+                      "MUSTBE COUNT(likes[P = ann]) + t[P = bob].X = 1",
+                      "FOREACH p IN DOMAIN(t.C)\n  MUSTBE COUNT(likes[P = p]) + t[P = bob].X = 1",
+                      "FOREACH p IN DOMAIN(t.P)\n  MUSTBE MAX(likes[P = p].C) + t[P = bob].X = 1",
+                      "FOREACH p IN DOMAIN(t.P)\n  MUSTBE likes[P = p].C = t[P = bob].X"]),
+           (   format(string(Text), "TABLE t\n  KNOWN P IN (ann, bob, cy)\n  UNKNOWN X IN 0..1\n  UNKNOWN C IN 7..8\n\c
+                                     TABLE likes\n  KNOWN (P, C) IN ((bob, 1), (cy, 2))\nCONSTRAINT \"r\"\n  ~w\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, "is not a value of P"))
+           )).
+
+test(in_domain_in_a_condition_points_to_count) :-
+    forall(member(S-E, ["MUSTBE t[P = p, C = c].X = 0 WHENEVER c NOT IN DOMAIN(likes[P = p].C)"-"COUNT(likes[..., C = c]) = 0",
+                        "MUSTBE t[P = p, C = c].X = 0 WHENEVER c IN DOMAIN(likes.C)"-"COUNT(likes[C = c]) >= 1",
+                        "MUSTBE COUNT(t[C IN DOMAIN(likes.C), X = 1]) = 0"-"GLOBAL name = DOMAIN(...)"]),
+           (   format(string(Text), "TABLE t\n  KNOWN P IN 1..2\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
+                                     TABLE likes\n  KNOWN (P, C) IN ((1, 1), (2, 2))\nCONSTRAINT \"r\"\n\c
+                                       FOREACH p IN 1..2\n  FOREACH c IN 1..2\n  ~w\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )).
+
 test(abs_is_the_absolute_value) :-
     ir_plans("TABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..5\n\c
               CONSTRAINT \"r\"\n  FOREACH x IN t\n  MUSTBE ABS(x.X - 3) = 2\n", Four),

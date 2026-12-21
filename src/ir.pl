@@ -488,6 +488,13 @@ unreadable(N, Ts) :-
     ->  error(N, "cannot read `~w`: WHENEVER ends a MUSTBE, not a LOCAL. For a value that depends \c
                   on a condition, a condition in parentheses is 1 or 0: LOCAL v = a * (c) + b * (NOT c)",
               [Text])
+    ;   in_domain_of(Ts, Before, Shown, Op, Count)
+    ->  (   inside_brackets(Before)
+        ->  error(N, "cannot read `~w`: in brackets, IN takes a list, a range or a GLOBAL: name the \c
+                      values first, GLOBAL name = DOMAIN(...), then write ~w name", [Text, Op])
+        ;   error(N, "cannot read `~w`: in a condition, IN takes a list, a range or a GLOBAL, not a \c
+                      DOMAIN. Count the rows instead: ~w ~w", [Text, Shown, Count])
+        )
     ;   bare_test(Ts, Table, Value)
     ->  error(N, "cannot read `~w`: in brackets, each test names the column it tests: \c
                   write ~w[Col = ~w], not ~w[~w]", [Text, Table, Value, Table, Value])
@@ -526,6 +533,27 @@ bare_test(Ts, Table, Value) :-
     ),
     (   S == '[' -> memberchk(E, [']', ',']) ; E == ']' ),
     last_table(Before, Table),
+    !.
+
+% x IN DOMAIN(t[...].Col), or NOT IN, as a condition or a test (not a loop's source): the COUNT
+% that says it, COUNT(t[..., Col = x]), and what to compare it with.
+in_domain_of(Ts, Before, Shown, Op, Count) :-
+    append(Before0, [id('IN'), id('DOMAIN'), p('('), id(Table)|After], Ts),
+    \+ ( append(_, [id(Loop), id(_)], Before0), memberchk(Loop, ['FOR', 'FOREACH']) ),
+    (   append(Before, [id('NOT')], Before0)
+    ->  Op = 'NOT IN', Count = '= 0'
+    ;   Before = Before0, Op = 'IN', Count = '>= 1'
+    ),
+    (   append(_, [id(Row), p('.'), id(C)], Before) -> format(atom(X), "~w.~w", [Row, C])
+    ;   append(_, [id(X)], Before) -> true
+    ;   X = value
+    ),
+    (   After = [p('['), p(']')|_] -> Tests = ''
+    ;   After = [p('[')|_] -> Tests = '..., '
+    ;   Tests = ''
+    ),
+    append(_, [p('.'), id(Column), p(')')|_], After),
+    format(atom(Shown), "COUNT(~w[~w~w = ~w])", [Table, Tests, Column, X]),
     !.
 
 inside_brackets(Before) :-
@@ -1646,6 +1674,7 @@ domain_union(X, D0, D0\/X).
 block_clause(What, N, Statements, Ctx, Clause) :-
     b_setval(ir_names, []),
     b_setval(ir_goal, none),
+    b_setval(ir_counting, false),
     (   What = constraint(Label), nb_current(ir_reify_labels, Reified),
         normal_label(Label, Normal), memberchk(Normal, Reified)
     ->  b_setval(ir_reify, true)
@@ -2005,7 +2034,7 @@ where_part(N, Alias, Table, Map, Ctx, Env, Env1, C, Pre0-Tests0, Pre-Tests) :-
         memberchk(col(Column, given, Domain), Columns),
         \+ mentions(E, Alias)
     ->  given_value(E, N, Ctx, Env, Term, Values),
-        check_values(Values, Column, Domain, N),
+        check_values(Values, Column, Domain, N, Ctx),
         (   (atomic(Term) ; var(Term))
         ->  V = Term,
             Pre = Pre0
@@ -2029,9 +2058,16 @@ mentions(Term, Alias) :-
     !.
 
 % The values an expression given before the search can take, when they are listed: for
-% checking them against a column's domain.
-check_values(any, _, _, _) :- !.
-check_values(Values, Column, Domain, N) :-
+% checking them against a column's domain. In a SUM or COUNT, only some of a loop's values need
+% to be in it: the others have no row, if they are numbers or a column's values elsewhere (a name
+% no table has is a typo).
+check_values(any, _, _, _, _) :- !.
+check_values(Values, _, Domain, _, ctx(Tables, _)) :-
+    b_getval(ir_counting, true),
+    once(( member(V0, Values), in_domain(V0, Domain) )),
+    \+ ( member(V, Values), \+ in_domain(V, Domain), \+ integer(V), \+ value_somewhere(V, Tables) ),
+    !.
+check_values(Values, Column, Domain, N, _) :-
     (   member(V, Values), \+ in_domain(V, Domain)
     ->  domain_text(Domain, Text),
         (   atom(V), ( Domain = values(Vs) ; Domain = names(Vs) ), include(atom, Vs, Atoms),
@@ -2042,6 +2078,12 @@ check_values(Values, Column, Domain, N) :-
         )
     ;   true
     ).
+
+value_somewhere(V, Tables) :-
+    member(table(_, Columns, _, _), Tables),
+    member(col(_, _, Domain), Columns),
+    in_domain(V, Domain),
+    !.
 
 in_domain(V, values(Vs)) :- memberchk(V, Vs).
 in_domain(V, range(L, H)) :- integer(V), between(L, H, V).
@@ -2163,7 +2205,7 @@ check_against_column(column(Alias, Column), Values, N, Ctx, Env) :-
     alias_columns(Alias, Env, Ctx, Columns),
     memberchk(col(Column, _, Domain), Columns),
     !,
-    check_values(Values, Column, Domain, N).
+    check_values(Values, Column, Domain, N, Ctx).
 check_against_column(_, _, _, _, _).
 
 set_values(values(Values), _, _, Values).
@@ -2484,7 +2526,9 @@ aggregate(aggregate(F, E, Alias, '$pair'(Table, Alias2, Table2), Where, _),
     row_alias(Alias2, N, Table2, Ctx, [Binding|Env], Binding2, Row2),
     Env1 = [Binding2, Binding|Env],
     split_where(Where, Ctx, Env1, GivenWhere, ChosenCs),
+    counting(F),
     ( GivenWhere == true -> Test = true ; test(GivenWhere, N, Ctx, Env1, Test) ),
+    b_setval(ir_counting, false),
     Pair = '$pair'(Row, Row2),
     (   memberchk(F, [max, min])
     ->  (   ChosenCs == []
@@ -2523,7 +2567,9 @@ aggregate(aggregate(F, E, Alias, Table, Where, _), N, Ctx, Rows, Env, Pre, Value
     ),
     row_alias(Alias, N, Table, Ctx, Env, Binding, Row),
     split_where(Where, Ctx, [Binding|Env], GivenWhere, ChosenCs),
+    counting(F),
     where(GivenWhere, N, Binding, Ctx, Env, Pre0, Test),
+    b_setval(ir_counting, false),
     Env1 = [Binding|Env],
     (   F == count, ChosenCs = [compare('=', column(Alias, Column), int(1))],
         table_columns(Table, Ctx, Columns), memberchk(col(Column, chosen, range(0, 1)), Columns)
@@ -2548,6 +2594,11 @@ aggregate(aggregate(F, E, Alias, Table, Where, _), N, Ctx, Rows, Env, Pre, Value
     ;   aggregate_(F, E, N, Ctx, Rows, Env1, Row, Test, Goals, Value)
     ),
     append(Pre0, Goals, Pre).
+
+% While the tests of a SUM or COUNT are translated, a loop may have values with no row, which add
+% nothing (see check_values/5); MAX and MIN need a row.
+counting(F) :-
+    ( memberchk(F, [sum, count]) -> b_setval(ir_counting, true) ; b_setval(ir_counting, false) ).
 
 % The tests of an aggregate on given values pick rows; those on chosen values make a row count
 % only when they hold.

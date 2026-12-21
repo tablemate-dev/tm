@@ -5,20 +5,23 @@
 # 3. Each nurse is assigned to at least two shifts during the three-day period.
 
 # From https://developers.google.com/optimization/scheduling/employee_scheduling
+
 # One row per day and shift; Nurse is the nurse assigned to it.
+
 TABLE schedule
-  KNOWN   Day   IN 1..3
-  KNOWN   Shift IN 1..3
-  UNKNOWN Nurse IN 1..4
+    KNOWN   Day   IN 1..3
+    KNOWN   Shift IN 1..3
+    UNKNOWN Nurse IN 1..4
 
 CONSTRAINT "Every day, each shift is assigned to a single nurse."
-  HOLDS "each row is a day and a shift, with one Nurse"
+    HOLDS "by design: each row is a day and a shift, with one Nurse"
 
 CONSTRAINT "Every day, no nurse works more than one shift."
-  FOREACH day IN DOMAIN(schedule.Day)
-  FOREACH nurse IN DOMAIN(schedule.Nurse)
-  MUSTBE COUNT(schedule[Day = day, Nurse = nurse]) <= 1
+    FOREACH day IN DOMAIN(schedule.Day)
+    FOREACH nurse IN DOMAIN(schedule.Nurse)
+    MUSTBE COUNT(schedule[Day = day, Nurse = nurse]) <= 1
 
 CONSTRAINT "Each nurse is assigned to at least two shifts during the three-day period."
-  FOREACH nurse IN DOMAIN(schedule.Nurse)
-  MUSTBE COUNT(schedule[Nurse = nurse]) >= 2
+    FOREACH nurse IN DOMAIN(schedule.Nurse)
+    MUSTBE COUNT(schedule[Nurse = nurse]) >= 2
+

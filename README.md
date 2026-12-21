@@ -56,7 +56,7 @@ Earlier experiments are in `experiments/`, which is not versioned.
 swipl src/answer.pl models/*/*.pl                     # every model: its best plan, or a conflict
 swipl src/answer.pl models/*/*.tm                     # the same, from tablemate
 swipl src/translate.pl models/rostering/ward.tm       # the Prolog a tablemate model is translated into
-swipl -g run_tests -t halt tests/tablemate_tests.pl   # 101 tests, about 9 s
+swipl -g run_tests -t halt tests/tablemate_tests.pl   # 116 tests, about 9 s
 ```
 
 `make` installs what is missing (the Python environment, the npm packages) and builds the editor's bundle, the static playground and the VS Code extension; `make help` lists the targets:

@@ -11,39 +11,39 @@
 
 # One row per cook and shift; Works is 1 if the cook works that shift.
 TABLE roster
-  KNOWN   Cook               IN (Tom, Uma, Vic, Wes, Xia)
-  KNOWN   (Shift, Day, Meal) IN ((FriLunch, fri, lunch), (FriDinner, fri, dinner), (SatLunch, sat, lunch),
-                                 (SatDinner, sat, dinner), (SunLunch, sun, lunch))
-  UNKNOWN Works              IN 0..1
+    KNOWN   Cook               IN (Tom, Uma, Vic, Wes, Xia)
+    KNOWN   (Shift, Day, Meal) IN ((FriLunch, fri, lunch), (FriDinner, fri, dinner), (SatLunch, sat, lunch),
+                                   (SatDinner, sat, dinner), (SunLunch, sun, lunch))
+    UNKNOWN Works              IN 0..1
 
 # Requirement 1 has two parts, one for dinners and one for lunches: two blocks with its number.
 CONSTRAINT "Dinners need at least three cooks, lunches at least two."
-  FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
-  MUSTBE SUM(roster[Day = day, Meal = dinner].Works) >= 3
+    FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
+    MUSTBE COUNT(roster[Day = day, Meal = dinner, Works = 1]) >= 3
 
 CONSTRAINT "Dinners need at least three cooks, lunches at least two."
-  FOREACH day IN DOMAIN(roster[Meal = lunch].Day)
-  MUSTBE SUM(roster[Day = day, Meal = lunch].Works) >= 2
+    FOREACH day IN DOMAIN(roster[Meal = lunch].Day)
+    MUSTBE COUNT(roster[Day = day, Meal = lunch, Works = 1]) >= 2
 
 CONSTRAINT "Every dinner needs at least one of the two chefs, Tom or Uma."
-  FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
-  MUSTBE SUM(roster[Day = day, Meal = dinner, Cook IN (Tom, Uma)].Works) >= 1
+    FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
+    MUSTBE COUNT(roster[Day = day, Meal = dinner, Cook IN (Tom, Uma), Works = 1]) >= 1
 
 CONSTRAINT "Vic can only work on Friday."
-  FOREACH r IN roster[Cook = Vic, Day <> fri]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Cook = Vic, Day <> fri]
+    MUSTBE r.Works = 0
 
 CONSTRAINT "Wes and Xia are flatmates and always work together."
-  FOREACH wes IN roster[Cook = Wes]
-  MUSTBE wes.Works = roster[Cook = Xia, Day = wes.Day, Meal = wes.Meal].Works
+    FOREACH wes IN roster[Cook = Wes]
+    MUSTBE wes.Works = roster[Cook = Xia, Day = wes.Day, Meal = wes.Meal].Works
 
 CONSTRAINT "Tom and Uma don't work the same shift."
-  FOREACH tom IN roster[Cook = Tom]
-  MUSTBE tom.Works + roster[Cook = Uma, Day = tom.Day, Meal = tom.Meal].Works <= 1
+    FOREACH tom IN roster[Cook = Tom]
+    MUSTBE tom.Works + roster[Cook = Uma, Day = tom.Day, Meal = tom.Meal].Works <= 1
 
 CONSTRAINT "Nobody works more than three shifts."
-  FOREACH cook IN DOMAIN(roster.Cook)
-  MUSTBE SUM(roster[Cook = cook].Works) <= 3
+    FOREACH cook IN DOMAIN(roster.Cook)
+    MUSTBE COUNT(roster[Cook = cook, Works = 1]) <= 3
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(roster[Cook = cook].Works) FOR cook IN DOMAIN(roster.Cook))
+OBJECTIVE "Spread the work as evenly as possible."
+    MINIMIZE MAX(COUNT(roster[Cook = cook, Works = 1]) FOR cook IN DOMAIN(roster.Cook))

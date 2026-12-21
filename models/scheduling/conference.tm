@@ -9,29 +9,29 @@
 # 7. The workshop builds on TutorialA, so it has to be later than it.
 
 TABLE events
-  KNOWN   Event   IN (Keynote, TutorialA, TutorialB, TalkA, TalkB, Panel, Workshop)
-  UNKNOWN Session IN 1..7
+    KNOWN   Event   IN (Keynote, TutorialA, TutorialB, TalkA, TalkB, Panel, Workshop)
+    UNKNOWN Session IN 1..7
 
 CONSTRAINT "The day has 4 sessions."
-  FOREACH e IN events
-  MUSTBE e.Session <= 4
+    FOREACH e IN events
+    MUSTBE e.Session <= 4
 
 CONSTRAINT "There are only 2 rooms, so at most 2 events per session."
-  FOREACH session IN DOMAIN(events.Session)
-  MUSTBE COUNT(events[Session = session]) <= 2
+    FOREACH session IN DOMAIN(events.Session)
+    MUSTBE COUNT(events[Session = session]) <= 2
 
 CONSTRAINT "The keynote opens the conference in session 1."
-  MUSTBE events[Event = Keynote].Session = 1
+    MUSTBE events[Event = Keynote].Session = 1
 
 CONSTRAINT "Both tutorials come after the keynote."
-  FOREACH t IN events[Event IN (TutorialA, TutorialB)]
-  MUSTBE events[Event = Keynote].Session < t.Session
+    FOREACH t IN events[Event IN (TutorialA, TutorialB)]
+    MUSTBE events[Event = Keynote].Session < t.Session
 
 CONSTRAINT "Alice gives TalkA and TalkB, so they must be in different sessions."
-  MUSTBE events[Event = TalkA].Session <> events[Event = TalkB].Session
+    MUSTBE events[Event = TalkA].Session <> events[Event = TalkB].Session
 
 CONSTRAINT "The panel closes the day in session 4."
-  MUSTBE events[Event = Panel].Session = 4
+    MUSTBE events[Event = Panel].Session = 4
 
 CONSTRAINT "The workshop builds on TutorialA, so it has to be later than it."
-  MUSTBE events[Event = TutorialA].Session < events[Event = Workshop].Session
+    MUSTBE events[Event = TutorialA].Session < events[Event = Workshop].Session

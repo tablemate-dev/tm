@@ -10,27 +10,27 @@
 
 # One row per day, numbered, with the cakes wanted and the cost of baking one.
 TABLE plan
-  KNOWN   (Day, Num, Want, Cost) IN ((Day1, 1, 3, 2), (Day2, 2, 4, 3), (Day3, 3, 3, 2), (Day4, 4, 2, 1))
-  UNKNOWN Bake IN 0..12
+    KNOWN   (Day, Num, Want, Cost) IN ((Day1, 1, 3, 2), (Day2, 2, 4, 3), (Day3, 3, 3, 2), (Day4, 4, 2, 1))
+    UNKNOWN Bake IN 0..12
 
 # The cakes kept at the end of a day: all baked so far, less all wanted so far.
 CONSTRAINT "Every day, the customers get all the cakes they want, from that day's baking or from the cakes kept."
-  FOREACH d IN plan
-  MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) >= 0
+    FOREACH d IN plan
+    MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) >= 0
 
 CONSTRAINT "The oven bakes at most 6 cakes a day."
-  FOREACH d IN plan
-  MUSTBE d.Bake <= 6
+    FOREACH d IN plan
+    MUSTBE d.Bake <= 6
 
 CONSTRAINT "At most 4 cakes can be kept overnight."
-  FOREACH d IN plan[Num < 4]
-  MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) <= 4
+    FOREACH d IN plan[Num < 4]
+    MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) <= 4
 
 CONSTRAINT "The oven is serviced on Day3: no baking that day."
-  MUSTBE plan[Day = Day3].Bake = 0
+    MUSTBE plan[Day = Day3].Bake = 0
 
 CONSTRAINT "No cakes are left at the end of Day4."
-  MUSTBE SUM(x.Bake - x.Want FOR x IN plan) = 0
+    MUSTBE SUM(x.Bake - x.Want FOR x IN plan) = 0
 
-OBJECTIVE
-  MINIMIZE SUM(x.Bake * x.Cost FOR x IN plan)
+OBJECTIVE "Spend as little as possible on baking."
+    MINIMIZE SUM(x.Bake * x.Cost FOR x IN plan)

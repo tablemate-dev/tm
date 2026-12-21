@@ -11,6 +11,7 @@
                                   objective use; always posted, never part of a conflict
         answer_tables(Tables)     optional: the tables that hold the plan, with several tables
         objective(Objective, Rows)  optional: minimize(Expr) or maximize(Expr)
+        objective_text(Text)      optional: the goal in the request's words, shown with its value
         source(File)              optional: the problem's text, relative to the model file, whose
                                   numbered lines are quoted when reporting a conflict
 
@@ -39,6 +40,7 @@
         lookup_row/5,
         chosen_row/6,
         item_terms/3,
+        all_different_when/2,
         sum_of/2,
         max_of/2,
         min_of/2,
@@ -226,7 +228,10 @@ answer(Problem) :-
     (   plan(Problem, Rows)
     ->  forall(member(Row, Rows), ( shown_row(Problem, Row, Shown), format("  ~w~n", [Shown]) )),
         (   objective_value(Problem, Rows, Value)
-        ->  format("objective: ~w~n", [Value])
+        ->  (   catch(Problem:objective_text(Text), _, fail)
+            ->  format("objective (~w): ~w~n", [Text, Value])
+            ;   format("objective: ~w~n", [Value])
+            )
         ;   true
         )
     ;   conflict(Problem, Conflict)
@@ -475,6 +480,19 @@ row_term(Value, Chosen-Term-Condition, Term * B) :-
     ),
     (   C == true -> B = 1 ; B #<==> C ).
 
+%!  all_different_when(+Values, -Holds) is det.
+%
+%   Holds is 1 if the chosen Values are all different, else 0: pair by pair, as all_distinct/1
+%   (stronger, for a requirement of its own) can't be reified.
+all_different_when(Values, Holds) :-
+    findall(I-J, ( nth1(I, Values, _), nth1(J, Values, _), I < J ), Pairs),
+    foldl(different_step(Values), Pairs, 1, Condition),
+    Holds #<==> Condition.
+
+different_step(Values, I-J, Condition, Condition #/\ (A #\= B)) :-
+    nth1(I, Values, A),
+    nth1(J, Values, B).
+
 %!  sum_of(+Expressions, -Sum) is det.
 %
 %   Sum is constrained to the sum of a list of expressions (0 if it is empty).
@@ -662,8 +680,8 @@ no_single_row_message(Context, Given, N, Text) :-
                               from (the last day has no next day)", [Context, Values])
     ;   format(string(Text), "~w found ~w rows (for ~w); a lookup used as one value needs exactly \c
                               one row: add tests in its brackets, take SUM, COUNT, MAX or MIN of \c
-                              them, or loop over them with FOREACH. For a column IN 0..1, say how \c
-                              many are 1: ALL OF t[...].Col, NONE OF t[...].Col, ATMOST n OF ...",
+                              them, or loop over them with FOREACH. For a column IN 0..1, count \c
+                              those at 1: COUNT(t[..., Col = 1])",
                [Context, N, Values])
     ).
 

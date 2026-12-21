@@ -24,4 +24,3 @@ CONSTRAINT "Every day, no nurse works more than one shift."
 CONSTRAINT "Each nurse is assigned to at least two shifts during the three-day period."
     FOREACH nurse IN DOMAIN(schedule.Nurse)
     MUSTBE COUNT(schedule[Nurse = nurse]) >= 2
-

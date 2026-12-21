@@ -410,12 +410,13 @@ function resultCard(run) {
     } else if (a.status === "sat") {
         const objective = a.objective === null ? "" : ` · objective ${escape(String(a.objective))}`;
         const n = r.constraints.length;
+        const goal = r.objective_text ? `<div>${escape(r.objective_text)}</div>` : "";
         const scope = `<div class="muted">with ${n} constraint${n === 1 ? "" : "s"}${r.objective ? " and the objective" : ", no objective"}</div>`;
         const { answer, others } = answerTables(a);
         const more = others.length
             ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(tableHtml).join("")}</details>`
             : "";
-        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${scope}` + answer.map(tableHtml).join("") + more;
+        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${scope}` + answer.map(tableHtml).join("") + more;
     } else if (a.status === "unsat") {
         card.innerHTML = (a.conflict.length
             ? `<h3>No plan: these requirements can't hold together${stale}</h3><ul>${a.conflict.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>` +

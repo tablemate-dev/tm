@@ -11,31 +11,31 @@
 # Goal: Leave the cake as late as possible.
 
 TABLE things
-  KNOWN   Thing     IN (Venue, Invitations, Catering, Cake, Music, Decorations)
-  UNKNOWN Week      IN 1..6
+    KNOWN   Thing     IN (Venue, Invitations, Catering, Cake, Music, Decorations)
+    UNKNOWN Week      IN 1..6
 
 CONSTRAINT "We have 4 weeks left."
-  FOREACH t IN things
-  MUSTBE t.Week <= 4
+    FOREACH t IN things
+    MUSTBE t.Week <= 4
 
 CONSTRAINT "We can handle 2 things a week, no more."
-  FOREACH week IN DOMAIN(things.Week)
-  MUSTBE COUNT(things[Week = week]) <= 2
+    FOREACH week IN DOMAIN(things.Week)
+    MUSTBE COUNT(things[Week = week]) <= 2
 
 CONSTRAINT "The venue has to be booked before we send the invitations."
-  MUSTBE things[Thing = Venue].Week < things[Thing = Invitations].Week
+    MUSTBE things[Thing = Venue].Week < things[Thing = Invitations].Week
 
 CONSTRAINT "Catering and the cake come from the same bakery, so we sort them out in the same week."
-  MUSTBE things[Thing = Catering].Week = things[Thing = Cake].Week
+    MUSTBE things[Thing = Catering].Week = things[Thing = Cake].Week
 
 CONSTRAINT "Decorations happen in the last week, week 4."
-  MUSTBE things[Thing = Decorations].Week = 4
+    MUSTBE things[Thing = Decorations].Week = 4
 
 CONSTRAINT "The band must be booked by week 2."
-  MUSTBE things[Thing = Music].Week <= 2
+    MUSTBE things[Thing = Music].Week <= 2
 
 CONSTRAINT "Invitations go out no later than week 2."
-  MUSTBE things[Thing = Invitations].Week <= 2
+    MUSTBE things[Thing = Invitations].Week <= 2
 
-OBJECTIVE
-  MAXIMIZE things[Thing = Cake].Week
+OBJECTIVE "Leave the cake as late as possible."
+    MAXIMIZE things[Thing = Cake].Week

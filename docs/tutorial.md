@@ -22,8 +22,8 @@ One row per thing, its data in the same tuple as its name, and what is decided a
 
 ```
 TABLE parcels
-  KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
-  UNKNOWN Truck        IN (Small, Big)
+    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
+    UNKNOWN Truck        IN (Small, Big)
 ```
 
 | form | meaning |
@@ -45,12 +45,12 @@ The same request can also be a table of pairs, one row per parcel and truck, wit
 
 ```
 TABLE loads
-  KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
-  KNOWN   Truck        IN (Small, Big)
-  UNKNOWN On           IN 0..1
+    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
+    KNOWN   Truck        IN (Small, Big)
+    UNKNOWN On           IN 0..1
 ```
 
-Then "every parcel on exactly one truck" is a requirement of its own (`FOREACH p IN DOMAIN(loads.Parcel) MUSTBE EXACTLY 1 OF loads[Parcel = p].On`), where with a chosen name it holds by the table's design.
+Then "every parcel on exactly one truck" is a requirement of its own (`FOREACH p IN DOMAIN(loads.Parcel) MUSTBE COUNT(loads[Parcel = p, On = 1]) = 1`), where with a chosen name it holds by the table's design.
 
 **Not the same:** `KNOWN Parcel IN (Desk, Chair, Shelf)` and `KNOWN Kg IN (30, 8, 20)` as two columns are a cross product: 9 rows, the Desk at every weight.
 
@@ -134,18 +134,38 @@ An aggregate can also range over pairs of rows from two tables (or twice from th
 With a 0/1 choice, "the Desk and the Shelf are not both on the Small truck":
 
 ```
-MUSTBE ATMOST 1 OF loads[Parcel IN (Desk, Shelf), Truck = Small].On
+MUSTBE COUNT(loads[Parcel IN (Desk, Shelf), Truck = Small, On = 1]) <= 1
 ```
 ```
 MUSTBE SUM(loads[Parcel IN (Desk, Shelf), Truck = Small].On) <= 1
 ```
+
+Both are solved the same way. "The Chair goes on no truck but the Big one" is `MUSTBE COUNT(loads[Parcel = Chair, Truck <> Big, On = 1]) = 0`. For "every row picked is chosen", say that none is not, `COUNT(loads[..., On = 0]) = 0`, or compare with the number of rows, `COUNT(loads[..., On = 1]) = COUNT(loads[...])`. The same works for any column: `COUNT(parcels[Kg > 25, Truck <> Big]) = 0`.
+
+A `COUNT` whose brackets test known columns only is a number of rows, fixed before the search. A requirement or a goal made only of such numbers (`COUNT(loads[Truck = Small]) <= 1`, with `On = 1` forgotten) is an error that names the column to test; next to something chosen they are fine.
+
+## All different
+
+"Every parcel on a truck of its own":
+
 ```
-MUSTBE COUNT(loads[Parcel IN (Desk, Shelf), Truck = Small, On = 1]) <= 1
+MUSTBE ALLDIFFERENT(parcels.Truck)
+```
+```
+FOREACH t IN DOMAIN(parcels.Truck)
+MUSTBE COUNT(parcels[Truck = t]) <= 1
+```
+```
+FOREACH p IN parcels
+FOREACH q IN parcels[Parcel <> p.Parcel]
+MUSTBE p.Truck <> q.Truck
 ```
 
-"The Chair goes on no truck but the Big one" needs no count: `MUSTBE NONE OF loads[Parcel = Chair, Truck <> Big].On`, which is `ATMOST 0 OF`; `ALL OF loads[...].On` says every row picked is chosen.
+`ALLDIFFERENT` takes one chosen column of the rows that known tests pick (`ALLDIFFERENT(t[Day = d].Col)`, or a `LOCAL` that names the column). On its own in a `MUSTBE` it is also the strongest for the solver, which sees at once that three parcels can't have two trucks. It is a condition like the others, with `AND`, `OR`, `NOT` and `WHENEVER`. A sum doesn't say it: `SUM(t.Order) = 6` for three rows in 1..3 also allows 2, 2, 2.
 
-`EXACTLY n OF`, `ATLEAST n OF`, `ATMOST n OF`, `ALL OF` and `NONE OF` take a column `IN 0..1` of a lookup (or `t.Col`, all rows), and are conditions: they combine with `AND`, `OR`, `NOT` and `WHENEVER`, and in parentheses are numbers, 1 or 0 (`MINIMIZE COUNT((ATLEAST 1 OF loads[Truck = t].On) FOR t IN DOMAIN(loads.Truck))`). On another column they are an error that points to `COUNT`. `n` may be an expression (`EXACTLY s.Needed OF ...`).
+## Distances
+
+`ABS(e)` is the absolute value: `MINIMIZE SUM(ABS(x.Day - x.Due) FOR x IN tasks)`; `MAX(x.Day - x.Due, x.Due - x.Day)` is the same, solved more slowly. When early and late have different costs, use `MAX(0, ...)` for each side.
 
 ## How many groups meet a condition
 
@@ -166,8 +186,8 @@ When a truck has data or a decision of its own, it gets a table, and a parcel lo
 
 ```
 TABLE trucks
-  KNOWN   (Truck, Size) IN ((Small, 25), (Big, 60))
-  UNKNOWN  Hired         IN 0..1
+    KNOWN   (Truck, Size) IN ((Small, 25), (Big, 60))
+    UNKNOWN  Hired         IN 0..1
 
 # 1. A parcel only goes on a hired truck.
 FOREACH p IN parcels
@@ -232,6 +252,10 @@ MUSTBE p.Truck <> t.Truck
 
 A `FOREACH` after another statement is an error, since it would silently repeat what follows it inside the first loop; for independent loops, write two blocks with the same requirement text. Inside an aggregate, pairs repeat `FOR` in the same way: `SUM(e FOR x IN a FOR y IN b[...])`.
 
+## The goal
+
+`OBJECTIVE "Hire as few trucks as possible."` carries the goal's text, as a `CONSTRAINT` does, then its statements, ending with `MINIMIZE e` or `MAXIMIZE e`. The text is required; it is shown with the value of the best plan.
+
 ## The plan
 
 `ANSWER t` (or `ANSWER t1, t2`), right after the tables, names the tables that hold the plan. The UI shows them first and folds the others away, and the check against gold reads only them. Without an `ANSWER`, every table is shown, and the check guesses.
@@ -240,4 +264,4 @@ A requirement that the tables already make hold gets `HOLDS "reason"` as its onl
 
 ## Spelling
 
-Keywords are upper case only. A keyword in another case is an error naming the keyword where the keyword belongs: `in`, `For`, `and`… anywhere; `Constraint`, `Foreach`, `Known`… first on a line; `count(`, `Sum(`… before a parenthesis; `None of`, `all OF` before `OF`. Elsewhere such a word is a name: a column `Count`, a guard `Max`, a `Table` to pack. `!=` is read as `<>`. Numbers are whole, with no division: scale a comparison instead (`0.5 * x <= 20` is `5 * x <= 200`); a value that depends on a condition is `a * (c) + b * (NOT c)`. Names are one word (`Facility1`, not `Facility 1`), and every test in brackets names its column (`t[Facility = x.Source]`, not `t[x.Source]`); each of these mistakes has its own error message. Line breaks and indentation don't matter. `COUNT(x IN ...)` and `SUM(x IN ...)` without `FOR` are errors that say what to write.
+Keywords are upper case only. A keyword in another case is an error naming the keyword where the keyword belongs: `in`, `For`, `and`… anywhere; `Constraint`, `Foreach`, `Known`… first on a line; `count(`, `Sum(`, `abs(`… before a parenthesis. Elsewhere such a word is a name: a column `Count`, a guard `Max`, a `Table` to pack. `!=` is read as `<>`. Numbers are whole, with no division: scale a comparison instead (`0.5 * x <= 20` is `5 * x <= 200`); a value that depends on a condition is `a * (c) + b * (NOT c)`, and the amount past a limit `MAX(0, x - limit)`: there is no `IF`. Names are one word (`Facility1`, not `Facility 1`), and every test in brackets names its column (`t[Facility = x.Source]`, not `t[x.Source]`); each of these mistakes has its own error message. Line breaks and indentation don't matter. `COUNT(x IN ...)` and `SUM(x IN ...)` without `FOR` are errors that say what to write.

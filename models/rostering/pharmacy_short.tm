@@ -13,31 +13,31 @@ GLOBAL pharmacists = (Pat, Ray)
 
 # One row per member of staff and shift; Works is 1 if they work that shift.
 TABLE roster
-  KNOWN   Staff              IN (Pat, Ray, Sam, Tia, Uli)
-  KNOWN   (Shift, Day, Part) IN ((MonAM, mon, am), (MonPM, mon, pm), (TueAM, tue, am), (TuePM, tue, pm))
-  UNKNOWN Works              IN 0..1
+    KNOWN   Staff              IN (Pat, Ray, Sam, Tia, Uli)
+    KNOWN   (Shift, Day, Part) IN ((MonAM, mon, am), (MonPM, mon, pm), (TueAM, tue, am), (TuePM, tue, pm))
+    UNKNOWN Works              IN 0..1
 
 CONSTRAINT "A pharmacist must be present on every shift."
-  FOREACH shift IN DOMAIN(roster.Shift)
-  MUSTBE SUM(roster[Shift = shift, Staff IN pharmacists].Works) >= 1
+    FOREACH shift IN DOMAIN(roster.Shift)
+    MUSTBE COUNT(roster[Shift = shift, Staff IN pharmacists, Works = 1]) >= 1
 
 CONSTRAINT "Each shift needs at least two staff in total."
-  FOREACH shift IN DOMAIN(roster.Shift)
-  MUSTBE SUM(roster[Shift = shift].Works) >= 2
+    FOREACH shift IN DOMAIN(roster.Shift)
+    MUSTBE COUNT(roster[Shift = shift, Works = 1]) >= 2
 
 CONSTRAINT "Nobody works more than two shifts."
-  FOREACH staff IN DOMAIN(roster.Staff)
-  MUSTBE SUM(roster[Staff = staff].Works) <= 2
+    FOREACH staff IN DOMAIN(roster.Staff)
+    MUSTBE COUNT(roster[Staff = staff, Works = 1]) <= 2
 
 CONSTRAINT "Pat only works in the afternoons."
-  FOREACH r IN roster[Staff = Pat, Part <> pm]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Staff = Pat, Part <> pm]
+    MUSTBE r.Works = 0
 
 CONSTRAINT "Ray has a training course on Tuesday afternoon."
-  MUSTBE roster[Staff = Ray, Shift = TuePM].Works = 0
+    MUSTBE roster[Staff = Ray, Shift = TuePM].Works = 0
 
 CONSTRAINT "Ray is also busy on Tuesday morning."
-  MUSTBE roster[Staff = Ray, Shift = TueAM].Works = 0
+    MUSTBE roster[Staff = Ray, Shift = TueAM].Works = 0
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(roster[Staff = staff].Works) FOR staff IN DOMAIN(roster.Staff))
+OBJECTIVE "Spread the shifts as evenly as possible."
+    MINIMIZE MAX(COUNT(roster[Staff = staff, Works = 1]) FOR staff IN DOMAIN(roster.Staff))

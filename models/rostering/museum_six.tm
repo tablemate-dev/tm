@@ -10,36 +10,36 @@
 # Goal: Spread the shifts as evenly as possible.
 
 TABLE roster
-  KNOWN   Guard              IN (Gil, Hal, Ivy, Jo, Kai, Lou)
-  KNOWN   (Shift, Day, Part) IN ((SatMorning, sat, morning), (SatAfternoon, sat, afternoon),
-                                 (SatEvening, sat, evening), (SunMorning, sun, morning),
-                                 (SunAfternoon, sun, afternoon), (SunEvening, sun, evening))
-  UNKNOWN Works              IN 0..1
+    KNOWN   Guard              IN (Gil, Hal, Ivy, Jo, Kai, Lou)
+    KNOWN   (Shift, Day, Part) IN ((SatMorning, sat, morning), (SatAfternoon, sat, afternoon),
+                                   (SatEvening, sat, evening), (SunMorning, sun, morning),
+                                   (SunAfternoon, sun, afternoon), (SunEvening, sun, evening))
+    UNKNOWN Works              IN 0..1
 
 CONSTRAINT "Each shift needs exactly two guards."
-  FOREACH day IN DOMAIN(roster.Day)
-  FOREACH part IN DOMAIN(roster.Part)
-  MUSTBE SUM(roster[Day = day, Part = part].Works) = 2
+    FOREACH day IN DOMAIN(roster.Day)
+    FOREACH part IN DOMAIN(roster.Part)
+    MUSTBE COUNT(roster[Day = day, Part = part, Works = 1]) = 2
 
 CONSTRAINT "Nobody works two shifts on the same day."
-  FOREACH guard IN DOMAIN(roster.Guard)
-  FOREACH day IN DOMAIN(roster.Day)
-  MUSTBE SUM(roster[Guard = guard, Day = day].Works) <= 1
+    FOREACH guard IN DOMAIN(roster.Guard)
+    FOREACH day IN DOMAIN(roster.Day)
+    MUSTBE COUNT(roster[Guard = guard, Day = day, Works = 1]) <= 1
 
 CONSTRAINT "Nobody works Saturday evening and then Sunday morning."
-  FOREACH evening IN roster[Day = sat, Part = evening]
-  MUSTBE evening.Works + roster[Guard = evening.Guard, Day = sun, Part = morning].Works <= 1
+    FOREACH evening IN roster[Day = sat, Part = evening]
+    MUSTBE evening.Works + roster[Guard = evening.Guard, Day = sun, Part = morning].Works <= 1
 
 CONSTRAINT "Jo only works afternoons."
-  MUSTBE NONE OF roster[Guard = Jo, Part <> afternoon].Works
-  # or: FOREACH r IN roster[Guard = Jo, Part <> afternoon] MUSTBE r.Works = 0
+    MUSTBE COUNT(roster[Guard = Jo, Part <> afternoon, Works = 1]) = 0
+    # or: FOREACH r IN roster[Guard = Jo, Part <> afternoon] MUSTBE r.Works = 0
 
 CONSTRAINT "Kai must work Saturday evening."
-  MUSTBE roster[Guard = Kai, Day = sat, Part = evening].Works = 1
+    MUSTBE roster[Guard = Kai, Day = sat, Part = evening].Works = 1
 
 CONSTRAINT "Gil and Hal never work together."
-  FOREACH gil IN roster[Guard = Gil]
-  MUSTBE gil.Works + roster[Guard = Hal, Day = gil.Day, Part = gil.Part].Works <= 1
+    FOREACH gil IN roster[Guard = Gil]
+    MUSTBE gil.Works + roster[Guard = Hal, Day = gil.Day, Part = gil.Part].Works <= 1
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(roster[Guard = guard].Works) FOR guard IN DOMAIN(roster.Guard))
+OBJECTIVE "Spread the shifts as evenly as possible."
+    MINIMIZE MAX(COUNT(roster[Guard = guard, Works = 1]) FOR guard IN DOMAIN(roster.Guard))

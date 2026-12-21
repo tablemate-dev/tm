@@ -13,27 +13,27 @@
 # - Maximum number of projects that can be assigned to a consultant (MaxProjectsPerConsultant): 3
 
 TABLE project
-  KNOWN I IN 1..5
-  UNKNOWN J IN 1..3
+    KNOWN I IN 1..5
+    UNKNOWN J IN 1..3
 
 TABLE data_fixedcost
-  KNOWN (J, FixedCosts) IN ((1, 100), (2, 150), (3, 135))
+    KNOWN (J, FixedCosts) IN ((1, 100), (2, 150), (3, 135))
 
 TABLE data_additionalcost
-  KNOWN (I, J, AdditionalCosts) IN ((1, 1, 10), (1, 2, 12), (1, 3, 20),
-                                    (2, 1, 10), (2, 2, 8), (2, 3, 12),
-                                    (3, 1, 15), (3, 2, 8), (3, 3, 20),
-                                    (4, 1, 10), (4, 2, 6), (4, 3, 15),
-                                    (5, 1, 8), (5, 2, 10), (5, 3, 15))
+    KNOWN (I, J, AdditionalCosts) IN ((1, 1, 10), (1, 2, 12), (1, 3, 20),
+                                      (2, 1, 10), (2, 2, 8), (2, 3, 12),
+                                      (3, 1, 15), (3, 2, 8), (3, 3, 20),
+                                      (4, 1, 10), (4, 2, 6), (4, 3, 15),
+                                      (5, 1, 8), (5, 2, 10), (5, 3, 15))
 
 ANSWER project
 
 GLOBAL MaxProjectsPerConsultant = 3
 
 CONSTRAINT "Each consultant can be assigned to at most MaxProjectsPerConsultant projects."
-  FOREACH j IN DOMAIN(project.J)
-  MUSTBE COUNT(project[J = j]) <= MaxProjectsPerConsultant
+    FOREACH j IN DOMAIN(project.J)
+    MUSTBE COUNT(project[J = j]) <= MaxProjectsPerConsultant
 
-OBJECTIVE
-  MINIMIZE SUM(data_additionalcost[I = p.I, J = p.J].AdditionalCosts FOR p IN project)
-         + SUM(data_fixedcost[J = j].FixedCosts * (COUNT(project[J = j]) > 0) FOR j IN DOMAIN(project.J))
+OBJECTIVE "Determine the assignment of consultants to projects that minimize the total cost."
+    MINIMIZE SUM(data_additionalcost[I = p.I, J = p.J].AdditionalCosts FOR p IN project)
+           + SUM(data_fixedcost[J = j].FixedCosts * (COUNT(project[J = j]) > 0) FOR j IN DOMAIN(project.J))

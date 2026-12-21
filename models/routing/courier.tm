@@ -14,22 +14,21 @@ TABLE Visits
     UNKNOWN order IN 1..5
 
 TABLE Legs
-  KNOWN (from, to, km) IN (
-    (Depot, Butcher, 4), (Depot, Florist, 3), (Depot, Grocer, 6), (Depot, Chemist, 7), (Depot, Tailor, 5),
-    (Butcher, Florist, 2), (Butcher, Grocer, 5), (Butcher, Chemist, 6), (Butcher, Tailor, 4),
-    (Florist, Grocer, 4), (Florist, Chemist, 5), (Florist, Tailor, 6),
-    (Grocer, Chemist, 2), (Grocer, Tailor, 3), 
-    (Chemist, Tailor, 4) 
-  )
+    KNOWN (from, to, km) IN (
+      (Depot, Butcher, 4), (Depot, Florist, 3), (Depot, Grocer, 6), (Depot, Chemist, 7), (Depot, Tailor, 5),
+      (Butcher, Florist, 2), (Butcher, Grocer, 5), (Butcher, Chemist, 6), (Butcher, Tailor, 4),
+      (Florist, Grocer, 4), (Florist, Chemist, 5), (Florist, Tailor, 6),
+      (Grocer, Chemist, 2), (Grocer, Tailor, 3),
+      (Chemist, Tailor, 4)
+    )
 
 TABLE Distances
-    KNOWN (from, to, km) IN 
+    KNOWN (from, to, km) IN
         ROWS (from, to, km) OF Legs,
         ROWS (to, from, km) OF Legs
 
 CONSTRAINT "Every shop is visited exactly once."
-    FOREACH stop IN DOMAIN(Visits.order)
-    MUSTBE COUNT(Visits[order = stop]) = 1
+    MUSTBE ALLDIFFERENT(Visits.order)
 
 CONSTRAINT "The route starts and ends at the Depot."
     HOLDS "the Depot is not a stop: the legs from it go to the first shop and back from the last"
@@ -40,13 +39,9 @@ CONSTRAINT "The Butcher comes before the Chemist."
 CONSTRAINT "The Florist is one of the first two stops."
     MUSTBE Visits[shop = Florist].order IN (1, 2)
 
-OBJECTIVE
-    LOCAL total_distance = 
+OBJECTIVE "The shortest route in total."
+    LOCAL total_distance =
         Distances[from = Depot, to = Visits[order = 1].shop].km +
         SUM(Distances[from = Visits[order = i].shop, to = Visits[order = i + 1].shop].km FOR i IN 1..4) +
         Distances[from = Visits[order = 5].shop, to = Depot].km
     MINIMIZE total_distance
-
-
-
-

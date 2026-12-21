@@ -119,7 +119,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_bound_on_a_sum_changes(self):
         # the bound ends up in the domain of an auxiliary variable (the sum of a dinner)
-        score = judged("rostering", "kitchen", ("Meal = dinner].Works) >= 3", "Meal = dinner].Works) >= 2"))
+        score = judged("rostering", "kitchen", ("Meal = dinner, Works = 1]) >= 3", "Meal = dinner, Works = 1]) >= 2"))
         self.assertEqual(score["requirements_ok"], 5)
         self.assertFalse(score["model_ok"])
 
@@ -160,15 +160,15 @@ class JudgeTest(unittest.TestCase):
         # gemma's way of writing "Network and IAM go first", from a smoke run
         score = judged("scheduling", "cloud_migration", (
             """FOREACH first IN services[Service IN (Network, IAM)]
-  FOREACH other IN services[Service NOT IN (Network, IAM)]
-  MUSTBE first.Window < other.Window""",
+    FOREACH other IN services[Service NOT IN (Network, IAM)]
+    MUSTBE first.Window < other.Window""",
             """FOREACH s IN services
-  MUSTBE s.Service = Network OR s.Service = IAM OR s.Window > MAX(services[Service = Network].Window, services[Service = IAM].Window)"""))
+    MUSTBE s.Service = Network OR s.Service = IAM OR s.Window > MAX(services[Service = Network].Window, services[Service = IAM].Window)"""))
         self.assertTrue(J.ok(score), score)
 
     def test_whenever(self):
         old = "MUSTBE night.Works + roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day].Works <= 1"
-        next_ = "LOCAL next = roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day]\n  "
+        next_ = "LOCAL next = roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day]\n    "
         right = judged("rostering", "ward", (old, next_ + "MUSTBE next.Works = 0 WHENEVER night.Works = 1"))
         self.assertTrue(J.ok(right), right)
         wrong = judged("rostering", "ward", (old, next_ + "MUSTBE night.Works = 1 WHENEVER next.Works = 0"))
@@ -179,11 +179,11 @@ class JudgeTest(unittest.TestCase):
         label = constraint_label("rostering", "museum", 3)
         score = judged("rostering", "museum", (
             label + """
-  FOREACH evening IN roster[Day = sat, Part = evening]
-  MUSTBE evening.Works + roster[Guard = evening.Guard, Day = sun, Part = morning].Works <= 1""",
+    FOREACH evening IN roster[Day = sat, Part = evening]
+    MUSTBE evening.Works + roster[Guard = evening.Guard, Day = sun, Part = morning].Works <= 1""",
             label + """
-  FOREACH evening IN roster[Shift = SatEvening]
-  MUSTBE roster[Guard = evening.Guard, Shift = SunMorning].Works = 0 WHENEVER evening.Works = 1"""))
+    FOREACH evening IN roster[Shift = SatEvening]
+    MUSTBE roster[Guard = evening.Guard, Shift = SunMorning].Works = 0 WHENEVER evening.Works = 1"""))
         self.assertTrue(J.ok(score), score)
 
     def test_a_condition_on_the_loop_value(self):
@@ -192,9 +192,9 @@ class JudgeTest(unittest.TestCase):
         label = constraint_label("rostering", "call_center", 1)
         old = text[text.index(label):text.index(constraint_label("rostering", "call_center", 2))]
         score = judged("rostering", "call_center", (old, label + """
-  FOREACH day IN DOMAIN(roster.Day)
-  MUSTBE SUM(roster[Day = day].Works) >= 3 WHENEVER day IN (Mon, Fri)
-  MUSTBE SUM(roster[Day = day].Works) >= 2
+    FOREACH day IN DOMAIN(roster.Day)
+    MUSTBE SUM(roster[Day = day].Works) >= 3 WHENEVER day IN (Mon, Fri)
+    MUSTBE SUM(roster[Day = day].Works) >= 2
 
 """))
         self.assertTrue(J.ok(score), score)
@@ -257,9 +257,9 @@ class MeaningTest(unittest.TestCase):
                 ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))",
                  "MINIMIZE SUM((SUM(boxes[Van = v].Kg) > 0) FOR v IN DOMAIN(boxes.Van))"),
                 ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))",
-                 "LOCAL used = COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))\n  MINIMIZE used"),
-                ("FOREACH van IN DOMAIN(boxes.Van)\n  MUSTBE SUM(boxes[Van = van].Kg) <= 35",
-                 "FOREACH van IN (Van1, Van2, Van3)\n  MUSTBE SUM(boxes[Van = van].Kg) <= 35")]:
+                 "LOCAL used = COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))\n    MINIMIZE used"),
+                ("FOREACH van IN DOMAIN(boxes.Van)\n    MUSTBE SUM(boxes[Van = van].Kg) <= 35",
+                 "FOREACH van IN (Van1, Van2, Van3)\n    MUSTBE SUM(boxes[Van = van].Kg) <= 35")]:
             score = judged("packing", "vans", (old, new))
             self.assertTrue(J.ok(score), (new, score))
 

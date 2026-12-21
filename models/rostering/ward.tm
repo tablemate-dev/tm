@@ -13,35 +13,35 @@ GLOBAL seniors = (Ann, Cara)
 
 # Every table keeps the names the text uses (MonD); days are also numbered, Monday is 1.
 TABLE roster
-  KNOWN   Nurse              IN (Ann, Ben, Cara, Dev, Eli)
-  KNOWN   (Shift, Day, Part) IN ((MonD, 1, day), (MonN, 1, night), (TueD, 2, day),
-                                 (TueN, 2, night), (WedD, 3, day), (WedN, 3, night))
-  UNKNOWN Works              IN 0..1
+    KNOWN   Nurse              IN (Ann, Ben, Cara, Dev, Eli)
+    KNOWN   (Shift, Day, Part) IN ((MonD, 1, day), (MonN, 1, night), (TueD, 2, day),
+                                   (TueN, 2, night), (WedD, 3, day), (WedN, 3, night))
+    UNKNOWN Works              IN 0..1
 
 CONSTRAINT "Every shift needs at least two nurses."
-  FOREACH d IN DOMAIN(roster.Day)
-  FOREACH part IN DOMAIN(roster.Part)
-  MUSTBE SUM(roster[Day = d, Part = part].Works) >= 2
+    FOREACH d IN DOMAIN(roster.Day)
+    FOREACH part IN DOMAIN(roster.Part)
+    MUSTBE COUNT(roster[Day = d, Part = part, Works = 1]) >= 2
 
 CONSTRAINT "Each day shift must have at least one senior nurse; Ann and Cara are the seniors."
-  FOREACH d IN DOMAIN(roster[Part = day].Day)
-  MUSTBE SUM(roster[Day = d, Part = day, Nurse IN seniors].Works) >= 1
+    FOREACH d IN DOMAIN(roster[Part = day].Day)
+    MUSTBE COUNT(roster[Day = d, Part = day, Nurse IN seniors, Works = 1]) >= 1
 
 CONSTRAINT "Nobody can work a night shift and then the next day shift."
-  FOREACH night IN roster[Part = night, Day < 3]
-  MUSTBE night.Works + roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day].Works <= 1
+    FOREACH night IN roster[Part = night, Day < 3]
+    MUSTBE night.Works + roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day].Works <= 1
 
 CONSTRAINT "Dev is on leave on Tuesday."
-  FOREACH r IN roster[Nurse = Dev, Day = 2]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Nurse = Dev, Day = 2]
+    MUSTBE r.Works = 0
 
 CONSTRAINT "Ben and Eli are trainees and must never be on the same shift."
-  FOREACH ben IN roster[Nurse = Ben]
-  MUSTBE ben.Works + roster[Nurse = Eli, Day = ben.Day, Part = ben.Part].Works <= 1
+    FOREACH ben IN roster[Nurse = Ben]
+    MUSTBE ben.Works + roster[Nurse = Eli, Day = ben.Day, Part = ben.Part].Works <= 1
 
 CONSTRAINT "No one works more than three shifts."
-  FOREACH nurse IN DOMAIN(roster.Nurse)
-  MUSTBE SUM(roster[Nurse = nurse].Works) <= 3
+    FOREACH nurse IN DOMAIN(roster.Nurse)
+    MUSTBE COUNT(roster[Nurse = nurse, Works = 1]) <= 3
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(roster[Nurse = nurse].Works) FOR nurse IN DOMAIN(roster.Nurse))
+OBJECTIVE "Spread the work as evenly as possible."
+    MINIMIZE MAX(COUNT(roster[Nurse = nurse, Works = 1]) FOR nurse IN DOMAIN(roster.Nurse))

@@ -14,7 +14,7 @@ import { llmLine } from "./static/about.mjs";
 const TABLE = 'TABLE chores\n  KNOWN Chore IN (a, b)\n  UNKNOWN Day IN 1..3\n';
 
 test("a proposal replaces the blocks it redefines and adds the others in order", () => {
-    const draft = TABLE + '\nCONSTRAINT "One a day."\n  MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    const draft = TABLE + '\nCONSTRAINT "One a day."\n  MUSTBE 1 = 1\n\nOBJECTIVE "Low."\n  MINIMIZE 1\n';
     const proposal = '# the second requirement\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n\nCONSTRAINT "One a day."\n  MUSTBE 3 = 3\n';
     const { text, replaced, added } = merge(draft, proposal);
     assert.deepEqual(replaced, ["CONSTRAINT One a day."]);
@@ -31,7 +31,7 @@ test("a GLOBAL goes before the tables, and the draft's preamble is kept", () => 
 });
 
 test("the ANSWER goes after the tables, and the constraints before the objective", () => {
-    const draft = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    const draft = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nOBJECTIVE "Low."\n  MINIMIZE 1\n';
     const { text } = merge(draft, 'CONSTRAINT "Two."\n  MUSTBE 2 = 2\n\nANSWER chores\n');
     assert.deepEqual(splitBlocks(text).blocks.map((b) => b.key),
                      ["TABLE chores", "ANSWER", "CONSTRAINT One.", "CONSTRAINT Two.", "OBJECTIVE"]);
@@ -48,7 +48,7 @@ test("the LLM is shown the ANSWER's tables only", () => {
 });
 
 test("only code with blocks is a model; unclosed fences count while streaming", () => {
-    const { codes } = render("Here:\n```tablemate\n" + TABLE + "```\n\nand `x`:\n```\nswipl run\n```\n```\nOBJECTIVE\n  MINIMIZE 1");
+    const { codes } = render("Here:\n```tablemate\n" + TABLE + "```\n\nand `x`:\n```\nswipl run\n```\n```\nOBJECTIVE \"Low.\"\n  MINIMIZE 1");
     assert.deepEqual(codes.map(isModel), [true, false, true]);
 });
 
@@ -85,7 +85,7 @@ test("the LLM gets what was new with each message: the request, the model, the l
 
 test("the user's edits are told by block, ignoring comments and indentation", () => {
     const known = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n';
-    const edited = TABLE.replace("1..3", "1..4") + '\n# mine\nCONSTRAINT "One."\n    MUSTBE 1 = 1\n\nOBJECTIVE\n  MINIMIZE 1\n';
+    const edited = TABLE.replace("1..3", "1..4") + '\n# mine\nCONSTRAINT "One."\n    MUSTBE 1 = 1\n\nOBJECTIVE "Low."\n  MINIMIZE 1\n';
     assert.equal(describeChanges(changes(known, edited)), 'changed TABLE chores; added OBJECTIVE; removed CONSTRAINT Two.');
     const out = llmMessages({ messages: [{ role: "user", content: "next", model: edited, edits: "changed TABLE chores" }] }, "L");
     assert.match(out[1].content, /^I edited the model myself: I changed TABLE chores\.\nThe model in the editor:/);
@@ -116,7 +116,7 @@ test("a proposal with a TABLE is the whole model: what it leaves out is removed,
 
 test("a review shows each block a proposal changes, adds or removes, with the lines of the proposed text", () => {
     const original = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n\nCONSTRAINT "one"\n  MUSTBE t[A = x].B = 1\n\n' +
-                     'CONSTRAINT "two"\n  MUSTBE t[A = y].B = 2\n\nCONSTRAINT "three"\n  MUSTBE t[A = y].B = 1\n\nOBJECTIVE\n  MINIMIZE SUM(t.B)\n';
+                     'CONSTRAINT "two"\n  MUSTBE t[A = y].B = 2\n\nCONSTRAINT "three"\n  MUSTBE t[A = y].B = 1\n\nOBJECTIVE "Low."\n  MINIMIZE SUM(t.B)\n';
     const whole = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n\n# renamed, and a comment\nCONSTRAINT "uno"\n  MUSTBE t[A = x].B = 1\n\n' +
                   'CONSTRAINT "three"\n  MUSTBE t[A = y].B = 2\n\nCONSTRAINT "four"\n  MUSTBE t[A = x].B >= 1\n';
     const proposed = applied(original, compare(original, proposalOf([whole])));
@@ -127,7 +127,7 @@ test("a review shows each block a proposal changes, adds or removes, with the li
         ["changed", "CONSTRAINT three", 9, 10, 'CONSTRAINT "three"\n  MUSTBE t[A = y].B = 1'],
         ["new", "CONSTRAINT four", 12, 13, null],
         // the objective was last: it goes back at the end
-        ["removed", "OBJECTIVE", 15, 14, "OBJECTIVE\n  MINIMIZE SUM(t.B)"],
+        ["removed", "OBJECTIVE", 15, 14, 'OBJECTIVE "Low."\n  MINIMIZE SUM(t.B)'],
     ]);
     // the same blocks, with other comments and indentation, change nothing
     assert.deepEqual(reviewChanges(original, original.replace('CONSTRAINT "one"', '# note\nCONSTRAINT "one"').replace("  MUSTBE t[A = y].B = 2", "    MUSTBE t[A = y].B = 2")), []);
@@ -161,8 +161,8 @@ test("a keyword in another case is marked where the keyword belongs, and is a na
     assert.equal(mistyped("in", false, " (a)"), "IN");
     assert.equal(mistyped("count", false, "(t)"), "COUNT");
     assert.equal(mistyped("Count", false, ") <= 2"), null);             // a column Count
-    assert.equal(mistyped("None", false, " of t.On"), "NONE");
-    assert.equal(mistyped("None", false, ")"), null);
+    assert.equal(mistyped("abs", false, "(x.A)"), "ABS");
+    assert.equal(mistyped("None", false, " of t.On"), null);
     assert.equal(mistyped("IN", false, " (a)"), null);
 });
 

@@ -10,35 +10,35 @@
 
 # One row per lifeguard and day; Works is 1 if the lifeguard is on duty that day.
 TABLE roster
-  KNOWN   Lifeguard IN (Ana, Bea, Cal, Dan)
-  KNOWN   Day       IN (Mon, Tue, Wed, Thu, Fri, Sat, Sun)
-  UNKNOWN Works     IN 0..1
+    KNOWN   Lifeguard IN (Ana, Bea, Cal, Dan)
+    KNOWN   Day       IN (Mon, Tue, Wed, Thu, Fri, Sat, Sun)
+    UNKNOWN Works     IN 0..1
 
 # Requirement 1 has two parts: every day, and the weekend.
 CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
-  FOREACH day IN DOMAIN(roster.Day)
-  MUSTBE SUM(roster[Day = day].Works) >= 1
+    FOREACH day IN DOMAIN(roster.Day)
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 1
 
 CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
-  FOREACH day IN (Sat, Sun)
-  MUSTBE SUM(roster[Day = day].Works) >= 2
+    FOREACH day IN (Sat, Sun)
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 2
 
 CONSTRAINT "Each lifeguard works between two and three days."
-  FOREACH lifeguard IN DOMAIN(roster.Lifeguard)
-  LOCAL days = SUM(roster[Lifeguard = lifeguard].Works)
-  MUSTBE days >= 2 AND days <= 3
+    FOREACH lifeguard IN DOMAIN(roster.Lifeguard)
+    LOCAL days = COUNT(roster[Lifeguard = lifeguard, Works = 1])
+    MUSTBE days >= 2 AND days <= 3
 
 CONSTRAINT "Ana and Bea must not be on duty on the same day."
-  FOREACH ana IN roster[Lifeguard = Ana]
-  MUSTBE ana.Works + roster[Lifeguard = Bea, Day = ana.Day].Works <= 1
+    FOREACH ana IN roster[Lifeguard = Ana]
+    MUSTBE ana.Works + roster[Lifeguard = Bea, Day = ana.Day].Works <= 1
 
 CONSTRAINT "Cal is away from Monday to Wednesday."
-  FOREACH r IN roster[Lifeguard = Cal, Day IN (Mon, Tue, Wed)]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Lifeguard = Cal, Day IN (Mon, Tue, Wed)]
+    MUSTBE r.Works = 0
 
 CONSTRAINT "Dan works the whole weekend."
-  FOREACH r IN roster[Lifeguard = Dan, Day IN (Sat, Sun)]
-  MUSTBE r.Works = 1
+    FOREACH r IN roster[Lifeguard = Dan, Day IN (Sat, Sun)]
+    MUSTBE r.Works = 1
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(roster[Lifeguard = lifeguard].Works) FOR lifeguard IN DOMAIN(roster.Lifeguard))
+OBJECTIVE "Spread the days as evenly as possible."
+    MINIMIZE MAX(COUNT(roster[Lifeguard = lifeguard, Works = 1]) FOR lifeguard IN DOMAIN(roster.Lifeguard))

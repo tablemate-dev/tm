@@ -14,43 +14,43 @@ GLOBAL spanish = (Bo, Flo)
 
 # One row per agent and weekday; Works is 1 if the agent works that day.
 TABLE roster
-  KNOWN   Agent IN (Ava, Bo, Cy, Di, Ed, Flo)
-  KNOWN   Day   IN (Mon, Tue, Wed, Thu, Fri)
-  UNKNOWN Works IN 0..1
+    KNOWN   Agent IN (Ava, Bo, Cy, Di, Ed, Flo)
+    KNOWN   Day   IN (Mon, Tue, Wed, Thu, Fri)
+    UNKNOWN Works IN 0..1
 
 # Requirement 1 has two parts, one for Monday and Friday and one for the other days.
 CONSTRAINT "We need at least three agents on Monday and Friday, and two on the other days."
-  FOREACH day IN (Mon, Fri)
-  MUSTBE SUM(roster[Day = day].Works) >= 3
+    FOREACH day IN (Mon, Fri)
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 3
 
 CONSTRAINT "We need at least three agents on Monday and Friday, and two on the other days."
-  FOREACH day IN DOMAIN(roster[Day NOT IN (Mon, Fri)].Day)
-  MUSTBE SUM(roster[Day = day].Works) >= 2
+    FOREACH day IN DOMAIN(roster[Day NOT IN (Mon, Fri)].Day)
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 2
 
 CONSTRAINT "Never more than three agents on a day: the room is small."
-  FOREACH day IN DOMAIN(roster.Day)
-  MUSTBE SUM(roster[Day = day].Works) <= 3
+    FOREACH day IN DOMAIN(roster.Day)
+    MUSTBE COUNT(roster[Day = day, Works = 1]) <= 3
 
 CONSTRAINT "Everyone works at least two days and at most three."
-  FOREACH agent IN DOMAIN(roster.Agent)
-  LOCAL days = SUM(roster[Agent = agent].Works)
-  MUSTBE days >= 2 AND days <= 3
+    FOREACH agent IN DOMAIN(roster.Agent)
+    LOCAL days = COUNT(roster[Agent = agent, Works = 1])
+    MUSTBE days >= 2 AND days <= 3
 
 CONSTRAINT "We need a Spanish speaker every day, and only Bo and Flo speak Spanish."
-  FOREACH day IN DOMAIN(roster.Day)
-  MUSTBE SUM(roster[Day = day, Agent IN spanish].Works) >= 1
+    FOREACH day IN DOMAIN(roster.Day)
+    MUSTBE COUNT(roster[Day = day, Agent IN spanish, Works = 1]) >= 1
 
 CONSTRAINT "Ava and Cy share a car, so they work the same days."
-  FOREACH ava IN roster[Agent = Ava]
-  MUSTBE ava.Works = roster[Agent = Cy, Day = ava.Day].Works
+    FOREACH ava IN roster[Agent = Ava]
+    MUSTBE ava.Works = roster[Agent = Cy, Day = ava.Day].Works
 
 CONSTRAINT "Di is only available from Wednesday to Friday."
-  FOREACH r IN roster[Agent = Di, Day IN (Mon, Tue)]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Agent = Di, Day IN (Mon, Tue)]
+    MUSTBE r.Works = 0
 
 CONSTRAINT "Bo and Flo both take Friday off."
-  FOREACH r IN roster[Agent IN (Bo, Flo), Day = Fri]
-  MUSTBE r.Works = 0
+    FOREACH r IN roster[Agent IN (Bo, Flo), Day = Fri]
+    MUSTBE r.Works = 0
 
-OBJECTIVE
-  MINIMIZE SUM(roster[Agent = Ed].Works)
+OBJECTIVE "Ed should work as little as possible."
+    MINIMIZE COUNT(roster[Agent = Ed, Works = 1])

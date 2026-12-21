@@ -7,22 +7,19 @@ import { StreamLanguage, ViewPlugin, Decoration, RangeSetBuilder } from "./vendo
 
 const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE"]);
 const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "HOLDS", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
-const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "ATLEAST", "ATMOST", "EXACTLY",
-                             "ALL", "NONE", "OF", "ROWS"]);
-const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "DOMAIN"]);
+const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS"]);
+const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT"]);
 
 // A keyword in another case where the keyword belongs, as the translator reads it (src/ir.pl's
 // mistyped_keyword): connectives anywhere, block and statement keywords first on their line,
-// aggregates before a parenthesis, ALL and NONE before OF. The keyword, or null: elsewhere such a
-// word is a name (a column Count, a guard Max).
-const ANYWHERE = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "EXACTLY", "ATLEAST", "ATMOST"]);
+// functions before a parenthesis. The keyword, or null: elsewhere such a word is a name (a column Count, a guard Max).
+const ANYWHERE = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF"]);
 export function mistyped(word, atLineStart, rest) {
     const k = word.toUpperCase();
     if (k === word) return null;
     if (ANYWHERE.has(k)) return k;
     if (atLineStart && (BLOCKS.has(k) || STATEMENTS.has(k))) return k;
     if (FUNCTIONS.has(k) && /^\s*\(/.test(rest)) return k;
-    if ((k === "ALL" || k === "NONE") && /^\s+of\b/i.test(rest)) return k;
     return null;
 }
 

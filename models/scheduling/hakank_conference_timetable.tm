@@ -16,50 +16,50 @@
 #   10
 
 TABLE sessions
-  KNOWN   S IN 1..11
-  UNKNOWN Slot IN 1..11
+    KNOWN   S IN 1..11
+    UNKNOWN Slot IN 1..11
 
 ANSWER sessions
 
 CONSTRAINT "Session 4 must take place before Session 11."
-  MUSTBE sessions[S = 4].Slot < sessions[S = 11].Slot
+    MUSTBE sessions[S = 4].Slot < sessions[S = 11].Slot
 
 CONSTRAINT "Session 5 must take place before Session 10."
-  MUSTBE sessions[S = 5].Slot < sessions[S = 10].Slot
+    MUSTBE sessions[S = 5].Slot < sessions[S = 10].Slot
 
 CONSTRAINT "Session 6 must take place before Session 11."
-  MUSTBE sessions[S = 6].Slot < sessions[S = 11].Slot
+    MUSTBE sessions[S = 6].Slot < sessions[S = 11].Slot
 
 CONSTRAINT "Session 1 must not be in parallel with Sessions 2, 3, 5, 7, 8, and 10."
-  FOREACH s IN (2, 3, 5, 7, 8, 10)
-  MUSTBE sessions[S = 1].Slot <> sessions[S = s].Slot
+    FOREACH s IN (2, 3, 5, 7, 8, 10)
+    MUSTBE sessions[S = 1].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 2 must not be in parallel with Sessions 3, 4, 7, 8, 9, and 11."
-  FOREACH s IN (3, 4, 7, 8, 9, 11)
-  MUSTBE sessions[S = 2].Slot <> sessions[S = s].Slot
+    FOREACH s IN (3, 4, 7, 8, 9, 11)
+    MUSTBE sessions[S = 2].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 3 must not be in parallel with Sessions 5, 6, and 8."
-  FOREACH s IN (5, 6, 8)
-  MUSTBE sessions[S = 3].Slot <> sessions[S = s].Slot
+    FOREACH s IN (5, 6, 8)
+    MUSTBE sessions[S = 3].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 4 must not be in parallel with Sessions 6, 8, and 10."
-  FOREACH s IN (6, 8, 10)
-  MUSTBE sessions[S = 4].Slot <> sessions[S = s].Slot
+    FOREACH s IN (6, 8, 10)
+    MUSTBE sessions[S = 4].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 6 must not be in parallel with Sessions 7 and 10."
-  FOREACH s IN (7, 10)
-  MUSTBE sessions[S = 6].Slot <> sessions[S = s].Slot
+    FOREACH s IN (7, 10)
+    MUSTBE sessions[S = 6].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 7 must not be in parallel with Sessions 8 and 9."
-  FOREACH s IN (8, 9)
-  MUSTBE sessions[S = 7].Slot <> sessions[S = s].Slot
+    FOREACH s IN (8, 9)
+    MUSTBE sessions[S = 7].Slot <> sessions[S = s].Slot
 
 CONSTRAINT "Session 8 must not be in parallel with Session 10."
-  MUSTBE sessions[S = 8].Slot <> sessions[S = 10].Slot
+    MUSTBE sessions[S = 8].Slot <> sessions[S = 10].Slot
 
 CONSTRAINT "a slot can take up to 3 parallel sessions."
-  FOREACH s IN DOMAIN(sessions.Slot)
-  MUSTBE COUNT(sessions[Slot = s]) <= 3
+    FOREACH s IN DOMAIN(sessions.Slot)
+    MUSTBE COUNT(sessions[Slot = s]) <= 3
 
-OBJECTIVE
-  MINIMIZE MAX(sessions.Slot)
+OBJECTIVE "Minimize the number of slots."
+    MINIMIZE MAX(sessions.Slot)

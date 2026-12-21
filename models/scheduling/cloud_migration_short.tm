@@ -13,42 +13,42 @@
 # Goal: Get the frontend moved as early as possible.
 
 TABLE services
-  KNOWN   Service   IN (Network, IAM, Database, Cache, Queue, AuthSvc, Billing, API, Frontend, Monitoring, DNS)
-  UNKNOWN Window    IN 1..11
+    KNOWN   Service   IN (Network, IAM, Database, Cache, Queue, AuthSvc, Billing, API, Frontend, Monitoring, DNS)
+    UNKNOWN Window    IN 1..11
 
 CONSTRAINT "We have four maintenance windows."
-  FOREACH s IN services
-  MUSTBE s.Window <= 4
+    FOREACH s IN services
+    MUSTBE s.Window <= 4
 
 CONSTRAINT "The ops team can migrate at most three services per window."
-  FOREACH window IN DOMAIN(services.Window)
-  MUSTBE COUNT(services[Window = window]) <= 3
+    FOREACH window IN DOMAIN(services.Window)
+    MUSTBE COUNT(services[Window = window]) <= 3
 
 CONSTRAINT "Network and IAM go first: no other service can move until both of them have."
-  FOREACH first IN services[Service IN (Network, IAM)]
-  FOREACH other IN services[Service NOT IN (Network, IAM)]
-  MUSTBE first.Window < other.Window
+    FOREACH first IN services[Service IN (Network, IAM)]
+    FOREACH other IN services[Service NOT IN (Network, IAM)]
+    MUSTBE first.Window < other.Window
 
 CONSTRAINT "The database must be migrated before the cache, the queue and the billing service."
-  FOREACH s IN services[Service IN (Cache, Queue, Billing)]
-  MUSTBE services[Service = Database].Window < s.Window
+    FOREACH s IN services[Service IN (Cache, Queue, Billing)]
+    MUSTBE services[Service = Database].Window < s.Window
 
 CONSTRAINT "The API depends on AuthSvc, the database and the queue."
-  FOREACH s IN services[Service IN (AuthSvc, Database, Queue)]
-  MUSTBE s.Window < services[Service = API].Window
+    FOREACH s IN services[Service IN (AuthSvc, Database, Queue)]
+    MUSTBE s.Window < services[Service = API].Window
 
 CONSTRAINT "The frontend can only switch once the API has moved."
-  MUSTBE services[Service = API].Window < services[Service = Frontend].Window
+    MUSTBE services[Service = API].Window < services[Service = Frontend].Window
 
 CONSTRAINT "DNS switches over together with the frontend."
-  MUSTBE services[Service = DNS].Window = services[Service = Frontend].Window
+    MUSTBE services[Service = DNS].Window = services[Service = Frontend].Window
 
 CONSTRAINT "Monitoring must not move in the same window as the database, nor in the same window as the API."
-  FOREACH s IN services[Service IN (Database, API)]
-  MUSTBE services[Service = Monitoring].Window <> s.Window
+    FOREACH s IN services[Service IN (Database, API)]
+    MUSTBE services[Service = Monitoring].Window <> s.Window
 
 CONSTRAINT "Billing can't wait past window 3."
-  MUSTBE services[Service = Billing].Window <= 3
+    MUSTBE services[Service = Billing].Window <= 3
 
-OBJECTIVE
-  MINIMIZE services[Service = Frontend].Window
+OBJECTIVE "Get the frontend moved as early as possible."
+    MINIMIZE services[Service = Frontend].Window

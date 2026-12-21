@@ -41,9 +41,9 @@ def language():
 
 LABELS = "a CONSTRAINT block for each of its requirements, labelled with the requirement in quotes, in the request's words"
 TASKS = {
-    "constraints": f"Its table is given above. Write {LABELS}, any GLOBAL you need, and its OBJECTIVE if the request has a goal.",
+    "constraints": f"Its table is given above. Write {LABELS}, any GLOBAL you need, and its OBJECTIVE, labelled with the goal in quotes, if the request has one.",
     "full": f"Write its TABLE (keep the names the request uses for things), {LABELS}, any GLOBAL you need, "
-            "and its OBJECTIVE if the request has a goal.",
+            "and its OBJECTIVE, labelled with the goal in quotes, if the request has one.",
 }
 
 

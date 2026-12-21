@@ -8,7 +8,7 @@
           UNKNOWN Day   IN 1..4
         CONSTRAINT "Shopping precedes cooking."
           MUSTBE chores[Chore = Shopping].Day < chores[Chore = Cooking].Day
-        OBJECTIVE
+        OBJECTIVE "Cook as early as possible."
           MINIMIZE chores[Chore = Cooking].Day
 
     Line breaks and indentation don't matter: a block starts with its keyword (GLOBAL,
@@ -175,8 +175,8 @@ tokens([C|Cs], N, [t(N, p(P))|Ts0], Ts) :-
 tokens([0'?|_], N, _, _) :-
     !,
     error(N, "there is no ? : . A condition in parentheses is a number, 1 if it holds and 0 if not: \c
-              a * (c) + b * (NOT c) is a when c holds, b otherwise; for a requirement, \c
-              MUSTBE requirement WHENEVER condition", []).
+              a * (c) + b * (NOT c) is a when c holds, b otherwise, and MAX(0, x - limit) is the \c
+              amount past a limit; for a requirement, MUSTBE requirement WHENEVER condition", []).
 tokens([C|_], N, _, _) :-
     error(N, "unexpected character '~c'", [C]).
 
@@ -192,7 +192,7 @@ quoted_codes([C|Cs], N, [C|Text], Rest) :-
 % Keywords are upper case only. A keyword in another case is an error where the keyword belongs,
 % so that a mistyped one is named, while names that spell one stay names (a column Count, a guard
 % Max, a Table to pack): connectives anywhere; block and statement keywords first on their line;
-% aggregates before a parenthesis; ALL and NONE before OF.
+% functions before a parenthesis.
 keyword_case(Line, N) :-
     (   append(Before, [t(_, id(W))|After], Line),
         upcase_atom(W, K), K \== W,
@@ -204,15 +204,12 @@ keyword_case(Line, N) :-
     ).
 
 mistyped_keyword(K, _, _) :-
-    memberchk(K, ['IN', 'FOR', 'AND', 'OR', 'NOT', 'WHENEVER', 'OF', 'EXACTLY', 'ATLEAST', 'ATMOST']).
+    memberchk(K, ['IN', 'FOR', 'AND', 'OR', 'NOT', 'WHENEVER', 'OF']).
 mistyped_keyword(K, [], _) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'KNOWN', 'UNKNOWN',
                   'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE', 'HOLDS']).
 mistyped_keyword(K, _, [t(_, p('('))|_]) :-
-    memberchk(K, ['SUM', 'COUNT', 'MAX', 'MIN', 'DOMAIN']).
-mistyped_keyword(K, _, [t(_, id(Of))|_]) :-
-    memberchk(K, ['ALL', 'NONE']),
-    upcase_atom(Of, 'OF').
+    memberchk(K, ['SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'DOMAIN', 'ALLDIFFERENT']).
 
 two_char('..', '..').
 two_char('<=', '<=').
@@ -230,8 +227,7 @@ keyword(K) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'KNOWN', 'UNKNOWN', 'CONSTRAINT', 'OBJECTIVE', 'ANSWER',
                   'HOLDS', 'IN', 'NOT',
                   'AND', 'OR', 'WHENEVER', 'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE',
-                  'SUM', 'COUNT', 'MAX', 'MIN', 'FOR', 'DOMAIN', 'ATLEAST', 'ATMOST', 'EXACTLY', 'ALL', 'NONE',
-                  'OF', 'ROWS']).
+                  'SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'FOR', 'DOMAIN', 'ALLDIFFERENT', 'OF', 'ROWS']).
 
 block_keyword(id(K)) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE']).
@@ -303,11 +299,14 @@ declaration(part(N, Lined), D) :-
         ->  D = answer(N, Tables)
         ;   error(N, "an ANSWER names the tables that hold the plan: ANSWER t, or ANSWER t1, t2", [])
         )
-    ;   Ts = [id('OBJECTIVE')|_]
-    ->  Lined = [_|Rest],
+    ;   Ts = [id('OBJECTIVE'), quoted(Text)|_]
+    ->  Lined = [_, _|Rest],
         no_holds(Rest, 'OBJECTIVE'),
         statements(Rest, Statements),
-        D = block(N, objective, Statements)
+        D = block(N, objective(Text), Statements)
+    ;   Ts = [id('OBJECTIVE')|_]
+    ->  error(N, "an OBJECTIVE needs the goal's text in quotes, in the request's words: \c
+                  OBJECTIVE \"As few shifts as possible for Vera.\"", [])
     ).
 
 % A CONSTRAINT's statements, or HOLDS "reason" alone: the requirement holds by the tables'
@@ -479,7 +478,9 @@ unreadable(N, Ts) :-
     (   ( memberchk(id('IF'), Ts) ; memberchk(id('THEN'), Ts) )
     ->  error(N, "cannot read `~w`: there is no IF or THEN. To require something of some rows only, \c
                   pick them in brackets, as in FOREACH r IN t[Col = value]; for a condition on \c
-                  chosen values, write MUSTBE requirement WHENEVER condition", [Text])
+                  chosen values, write MUSTBE requirement WHENEVER condition. For a value that \c
+                  depends on a condition, a condition in parentheses is 1 or 0: a * (c) + b * (NOT c); \c
+                  the amount past a limit is MAX(0, x - limit)", [Text])
     ;   memberchk(p('/'), Ts)
     ->  error(N, "cannot read `~w`: there is no division, numbers are whole. Multiply instead, \c
                   on both sides of the comparison: x / 2 <= 20 is x <= 2 * 20", [Text])
@@ -493,9 +494,9 @@ unreadable(N, Ts) :-
     ;   count_rows_with_in(Ts)
     ->  error(N, "cannot read `~w`: COUNT counts the rows of a lookup, COUNT(t[Col = value]), or \c
                   what meets a condition, COUNT(condition FOR v IN ...)", [Text])
-    ;   member(id(Q), Ts), ( quantifier(Q, _) ; memberchk(Q, ['ALL', 'NONE']) )
-    ->  quantifier_form(Q, Form),
-        error(N, "cannot read `~w`: ~w is written ~w t[...].Col, for a column IN 0..1", [Text, Q, Form])
+    ;   memberchk(id('ALLDIFFERENT'), Ts), \+ phrase(statement(_), Ts, _)
+    ->  error(N, "cannot read `~w`: ALLDIFFERENT is a condition on one column of a lookup's rows, \c
+                  MUSTBE ALLDIFFERENT(t[...].Col)", [Text])
     ;   member(F, ['SUM', 'MAX', 'MIN']), aggregate_without_for(F, Ts)
     ->  error(N, "cannot read `~w`: ~w takes what to add up or compare: write ~w(t[...].Col), or \c
                   ~w(x.Col FOR x IN t[...]) for an expression of each row", [Text, F, F, F])
@@ -646,7 +647,8 @@ conjunction_rest(C0, C) --> [id('AND')], !, negation(C1), conjunction_rest(and(C
 conjunction_rest(C, C) --> [].
 
 negation(not(C)) --> [id('NOT')], !, negation(C).
-negation(C) --> quantified(C), !.
+negation(alldifferent(Target)) -->
+    [id('ALLDIFFERENT')], !, [p('(')], factor(Target), [p(')')].
 negation(C) --> comparison(C).
 negation(C) --> [p('(')], condition(C), [p(')')].
 
@@ -655,21 +657,6 @@ comparison(in(E, Set)) --> expression(E), [id('IN')], set(Set).
 comparison(not(in(E, Set))) --> expression(E), [id('NOT'), id('IN')], set(Set).
 
 comparison_operator(Op) --> [p(Op)], { memberchk(Op, ['=', '<>', '<', '<=', '>', '>=']) }.
-
-% ATLEAST n OF t[...].Col, ATMOST n OF ..., EXACTLY n OF ...: how many of the rows have Col = 1,
-% for a 0..1 column. ALL OF t[...].Col: every one of them; NONE OF t[...].Col: none.
-quantified(quantified('ALL', '=', all, Target)) --> [id('ALL'), id('OF')], !, factor(Target).
-quantified(quantified('NONE', '<=', int(0), Target)) --> [id('NONE'), id('OF')], !, factor(Target).
-quantified(quantified(Q, Op, N, Target)) -->
-    [id(Q)], { quantifier(Q, Op) }, expression(N), [id('OF')], factor(Target).
-
-quantifier('ATLEAST', '>=').
-quantifier('ATMOST', '<=').
-quantifier('EXACTLY', '=').
-
-% How a quantifier is written, for messages.
-quantifier_form(Q, Form) :-
-    (   memberchk(Q, ['ALL', 'NONE']) -> format(atom(Form), "~w OF", [Q]) ; format(atom(Form), "~w n OF", [Q]) ).
 
 set(range(Low, High)) --> integer(Low), [p('..')], integer(High), !.
 set(values(Values)) --> value_list(Values), !.
@@ -688,6 +675,7 @@ term_rest(E, E) --> [].
 
 factor(int(I)) --> [int(I)], !.
 factor(neg(E)) --> [p('-')], !, factor(E).
+factor(abs(E)) --> [id('ABS')], !, [p('(')], expression(E), [p(')')].
 factor(A) --> aggregate(A), !.
 factor(E) --> [p('(')], expression(E), [p(')')], !.
 factor(truth(C)) --> [p('(')], condition(C), [p(')')], !.       % a condition as a number, 1 or 0
@@ -732,7 +720,7 @@ desugar(Statements, Ctx, Tree) :-
 % --- LOCAL as a name for rows or columns -------------------------------------------------
 %
 % LOCAL z = t[...].Col (or t[...], or arithmetic of a lookup's columns) used only inside aggregates
-% (SUM(z), COUNT(z), SUM(z.Col), EXACTLY n OF z, FOR x IN z) names what it stands for: its uses
+% (SUM(z), COUNT(z), SUM(z.Col), ALLDIFFERENT(z), FOR x IN z) names what it stands for: its uses
 % read as the lookup itself, as many rows as it has. Used as one value anywhere, it is what it was:
 % the one row (or value) of the lookup, which must match exactly one row.
 
@@ -753,17 +741,17 @@ lookup_like(name(Table), Ctx) :- table_columns(Table, Ctx, _).
 lookup_like(get(sel(Table, _), _), Ctx) :- table_columns(Table, Ctx, _).
 lookup_like(column(Table, _), Ctx) :- table_columns(Table, Ctx, _).
 lookup_like(E, Ctx) :-
-    ( E = op(_, A, B) -> Parts = [A, B] ; E = neg(A) -> Parts = [A] ),
+    ( E = op(_, A, B) -> Parts = [A, B] ; ( E = neg(A) ; E = abs(A) ) -> Parts = [A] ),
     include([P]>>(P \= int(_)), Parts, Lookups),
     Lookups \== [],
     forall(member(P, Lookups), lookup_like(P, Ctx)).
 
-% A use of Name as one value: outside the aggregates, quantifiers and loop sources that take rows.
+% A use of Name as one value: outside the aggregates, ALLDIFFERENT and loop sources that take rows.
 outside_use(Name, foreach(Bindings)) :- !,
     member(_-(_-Source), Bindings), Source \== name(Name), outside_use(Name, Source).
 outside_use(_, short(_, _)) :- !, fail.
 outside_use(_, comp(_, _, _)) :- !, fail.
-outside_use(_, quantified(_, _, _, _)) :- !, fail.
+outside_use(_, alldifferent(_)) :- !, fail.
 outside_use(Name, name(Name)) :- !.
 outside_use(Name, column(Name, _)) :- !.
 outside_use(Name, T) :-
@@ -978,28 +966,28 @@ desugar_cond(or(A, B), N, Ctx, Scope, P0-P, or(A1, B1)) :- !,
     desugar_cond(A, N, Ctx, Scope, P0-P1, A1), desugar_cond(B, N, Ctx, Scope, P1-P, B1).
 desugar_cond(not(A), N, Ctx, Scope, P, not(A1)) :- !,
     desugar_cond(A, N, Ctx, Scope, P, A1).
-desugar_cond(quantified(Q, Op, Count0, Target), N, Ctx, Scope, P, C) :- !,
-    quantifier_form(Q, Form),
+% ALLDIFFERENT(t[...].Col): the chosen column, over the rows that known tests pick.
+desugar_cond(alldifferent(Target), N, Ctx, Scope, P0-P, alldifferent(Col, Alias, Table, Where)) :- !,
     (   column_of_rows(Target, Ctx, Scope, Table, Tests, Col)
     ->  true
-    ;   error(N, "~w takes a 0..1 column of rows: ~w t[...].Col", [Form, Form])
+    ;   error(N, "ALLDIFFERENT takes one column of a lookup's rows: ALLDIFFERENT(t[...].Col)", [])
     ),
     the_table(Table, N, Ctx),
     table_columns(Table, Ctx, Columns),
-    (   memberchk(col(Col, _, Domain), Columns)
+    (   memberchk(col(Col, Kind, _), Columns)
     ->  true
     ;   findall(C0, member(col(C0, _, _), Columns), Cs),
         atomic_list_concat(Cs, ', ', Text),
         error(N, "the table ~w has no column ~w; its columns are ~w", [Table, Col, Text])
     ),
-    (   Domain == range(0, 1)
+    (   Kind == chosen
     ->  true
-    ;   error(N, "~w counts the rows whose column is 1, for a column IN 0..1, and ~w.~w is \c
-                  not; count the rows with a value instead: COUNT(~w[..., ~w = v]) ~w n",
-              [Form, Table, Col, Table, Col, Op])
+    ;   error(N, "ALLDIFFERENT(~w[...].~w): ~w is known, so its values are fixed: take a column the \c
+                  solver chooses", [Table, Col, Col])
     ),
-    (   Count0 == all -> Count = short(count, [sel(Table, Tests)]) ; Count = Count0 ),
-    desugar_cond(compare(Op, short(sum, [Target]), Count), N, Ctx, Scope, P, C).
+    fresh_alias(Table, Scope, Alias),
+    tests_where(Tests, Alias, N, Ctx, Scope, TP, Where),
+    append(P0, TP, P).
 desugar_cond(compare(Op, A, B), N, Ctx, Scope, P0-P, compare(Op, A1, B1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P0-P1, A1), desugar_expr(B, N, Ctx, Scope, P1-P, B1).
 desugar_cond(in(E, Set), N, Ctx, Scope, P, in(E1, Set)) :-
@@ -1014,6 +1002,8 @@ desugar_expr(name(Name), _, Ctx, Scope, P-P, E) :- !,
     ;   E = name(Name)
     ).
 desugar_expr(neg(A), N, Ctx, Scope, P, neg(A1)) :- !,
+    desugar_expr(A, N, Ctx, Scope, P, A1).
+desugar_expr(abs(A), N, Ctx, Scope, P, abs(A1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P, A1).
 desugar_expr(op(Op, A, B), N, Ctx, Scope, P0-P, op(Op, A1, B1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P0-P1, A1), desugar_expr(B, N, Ctx, Scope, P1-P, B1).
@@ -1083,7 +1073,7 @@ desugar_short(F, [Column], N, Ctx, Scope, P, E) :-
 % F(e FOR x IN t[...]) with x.Col for each of them. Columns of two lookups have no row in common.
 desugar_short(F, [E], N, Ctx, Scope, P, A) :-
     memberchk(F, [sum, max, min]),
-    ( E = op(_, _, _) ; E = neg(_) ),
+    ( E = op(_, _, _) ; E = neg(_) ; E = abs(_) ),
     findall(T-Ts, ( sub_term(Leaf, E), column_of_rows(Leaf, Ctx, Scope, T, Ts, _) ), Lookups0),
     Lookups0 \== [],
     !,
@@ -1264,6 +1254,7 @@ expr_text(int(I), I) :- !.
 expr_text(name(N), N) :- !.
 expr_text(column(A, C), T) :- !, format(atom(T), "~w.~w", [A, C]).
 expr_text(op(Op, A, B), T) :- !, expr_text(A, TA), expr_text(B, TB), format(atom(T), "~w ~w ~w", [TA, Op, TB]).
+expr_text(abs(A), T) :- !, expr_text(A, TA), format(atom(T), "ABS(~w)", [TA]).
 expr_text(get(sel(Table, Tests), C), T) :- !, lookup_text(Table, Tests, L), format(atom(T), "~w.~w", [L, C]).
 expr_text(_, '...').
 
@@ -1335,16 +1326,17 @@ translate(Declarations, Clauses) :-
     % the objective after the constraints, so that each predicate's clauses are together
     partition([clause(H, _, _)]>>(H = objective(_, _)), Blocks0, Objectives, Constraints),
     append([Constraints, Objectives], Blocks),
-    findall(x, member(block(_, objective, _), Declarations), Goals),
-    (   Goals = [_, _|_]
-    ->  error(1, "there can be only one OBJECTIVE", [])
+    findall(GN-GText, member(block(GN, objective(GText), _), Declarations), Goals),
+    (   Goals = [_, GN2-_|_]
+    ->  error(GN2, "there can be only one OBJECTIVE", [])
     ;   true
     ),
+    findall(clause(objective_text(GText), true, []), member(_-GText, Goals), GoalClauses),
     answer_clauses(Declarations, Ctx, AnswerClauses),
     findall(clause(names(C, Vs), true, []),
             ( member(table(_, Columns, _, _), Tables), member(col(C, chosen, names(Vs)), Columns) ),
             NameClauses),
-    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks], Clauses).
+    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses], Clauses).
 
 % ANSWER t1, t2: the tables that hold the plan, as answer_tables([t1, t2]); at most one ANSWER.
 answer_clauses(Declarations, Ctx, Clauses) :-
@@ -1753,11 +1745,17 @@ statement(mustbe(Condition), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
                   solver to choose. To pick rows, put the test in brackets, FOREACH r IN t[Col = v]; \c
                   to require something of them, constrain a chosen column", [])
     ),
-    constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0),
-    (   b_getval(ir_reify, true) -> Constraint = holds_when(Constraint0) ; Constraint = Constraint0 ),
+    (   Condition = alldifferent(_, _, _, _), \+ b_getval(ir_reify, true)
+    ->  different_values(Condition, N, Ctx, Rows, Env, Pre, Values),
+        Constraint = all_distinct(Values)
+    ;   constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0),
+        (   b_getval(ir_reify, true) -> Constraint = holds_when(Constraint0) ; Constraint = Constraint0 )
+    ),
+    conjuncts(Condition, Conjuncts),
+    forall(member(C, Conjuncts), not_fixed(C, N, Ctx, Env)),
     append(Pre, [Constraint|Tail], Goals).
 % LOCAL names a value for the statements after it: chosen (a SUM) or given (d.Day + 1).
-statement(let(Name, E), N, Children, Ctx, Rows, Env, [loop(Name, Var, Kind)|Env], Goals, Tail) :-
+statement(let(Name, E), N, Children, Ctx, Rows, Env, [loop(Name, Var, Kind)|Env1], Goals, Tail) :-
     no_children(Children, N, 'LOCAL'),
     (   ( memberchk(loop(Name, _, _), Env) ; memberchk(alias(Name, _, _, _), Env) )
     ->  error(N, "~w is already a name here: LOCAL needs a new one", [Name])
@@ -1765,6 +1763,8 @@ statement(let(Name, E), N, Children, Ctx, Rows, Env, [loop(Name, Var, Kind)|Env]
     ),
     capitalized(Name, VarName),
     register(Var, VarName),
+    fixed_aggregates(E, Ctx, Env, Fixed),
+    ( Fixed = [F|_] -> Env1 = [fixed(Name, F)|Env] ; Env1 = Env ),
     (   given_only(E, N, Ctx, Env)
     ->  given_value(E, N, Ctx, Env, Term, Values),
         Kind = given(Values),
@@ -1778,6 +1778,7 @@ statement(let(Name, E), N, Children, Ctx, Rows, Env, [loop(Name, Var, Kind)|Env]
 statement(optimize(Sense, E), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     no_children(Children, N, Sense),
     fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    not_fixed(E, N, Ctx, Env),
     register(Value, 'Objective'),
     Goal =.. [Sense, Value],
     b_setval(ir_goal, Goal),
@@ -1894,6 +1895,7 @@ on_chosen(Ctx, Env, Term) :-
     (   S = column(Alias, Column), column_kind(Alias, Column, Env, Ctx, chosen)
     ;   S = aggregate(_, _, _, _, _, _)
     ;   S = extreme(_, _)
+    ;   S = alldifferent(_, _, _, _)
     ;   S = name(Name), memberchk(loop(Name, _, chosen), Env)
     ),
     !.
@@ -2089,7 +2091,8 @@ given_value(op(Op, A, B), N, Ctx, Env, Term, any) :-
     Term =.. [Op, TA, TB].
 given_value(neg(A), N, Ctx, Env, -TA, any) :-
     given_number(A, N, Ctx, Env, TA).
-
+given_value(abs(A), N, Ctx, Env, abs(TA), any) :-
+    given_number(A, N, Ctx, Env, TA).
 given_value(aggregate(_, _, _, _, _, _), N, _, _, _, _) :-
     error(N, "SUM and COUNT are chosen by the solver: they can't select rows", []).
 given_value(extreme(F, _), N, _, _, _, _) :-
@@ -2181,6 +2184,11 @@ constraint(or(A, B), N, Ctx, Rows, Env, Pre, CA #\/ CB) :- !,
     append(PA, PB, Pre).
 constraint(not(A), N, Ctx, Rows, Env, Pre, #\ CA) :- !,
     constraint(A, N, Ctx, Rows, Env, Pre, CA).
+% ALLDIFFERENT inside a larger condition, or tested: all_distinct/1 can't be reified.
+constraint(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
+    different_values(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre0, Values),
+    register(Holds, 'Different'),
+    append(Pre0, [all_different_when(Values, Holds)], Pre).
 constraint(Condition, N, Ctx, _, Env, [Reify], Holds #= 1) :-
     ( Condition = compare(_, _, _) ; Condition = in(_, _) ),
     \+ mentions_chosen(Condition, N, Ctx, Env),
@@ -2240,6 +2248,20 @@ constraint(in(E, Set), N, Ctx, Rows, Env, Pre, C) :-
     ->  C = (TE #>= L #/\ TE #=< H)
     ;   any_equal(Values, TE, C)
     ).
+
+% The chosen values that an ALLDIFFERENT compares, found by the goals Pre.
+different_values(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre, Values) :-
+    row_alias(Alias, N, Table, Ctx, Env, Binding, Row),
+    (   on_chosen(Ctx, [Binding|Env], Where)
+    ->  error(N, "the brackets of ALLDIFFERENT(~w[...].~w) pick rows by known columns only", [Table, Col])
+    ;   true
+    ),
+    where(Where, N, Binding, Ctx, Env, Pre0, Test),
+    Binding = alias(_, _, _, Map),
+    memberchk(Col-Value, Map),
+    register(Values, 'Values'),
+    find_all(Value, Row, Rows, Test, Values, Find),
+    append(Pre0, [Find], Pre).
 
 % any_equal(+Values, +Term, -C): Term equals one of Values (at least one value).
 any_equal([V], T, T #= V) :- !.
@@ -2325,8 +2347,70 @@ mentions_chosen(not(A), N, Ctx, Env) :- !,
     mentions_chosen(A, N, Ctx, Env).
 mentions_chosen(compare(_, A, B), N, Ctx, Env) :- !,
     \+ ( given_only(A, N, Ctx, Env), given_only(B, N, Ctx, Env) ).
+mentions_chosen(alldifferent(_, _, _, _), _, _, _) :- !.
 mentions_chosen(in(E, _), N, Ctx, Env) :-
     \+ given_only(E, N, Ctx, Env).
+
+% depends(+Term, +Ctx, +Env): whether what the solver chooses can change the value of Term, a
+% condition or an expression: an aggregate depends on it through its tests or its expression, not
+% by being one (COUNT(t[Day = 1]) is a number of rows, known before the search).
+depends(aggregate(_, E, Alias, Source, Where, _), Ctx, Env) :- !,
+    (   Source = '$pair'(Table, Alias2, Table2)
+    ->  Env1 = [alias(Alias, 0, Table, []), alias(Alias2, 0, Table2, [])|Env]
+    ;   atom(Source), table_columns(Source, Ctx, _)
+    ->  Env1 = [alias(Alias, 0, Source, [])|Env]
+    ;   Env1 = [loop(Alias, _, given(any))|Env]
+    ),
+    ( depends(Where, Ctx, Env1) ; depends(E, Ctx, Env1) ), !.
+depends(within(Nodes, E), Ctx, Env) :- !,
+    foldl(found_row(Ctx), Nodes, Env, Env1),
+    depends(E, Ctx, Env1).
+depends(alldifferent(_, _, _, _), _, _) :- !.
+depends(column(Alias, Column), Ctx, Env) :- !,
+    column_kind(Alias, Column, Env, Ctx, chosen).
+depends(name(Name), _, Env) :- !,
+    memberchk(loop(Name, _, chosen), Env),
+    \+ memberchk(fixed(Name, _), Env).
+depends(Term, Ctx, Env) :-
+    compound(Term),
+    arg(_, Term, Arg),
+    depends(Arg, Ctx, Env),
+    !.
+
+found_row(Ctx, node(_, findone(Alias, Table, Where, _), _), Env, Env1) :-
+    Env0 = [alias(Alias, 0, Table, [])|Env],
+    ( depends(Where, Ctx, Env0) -> Env1 = [looked_up(Alias)|Env0] ; Env1 = Env0 ).
+
+% The aggregates of a term that nothing chosen can change (those a LOCAL names among them), if
+% the whole term is so.
+fixed_aggregates(Term, Ctx, Env, Fixed) :-
+    (   depends(Term, Ctx, Env)
+    ->  Fixed = []
+    ;   findall(F,
+                (   sub_term(S, Term),
+                    (   S = aggregate(K, _, _, Source, _, _) -> F = K-Source
+                    ;   S = name(Name), memberchk(fixed(Name, F), Env)
+                    )
+                ),
+                Fixed)
+    ).
+
+% A requirement or a goal made of aggregates of known values only: usually COUNT(t[Day = d]) for
+% COUNT(t[Day = d, Works = 1]), which counts the possibilities, not the chosen ones.
+not_fixed(Term, N, Ctx, Env) :-
+    fixed_aggregates(Term, Ctx, Env, Fixed),
+    (   Fixed = [K-Table|_]
+    ->  upcase_atom(K, F),
+        (   K == count, atom(Table), table_columns(Table, Ctx, Columns),
+            ( memberchk(col(Col, chosen, range(0, 1)), Columns) -> V = 1 ; memberchk(col(Col, chosen, _), Columns), V = v )
+        ->  error(N, "this COUNT is a number of rows of ~w that is known already: nothing here depends on \c
+                      what the solver chooses. To count the chosen ones, test ~w too: \c
+                      COUNT(~w[..., ~w = ~w])", [Table, Col, Table, Col, V])
+        ;   error(N, "this ~w goes over known values only, so it is a fixed number: nothing here \c
+                      depends on what the solver chooses. Use an UNKNOWN column in it", [F])
+        )
+    ;   true
+    ).
 
 given_only(E, N, Ctx, Env) :-
     catch(given_value(E, N, Ctx, Env, _, _), ir_error(_, _), fail).
@@ -2359,6 +2443,8 @@ fd_expression(op(Op, A, B), N, Ctx, Rows, Env, Pre, Term) :-
     append(PA, PB, Pre),
     Term =.. [Op, TA, TB].
 fd_expression(neg(A), N, Ctx, Rows, Env, Pre, -TA) :-
+    fd_expression(A, N, Ctx, Rows, Env, Pre, TA).
+fd_expression(abs(A), N, Ctx, Rows, Env, Pre, abs(TA)) :-
     fd_expression(A, N, Ctx, Rows, Env, Pre, TA).
 fd_expression(Aggregate, N, Ctx, Rows, Env, Pre, Value) :-
     Aggregate = aggregate(_, _, _, _, _, _),
@@ -2439,7 +2525,10 @@ aggregate(aggregate(F, E, Alias, Table, Where, _), N, Ctx, Rows, Env, Pre, Value
     split_where(Where, Ctx, [Binding|Env], GivenWhere, ChosenCs),
     where(GivenWhere, N, Binding, Ctx, Env, Pre0, Test),
     Env1 = [Binding|Env],
-    (   ( ChosenCs \== [] ; F == sum, compound_term(E) )
+    (   F == count, ChosenCs = [compare('=', column(Alias, Column), int(1))],
+        table_columns(Table, Ctx, Columns), memberchk(col(Column, chosen, range(0, 1)), Columns)
+    ->  aggregate_(sum, column(Alias, Column), N, Ctx, Rows, Env1, Row, Test, Goals, Value)
+    ;   ( ChosenCs \== [] ; F == sum, compound_term(E) )
     ->  conditional_items(F, E, ChosenCs, N, Ctx, Rows, Env1, Row, Test, Find, Items, Outer),
         register(Value, 'Sum'),
         Goals = [Find, sum_when(Items, Outer, Value)]

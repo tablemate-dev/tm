@@ -10,9 +10,9 @@
 # - Array representing the academic load of each course (course_load): 5, 10, 15, 10, 5, 10
 
 TABLE courses
-  KNOWN   (Course, Load) IN ((C1, 5), (C2, 10), (C3, 15), (C4, 10), (C5, 5), (C6, 10))
-  KNOWN   Period         IN 1..3
-  UNKNOWN Assigned       IN 0..1
+    KNOWN   (Course, Load) IN ((C1, 5), (C2, 10), (C3, 15), (C4, 10), (C5, 5), (C6, 10))
+    KNOWN   Period         IN 1..3
+    UNKNOWN Assigned       IN 0..1
 
 ANSWER courses
 
@@ -20,18 +20,18 @@ GLOBAL Periods = DOMAIN(courses.Period)
 GLOBAL Courses = DOMAIN(courses.Course)
 
 CONSTRAINT "the academic load per period is within the upper and lower bounds mentioned."
-  FOREACH p IN Periods
-  LOCAL load = SUM(x.Load * x.Assigned FOR x IN courses[Period = p])
-  MUSTBE load >= 10 AND load <= 30
+    FOREACH p IN Periods
+    LOCAL load = SUM(x.Load * x.Assigned FOR x IN courses[Period = p])
+    MUSTBE load >= 10 AND load <= 30
 
 CONSTRAINT "the number of courses for each period is within the upper and lower bounds mentioned."
-  FOREACH p IN Periods
-  LOCAL assigned = courses[Period = p].Assigned
-  MUSTBE ATLEAST 2 OF assigned AND ATMOST 4 OF assigned
+    FOREACH p IN Periods
+    LOCAL assigned = COUNT(courses[Period = p, Assigned = 1])
+    MUSTBE assigned >= 2 AND assigned <= 4
 
 CONSTRAINT "devises a schedule that meets these constraints."
-  FOREACH c IN Courses
-  MUSTBE SUM(courses[Course = c].Assigned) = 1
+    FOREACH c IN Courses
+    MUSTBE COUNT(courses[Course = c, Assigned = 1]) = 1
 
-OBJECTIVE
-  MINIMIZE MAX(SUM(x.Load * x.Assigned FOR x IN courses[Period = p]) FOR p IN Periods)
+OBJECTIVE "Minimize the maximum courseload across all periods."
+    MINIMIZE MAX(SUM(x.Load * x.Assigned FOR x IN courses[Period = p]) FOR p IN Periods)

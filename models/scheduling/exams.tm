@@ -11,31 +11,31 @@
 # Goal: We'd like Physics as late as possible.
 
 TABLE exams
-  KNOWN   Exam      IN (Math, Physics, Chemistry, Biology, History, English)
-  UNKNOWN Day       IN 1..6
+    KNOWN   Exam      IN (Math, Physics, Chemistry, Biology, History, English)
+    UNKNOWN Day       IN 1..6
 
 CONSTRAINT "The session lasts 4 days."
-  FOREACH e IN exams
-  MUSTBE e.Day <= 4
+    FOREACH e IN exams
+    MUSTBE e.Day <= 4
 
 CONSTRAINT "No more than 2 exams can be held on the same day."
-  FOREACH day IN DOMAIN(exams.Day)
-  MUSTBE COUNT(exams[Day = day]) <= 2
+    FOREACH day IN DOMAIN(exams.Day)
+    MUSTBE COUNT(exams[Day = day]) <= 2
 
 CONSTRAINT "Math and Physics share most students, so they can't be on the same day."
-  MUSTBE exams[Exam = Math].Day <> exams[Exam = Physics].Day
+    MUSTBE exams[Exam = Math].Day <> exams[Exam = Physics].Day
 
 CONSTRAINT "Chemistry has to come after Math."
-  MUSTBE exams[Exam = Math].Day < exams[Exam = Chemistry].Day
+    MUSTBE exams[Exam = Math].Day < exams[Exam = Chemistry].Day
 
 CONSTRAINT "Biology and Chemistry are taught together, so their exams are on the same day."
-  MUSTBE exams[Exam = Biology].Day = exams[Exam = Chemistry].Day
+    MUSTBE exams[Exam = Biology].Day = exams[Exam = Chemistry].Day
 
 CONSTRAINT "English must be done by day 2."
-  MUSTBE exams[Exam = English].Day <= 2
+    MUSTBE exams[Exam = English].Day <= 2
 
 CONSTRAINT "History is on day 1, when the big hall is free."
-  MUSTBE exams[Exam = History].Day = 1
+    MUSTBE exams[Exam = History].Day = 1
 
-OBJECTIVE
-  MAXIMIZE exams[Exam = Physics].Day
+OBJECTIVE "We'd like Physics as late as possible."
+    MAXIMIZE exams[Exam = Physics].Day

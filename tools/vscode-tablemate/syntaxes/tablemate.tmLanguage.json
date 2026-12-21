@@ -24,11 +24,9 @@
       "patterns": [
         { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE|HOLDS)\\b)((?i:global|table|answer|constraint|objective|known|unknown|foreach|local|mustbe|minimize|maximize|holds))\\b",
           "captures": { "1": { "name": "invalid.illegal.keyword-case.tablemate" } } },
-        { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF|EXACTLY|ATLEAST|ATMOST)\\b)(?i:in|for|and|or|not|whenever|of|exactly|atleast|atmost)\\b",
+        { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF)\\b)(?i:in|for|and|or|not|whenever|of)\\b",
           "name": "invalid.illegal.keyword-case.tablemate" },
-        { "match": "\\b(?!(?:SUM|COUNT|MAX|MIN|DOMAIN)\\b)(?i:sum|count|max|min|domain)\\s*(?=\\()",
-          "name": "invalid.illegal.keyword-case.tablemate" },
-        { "match": "\\b(?!(?:ALL|NONE)\\b)(?i:all|none)(?=\\s+(?i:of)\\b)",
+        { "match": "\\b(?!(?:SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT)\\b)(?i:sum|count|max|min|abs|domain|alldifferent)\\s*(?=\\()",
           "name": "invalid.illegal.keyword-case.tablemate" }
       ]
     },
@@ -55,12 +53,12 @@
     },
     "aggregates": {
       "patterns": [
-        { "match": "\\b(SUM|COUNT|MAX|MIN|DOMAIN)\\s*(?=\\()", "name": "support.function.aggregate.tablemate" }
+        { "match": "\\b(SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT)\\s*(?=\\()", "name": "support.function.aggregate.tablemate" }
       ]
     },
     "connectives": {
       "patterns": [
-        { "match": "\\b(IN|FOR|AND|OR|NOT|WHENEVER|ATLEAST|ATMOST|EXACTLY|ALL|NONE|OF|ROWS)\\b", "name": "keyword.control.connective.tablemate" }
+        { "match": "\\b(IN|FOR|AND|OR|NOT|WHENEVER|OF|ROWS)\\b", "name": "keyword.control.connective.tablemate" }
       ]
     },
     "field": {

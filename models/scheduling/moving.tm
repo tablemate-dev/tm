@@ -12,34 +12,34 @@
 # Goal: Unpack as early as possible.
 
 TABLE jobs
-  KNOWN   Job       IN (Pack, Paint, Move, Clean, Unpack, Internet)
-  UNKNOWN Day       IN 1..6
+    KNOWN   Job       IN (Pack, Paint, Move, Clean, Unpack, Internet)
+    UNKNOWN Day       IN 1..6
 
 CONSTRAINT "We have 5 days."
-  FOREACH j IN jobs
-  MUSTBE j.Day <= 5
+    FOREACH j IN jobs
+    MUSTBE j.Day <= 5
 
 CONSTRAINT "We can only manage 2 jobs a day."
-  FOREACH day IN DOMAIN(jobs.Day)
-  MUSTBE COUNT(jobs[Day = day]) <= 2
+    FOREACH day IN DOMAIN(jobs.Day)
+    MUSTBE COUNT(jobs[Day = day]) <= 2
 
 CONSTRAINT "The new flat has to be painted before the furniture moves in."
-  MUSTBE jobs[Job = Paint].Day < jobs[Job = Move].Day
+    MUSTBE jobs[Job = Paint].Day < jobs[Job = Move].Day
 
 CONSTRAINT "Everything must be packed before the move."
-  MUSTBE jobs[Job = Pack].Day < jobs[Job = Move].Day
+    MUSTBE jobs[Job = Pack].Day < jobs[Job = Move].Day
 
 CONSTRAINT "We unpack after the move, of course."
-  MUSTBE jobs[Job = Move].Day < jobs[Job = Unpack].Day
+    MUSTBE jobs[Job = Move].Day < jobs[Job = Unpack].Day
 
 CONSTRAINT "The old flat is cleaned once we've moved out."
-  MUSTBE jobs[Job = Move].Day < jobs[Job = Clean].Day
+    MUSTBE jobs[Job = Move].Day < jobs[Job = Clean].Day
 
 CONSTRAINT "The internet technician only comes on day 3."
-  MUSTBE jobs[Job = Internet].Day = 3
+    MUSTBE jobs[Job = Internet].Day = 3
 
 CONSTRAINT "Painting must be finished by day 2."
-  MUSTBE jobs[Job = Paint].Day <= 2
+    MUSTBE jobs[Job = Paint].Day <= 2
 
-OBJECTIVE
-  MINIMIZE jobs[Job = Unpack].Day
+OBJECTIVE "Unpack as early as possible."
+    MINIMIZE jobs[Job = Unpack].Day

@@ -118,6 +118,7 @@ The table:
 | `counts(Vars, ValueCounts)` | `Value-Count`, with `Count` how many of `Vars` equal `Value` (a *count per value*) |
 | `group_counts(Pairs, Counts)` | `counts/2` within each group of `Key-Var` pairs |
 | `sum_of(Es, Sum)`, `max_of(Es, Max)`, `min_of(Es, Min)` | of a list of expressions |
+| `all_different_when(Values, Holds)` | whether chosen values are all different, as 1 or 0: an `ALLDIFFERENT` inside a larger condition (on its own it is CLP(FD)'s `all_distinct/1`) |
 | `sum_when(Items, Outer, Sum)`, `totals_when(Items, Outer, Values, KeyTotals)` | sums over rows that count only when a condition on chosen values holds, or grouped by a chosen column (what the translator generates for a test on an unknown column in a `SUM`/`COUNT` lookup) |
 | `lookup_row(Matching, Keys, Context, Row)`, `chosen_row(Matching, Template, Condition, Context, NameCols, Row)` | the row a chosen value points to (`trucks[Truck = p.Truck]`), or the one row whose chosen column passes a test (`stops[Shop = Baker]`) |
 | `map_items(V, Values, Item, Items)` | the terms of an aggregate over values, each with its own lookups (`SUM(... FOR i IN 1..4)`) |
@@ -176,7 +177,7 @@ All agree, for the Prolog models and for the IR ones. Counting ward's 13492 plan
 
 - **The table's design is where the translation happens.** Splitting each shift name into given columns turns phrases into patterns: `FriDinner` becomes day `fri`, meal `dinner`, and "dinners" is the pattern `[_, _, dinner, _]`. Numbering weeks and days turns "in a row" and "the next day" into `Week + 1`, and "Friday only" into `Day \== fri`. In SQL this took `LIKE` on names; here the translator chooses columns that make the requirements easy to state. Whether an LLM chooses them well is a new question this layout raises.
 - **The constraints themselves are short and literal.** Most are a `find_all`/`find_one` followed by one comparison. None needs the negation the SQL convention forced. "Before Auth and Billing" is a loop over `[auth, billing]` with `Core #< Sprint`, as said.
-- **Some idioms repeat.** "P and Q never on the same shift" (or always together) appears five times; "exactly / at least / at most N per X" is always a total followed by a loop; the balance objective is always the largest of the totals. tablemate names these operations directly (`ATMOST 1 OF`, `COUNT`, `MAX(SUM(...) FOR ...)`), so the repetition shrinks there without per-domain helpers.
+- **Some idioms repeat.** "P and Q never on the same shift" (or always together) appears five times; "exactly / at least / at most N per X" is always a total followed by a loop; the balance objective is always the largest of the totals. tablemate names these operations directly (`COUNT`, `ALLDIFFERENT`, `MAX(COUNT(...) FOR ...)`), so the repetition shrinks there without per-domain helpers.
 - **`Day-Part-Works` reads as `(Day-Part)-Works`.** In the Prolog models, composite keys work because `-` associates to the left. That's convenient but easy to misread; tablemate names the columns, `roster[Day = d, Part = p]`.
 - **Speed is fine at this size and will not be at larger ones.** SWI's `clpfd` is written in Prolog, with weaker propagation than C-based solvers, and labels without learning. These problems have at most 30 chosen values.
 

@@ -9,25 +9,25 @@
 
 # One row per translator and document, with the hours it takes; Takes is 1 if the translator takes it.
 TABLE plan
-  KNOWN   (Translator, Document, Hours) IN ((Iris, Contract, 6), (Iris, Manual, 8), (Iris, Leaflet, 5),
-                                            (Jon, Contract, 4), (Jon, Manual, 6), (Jon, Leaflet, 7),
-                                            (Kemal, Contract, 7), (Kemal, Manual, 5), (Kemal, Leaflet, 6),
-                                            (Lea, Contract, 5), (Lea, Manual, 7), (Lea, Leaflet, 4))
-  UNKNOWN Takes IN 0..1
+    KNOWN   (Translator, Document, Hours) IN ((Iris, Contract, 6), (Iris, Manual, 8), (Iris, Leaflet, 5),
+                                              (Jon, Contract, 4), (Jon, Manual, 6), (Jon, Leaflet, 7),
+                                              (Kemal, Contract, 7), (Kemal, Manual, 5), (Kemal, Leaflet, 6),
+                                              (Lea, Contract, 5), (Lea, Manual, 7), (Lea, Leaflet, 4))
+    UNKNOWN Takes IN 0..1
 
 CONSTRAINT "Every document is translated by exactly one translator."
-  FOREACH document IN DOMAIN(plan.Document)
-  MUSTBE SUM(plan[Document = document].Takes) = 1
+    FOREACH document IN DOMAIN(plan.Document)
+    MUSTBE COUNT(plan[Document = document, Takes = 1]) = 1
 
 CONSTRAINT "A translator takes at most one document."
-  FOREACH translator IN DOMAIN(plan.Translator)
-  MUSTBE SUM(plan[Translator = translator].Takes) <= 1
+    FOREACH translator IN DOMAIN(plan.Translator)
+    MUSTBE COUNT(plan[Translator = translator, Takes = 1]) <= 1
 
 CONSTRAINT "Jon doesn't translate legal texts, so he can't take the Contract."
-  MUSTBE plan[Translator = Jon, Document = Contract].Takes = 0
+    MUSTBE plan[Translator = Jon, Document = Contract].Takes = 0
 
 CONSTRAINT "Iris and Lea are both needed on another project: at most one of them can take a document."
-  MUSTBE SUM(plan[Translator IN (Iris, Lea)].Takes) <= 1
+    MUSTBE COUNT(plan[Translator IN (Iris, Lea), Takes = 1]) <= 1
 
-OBJECTIVE
-  MINIMIZE SUM(x.Takes * x.Hours FOR x IN plan)
+OBJECTIVE "As few hours of work as possible in total."
+    MINIMIZE SUM(x.Takes * x.Hours FOR x IN plan)

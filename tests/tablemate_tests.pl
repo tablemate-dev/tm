@@ -303,7 +303,7 @@ test(a_let_used_only_in_aggregates_names_rows) :-
     ir_plans(Column, P1),
     ir_plans(Direct, P2),
     P1 =:= P2, P1 =:= 9,
-    ir_model("CONSTRAINT \"r\"\n  LOCAL early = chores[Chore <> cooking]\n  MUSTBE SUM(early.Day) <= 3\n  MUSTBE COUNT(early) = 2\n", Rows),
+    ir_model("CONSTRAINT \"r\"\n  LOCAL early = chores[Chore <> cooking]\n  MUSTBE SUM(early.Day) <= COUNT(early) + 1\n", Rows),
     ir_plans(Rows, 9),
     ir_model("CONSTRAINT \"r\"\n  LOCAL r = chores[Chore <> cooking]\n  MUSTBE SUM(r.Day) <= 3\n  MUSTBE r.Day = 1\n", Both),
     ir_error(Both, Message),
@@ -347,7 +347,7 @@ test(foreach_brackets_on_a_chosen_column_are_explained) :-
     contains(Message, "write MUSTBE requirement WHENEVER c.Day = ...").
 
 test(foreach_over_a_range) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH d IN 1..4\n  MUSTBE SUM(1 FOR c IN chores[Chore = cooking]) <= d\n", Text),
+    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH d IN 1..4\n  MUSTBE SUM(c.Day FOR c IN chores[Chore = cooking]) <= d\n", Text),
     ir_error(Text, none).
 
 test(errors_of_all_blocks_at_once) :-
@@ -502,37 +502,127 @@ test(numeric_loop_variable_in_ordered_tests) :-
     Plans =:= 4.
 
 % 3 days of 0/1: exactly two chosen (3 plans), at least one in days 1..2 (all 3), at most one in
-% days 2..3 unless day 1 is chosen (rules out 011); NOT EXACTLY 0 is a condition too.
-test(quantifiers_count_chosen_rows) :-
+% days 2..3 unless day 1 is chosen (rules out 011); NOT is on a condition too.
+test(count_of_chosen_rows) :-
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE EXACTLY 2 OF t.X AND ATLEAST 1 OF t[Day <= 2].X\n\c
-              CONSTRAINT \"s\"\n  MUSTBE ATMOST 1 OF t[Day >= 2].X OR NOT EXACTLY 0 OF t[Day = 1].X\n", Plans),
+              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[X = 1]) = 2 AND COUNT(t[Day <= 2, X = 1]) >= 1\n\c
+              CONSTRAINT \"s\"\n  MUSTBE COUNT(t[Day >= 2, X = 1]) <= 1 OR NOT COUNT(t[Day = 1, X = 1]) = 0\n", Plans),
     Plans =:= 2.
 
-% ALL OF: every row picked is 1; NONE OF: none is. Days 1..2 all, day 3 none: 110 only; all or
-% none of the three: 000 and 111.
-test(all_of_and_none_of) :-
+% Every row picked is 1, none is; all of them by the number of rows, or by none being 0.
+test(count_all_and_none) :-
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE ALL OF t[Day <= 2].X AND NONE OF t[Day = 3].X\n", One),
+              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[Day <= 2, X = 0]) = 0 AND COUNT(t[Day = 3, X = 1]) = 0\n", One),
     One =:= 1,
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE ALL OF t.X OR NONE OF t.X\n", Two),
+              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[X = 1]) = COUNT(t) OR COUNT(t[X = 1]) = 0\n", Two),
     Two =:= 2.
 
-test(none_of_needs_a_0_1_column) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE NONE OF chores[Chore = cooking].Day\n", Text),
-    ir_error(Text, Message),
-    contains(Message, "NONE OF counts the rows whose column is 1").
+% Counting the rows at 1 of a 0..1 column is adding the column up: no condition for each row.
+test(count_of_ones_is_a_plain_sum) :-
+    translation("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
+                 CONSTRAINT \"r\"\n  MUSTBE COUNT(t[Day <= 2, X = 1]) = 1\n", Prolog),
+    contains(Prolog, "sum_of("),
+    \+ contains(Prolog, "sum_when(").
 
-test(quantifiers_need_a_0_1_column) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE ATMOST 1 OF chores[Chore = cooking].Day\n", Text),
-    ir_error(Text, Message),
-    contains(Message, "COUNT(chores[..., Day = v]) <= n").
+test(quantifiers_are_gone) :-
+    forall(member(Q, ["ATMOST 1 OF", "ATLEAST 1 OF", "EXACTLY 1 OF", "ALL OF", "NONE OF"]),
+           (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
+                                     CONSTRAINT \"r\"\n  MUSTBE ~w t.X\n", [Q]),
+               ir_error(Text, Message),
+               contains(Message, "cannot read")
+           )).
 
-test(quantifiers_need_of) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE ATMOST 1 chores.Day\n", Text),
-    ir_error(Text, Message),
-    contains(Message, "ATMOST is written ATMOST n OF t[...].Col").
+% COUNT of rows known before the search: the chosen column was forgotten.
+test(a_count_of_known_rows_is_no_requirement) :-
+    forall(member(S, ["MUSTBE COUNT(t[Day <= 2]) >= 1",
+                      "FOREACH d IN DOMAIN(t.Day)\n  MUSTBE COUNT(t[Day = d]) <= 1",
+                      "LOCAL n = COUNT(t)\n  MUSTBE n = 2",
+                      "MUSTBE COUNT(t[Day <= 2]) >= 1 AND COUNT(t[X = 1]) = 1",
+                      "MUSTBE COUNT(x.Day > 1 FOR x IN t) = 2"]),
+           (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
+                                     CONSTRAINT \"r\"\n  ~w\n", [S]),
+               ir_error(Text, Message),
+               contains(Message, "COUNT(t[..., X = 1])")
+           )).
+
+test(a_goal_of_known_values_is_an_error) :-
+    ir_error("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\nOBJECTIVE \"g\"\n  MINIMIZE SUM(t.Day)\n", Message),
+    contains(Message, "goes over known values only").
+
+% Aggregates that do depend on the solver, in every way they can.
+test(aggregates_that_depend_on_the_solver) :-
+    forall(member(S-N, ["MUSTBE COUNT(t[X = 1]) = COUNT(t)"-1,
+                        "MUSTBE COUNT(t[Day = 1]) = x.X"-4,
+                        "MUSTBE SUM(y.Day * y.X FOR y IN t) = 3"-2,
+                        "MUSTBE COUNT(t[Day = d].X = 1 FOR d IN 1..3) = 1"-3,
+                        "LOCAL n = COUNT(t[X = 1])\n  MUSTBE n = 1"-3,
+                        "MUSTBE x.X = 1 WHENEVER COUNT(t[Day <= 2]) >= 1"-4]),
+           (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
+                                     CONSTRAINT \"r\"\n  LOCAL x = t[Day = 1]\n  ~w\n", [S]),
+               ir_plans(Text, Plans),
+               assertion(Plans =:= N)
+           )).
+
+test(abs_is_the_absolute_value) :-
+    ir_plans("TABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..5\n\c
+              CONSTRAINT \"r\"\n  FOREACH x IN t\n  MUSTBE ABS(x.X - 3) = 2\n", Four),
+    Four =:= 4,
+    ir_plans("TABLE t\n  KNOWN (A, T) IN ((a, 2), (b, 4))\n  UNKNOWN X IN 1..5\n\c
+              CONSTRAINT \"r\"\n  MUSTBE SUM(ABS(x.X - x.T) FOR x IN t) <= 1\n", Five),
+    Five =:= 5,
+    ir_plans("TABLE t\n  KNOWN (A, T) IN ((a, 2), (b, 4))\n  UNKNOWN X IN 1..5\n\c
+              CONSTRAINT \"r\"\n  MUSTBE MAX(ABS(t.X - t.T)) = 0\n", One),
+    One =:= 1,
+    ir_plans("TABLE t\n  KNOWN D IN 1..4\n  UNKNOWN X IN 0..1\n\c
+              CONSTRAINT \"r\"\n  FOREACH a IN t[D = 1]\n  FOREACH b IN t[D = ABS(a.D - 3)]\n  MUSTBE b.X = 1\n", Eight),
+    Eight =:= 8.
+
+test(abs_in_a_test_on_known_values) :-
+    ir_plans("TABLE t\n  KNOWN D IN 1..4\n  UNKNOWN X IN 0..1\n\c
+              CONSTRAINT \"r\"\n  FOREACH b IN t[D > ABS(1 - 3)]\n  MUSTBE b.X = 1\n", Plans),
+    Plans =:= 4.
+
+test(alldifferent_of_numbers_and_names) :-
+    ir_plans("TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
+              CONSTRAINT \"r\"\n  MUSTBE ALLDIFFERENT(t.X)\n", Six),
+    Six =:= 6,
+    ir_plans("TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN (P, Q)\n\c
+              CONSTRAINT \"r\"\n  MUSTBE ALLDIFFERENT(t[A <> c].X)\n", Four),
+    Four =:= 4,
+    ir_plans("TABLE t\n  KNOWN G IN 1..2\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..2\n\c
+              CONSTRAINT \"r\"\n  FOREACH g IN DOMAIN(t.G)\n  LOCAL z = t[G = g].X\n  MUSTBE ALLDIFFERENT(z)\n", Two),
+    Two =:= 4.
+
+% 27 assignments of 3 rows, 6 of them all different; c = 1 in 9, 2 of them all different.
+test(alldifferent_inside_a_condition) :-
+    forall(member(S-N, ["MUSTBE NOT ALLDIFFERENT(t.X)"-21,
+                        "MUSTBE ALLDIFFERENT(t.X) WHENEVER t[A = c].X = 1"-20,
+                        "MUSTBE ALLDIFFERENT(t.X) OR t[A = c].X = 1"-13,
+                        "MUSTBE COUNT(ALLDIFFERENT(t[A <> v].X) FOR v IN DOMAIN(t.A)) = 3"-6]),
+           (   format(string(Text), "TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
+                                     CONSTRAINT \"r\"\n  ~w\n", [S]),
+               ir_plans(Text, Plans),
+               assertion(Plans =:= N)
+           )).
+
+test(alldifferent_errors) :-
+    forall(member(S-E, ["ALLDIFFERENT(t.A)"-"A is known",
+                        "ALLDIFFERENT(t[X = 1].X)"-"known columns only",
+                        "ALLDIFFERENT(t.Y)"-"no column Y",
+                        "ALLDIFFERENT(t)"-"takes one column",
+                        "ALLDIFFERENT(1, 2)"-"ALLDIFFERENT is a condition on one column"]),
+           (   format(string(Text), "TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
+                                     CONSTRAINT \"r\"\n  MUSTBE ~w\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )).
+
+test(an_objective_needs_its_text) :-
+    ir_error("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE\n  MINIMIZE t[A = a].X\n", Message),
+    contains(Message, "an OBJECTIVE needs the goal's text in quotes"),
+    translation("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE \"As low as possible.\"\n  MINIMIZE t[A = a].X\n", Prolog),
+    contains(Prolog, "objective_text('As low as possible.')").
 
 test(tuple_lists_join_on_their_unique_key) :-
     ir_plans("TABLE items\n  KNOWN (Item, Kg) IN ((a, 4), (b, 1))\n\c
@@ -779,8 +869,8 @@ test(keywords_in_another_case_are_errors_where_they_belong) :-
                contains(Message, Hint)
            )),
     ir_error("TABLE stuff\n  KNOWN Item IN (Table, Max, None)\n  UNKNOWN Count IN 0..2\nCONSTRAINT \"r\"\n  MUSTBE SUM(stuff.Count) <= 4\n", none),
-    ir_error("TABLE stuff\n  KNOWN Item IN (Table, None)\n  UNKNOWN On IN 0..1\nCONSTRAINT \"r\"\n  MUSTBE None of stuff.On\n", Message),
-    contains(Message, "write NONE, not None").
+    ir_error("TABLE stuff\n  KNOWN Item IN (Table, None)\n  UNKNOWN On IN 0..1\nCONSTRAINT \"r\"\n  MUSTBE AllDifferent(stuff.On)\n", Message),
+    contains(Message, "write ALLDIFFERENT(...), not AllDifferent(...)").
 
 test(a_bare_value_in_brackets_is_explained) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE chores[c.Chore].Day <= 2\n", Text),
@@ -881,6 +971,23 @@ service(Action, Text, Dict) :-
     delete_file(File).
 
 :- begin_tests(service).
+
+test(the_objective_with_its_text) :-
+    ir_model("OBJECTIVE \"Cook as early as possible.\"\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
+    service(solve_model, Text, D),
+    D.objective == true,
+    D.objective_text == 'Cook as early as possible.',
+    D.answer.objective =:= 1.
+
+% ALLDIFFERENT is reified when its block is tested: 3 rows in 1..3 rule plans out, 2 with values
+% apart already don't.
+test(rules_out_with_alldifferent) :-
+    Model = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT \"different\"\n  MUSTBE ALLDIFFERENT(t.B)\n",
+    service([F, D]>>test_model(F, ["different"], D), Model, D1),
+    D1.rules_out == true,
+    string_concat(Model, "CONSTRAINT \"fixed\"\n  MUSTBE t[A = x].B = 1 AND t[A = y].B = 2\n", Model2),
+    service([F, D]>>test_model(F, ["different"], D), Model2, D2),
+    D2.rules_out == false.
 
 test(solved_rows_by_table) :-
     ir_model("CONSTRAINT \"cooking early\"\n  MUSTBE chores[Chore = cooking].Day <= 1\n", Text),

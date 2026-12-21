@@ -52,8 +52,7 @@ class ServerTest(unittest.TestCase):
         examples = {(e["domain"], e["id"]): e for e in self.call("GET", "/api/config")[1]["examples"]}
         self.assertEqual(examples["scheduling", "chores"]["model"], (S.ROOT / "models" / "scheduling" / "chores.tm").read_text())
         self.assertTrue(examples["rostering", "library"]["reference"])            # models/rostering/library_desk.tm
-        bare = examples["scheduling", "csplib-balanced-academic-curriculum-problem"]
-        self.assertFalse(bare["reference"])
+        bare = next(e for e in examples.values() if not e["reference"])
         self.assertTrue(all(line == "#" or line.startswith("# ") for line in bare["model"].strip().split("\n")))
 
     def test_config_carries_the_version(self):

@@ -10,30 +10,30 @@
 # Goal: Plate as early as possible.
 
 TABLE jobs
-  KNOWN   Job       IN (Chop, Boil, Fry, Sauce, Bake, Plate)
-  UNKNOWN Slot      IN 1..6
+    KNOWN   Job       IN (Chop, Boil, Fry, Sauce, Bake, Plate)
+    UNKNOWN Slot      IN 1..6
 
 CONSTRAINT "All the jobs must fit within 4 slots."
-  FOREACH j IN jobs
-  MUSTBE j.Slot <= 4
+    FOREACH j IN jobs
+    MUSTBE j.Slot <= 4
 
 CONSTRAINT "I can handle at most 2 jobs in the same slot."
-  FOREACH slot IN DOMAIN(jobs.Slot)
-  MUSTBE COUNT(jobs[Slot = slot]) <= 2
+    FOREACH slot IN DOMAIN(jobs.Slot)
+    MUSTBE COUNT(jobs[Slot = slot]) <= 2
 
 CONSTRAINT "Boiling can only start once the chopping is done."
-  MUSTBE jobs[Job = Chop].Slot < jobs[Job = Boil].Slot
+    MUSTBE jobs[Job = Chop].Slot < jobs[Job = Boil].Slot
 
 CONSTRAINT "The sauce depends on both the fried onions and the boiled pasta."
-  FOREACH j IN jobs[Job IN (Fry, Boil)]
-  MUSTBE j.Slot < jobs[Job = Sauce].Slot
+    FOREACH j IN jobs[Job IN (Fry, Boil)]
+    MUSTBE j.Slot < jobs[Job = Sauce].Slot
 
 CONSTRAINT "Plating comes after the sauce and after the baking."
-  FOREACH j IN jobs[Job IN (Sauce, Bake)]
-  MUSTBE j.Slot < jobs[Job = Plate].Slot
+    FOREACH j IN jobs[Job IN (Sauce, Bake)]
+    MUSTBE j.Slot < jobs[Job = Plate].Slot
 
 CONSTRAINT "Baking and frying both need the oven area, so not in the same slot."
-  MUSTBE jobs[Job = Bake].Slot <> jobs[Job = Fry].Slot
+    MUSTBE jobs[Job = Bake].Slot <> jobs[Job = Fry].Slot
 
-OBJECTIVE
-  MINIMIZE jobs[Job = Plate].Slot
+OBJECTIVE "Plate as early as possible."
+    MINIMIZE jobs[Job = Plate].Slot

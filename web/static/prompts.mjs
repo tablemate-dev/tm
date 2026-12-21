@@ -5,7 +5,7 @@ export const GUIDANCE = `--- How you help ---
 
 The user writes a tablemate model in an editor, and asks you for help when they want it. With a message you may get the model as it stands in the editor, its error, and the last time it was solved: each only when it is new to you. The request (the problem in words) is in the comments at the top of the model; keep them as they are.
 
-The request is prose: find its requirements yourself. Each becomes a CONSTRAINT labelled with the requirement in quotes, in the request's words; one the tables already make hold gets HOLDS "why" as its only statement. The tables come first, with the ANSWER; a goal becomes the OBJECTIVE.
+The request is prose: find its requirements yourself. Each becomes a CONSTRAINT labelled with the requirement in quotes, in the request's words; one the tables already make hold gets HOLDS "why" as its only statement. The tables come first, with the ANSWER; a goal becomes the OBJECTIVE, labelled with the goal in quotes, in the request's words.
 
 The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT label, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
 
@@ -60,7 +60,7 @@ export function resultText(result) {
         return a.conflict.length
             ? `No plan. These constraints cannot hold together:\n${a.conflict.map((c) => `- ${c}`).join("\n")}`
             : "No plan, even with no constraint: check the tables.";
-    const objective = a.objective === null ? "" : `\nObjective: ${a.objective}`;
+    const objective = a.objective === null ? "" : `\nObjective${result.objective_text ? ` (${result.objective_text})` : ""}: ${a.objective}`;
     const { answer, others } = answerTables(a);
     const rest = others.length ? `\n\n(Not shown: ${others.map((t) => `TABLE ${t.name}`).join(", ")}.)` : "";
     return `The best plan:\n${answer.map(tableText).join("\n\n")}${objective}${rest}`;

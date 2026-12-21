@@ -13,44 +13,44 @@
 # Goal: Finish the kitchen as early as possible.
 
 TABLE jobs
-  KNOWN   Job       IN (Demolition, Plumbing, Electrical, Plaster, Paint, Floor, Kitchen, Bathroom, Cleanup, Inspection)
-  UNKNOWN Day       IN 1..10
+    KNOWN   Job       IN (Demolition, Plumbing, Electrical, Plaster, Paint, Floor, Kitchen, Bathroom, Cleanup, Inspection)
+    UNKNOWN Day       IN 1..10
 
 CONSTRAINT "The builders have six days."
-  FOREACH j IN jobs
-  MUSTBE j.Day <= 6
+    FOREACH j IN jobs
+    MUSTBE j.Day <= 6
 
 CONSTRAINT "No more than two trades can be on site on the same day."
-  FOREACH day IN DOMAIN(jobs.Day)
-  MUSTBE COUNT(jobs[Day = day]) <= 2
+    FOREACH day IN DOMAIN(jobs.Day)
+    MUSTBE COUNT(jobs[Day = day]) <= 2
 
 CONSTRAINT "Demolition comes first, before the plumbing and the electrical work."
-  FOREACH j IN jobs[Job IN (Plumbing, Electrical)]
-  MUSTBE jobs[Job = Demolition].Day < j.Day
+    FOREACH j IN jobs[Job IN (Plumbing, Electrical)]
+    MUSTBE jobs[Job = Demolition].Day < j.Day
 
 CONSTRAINT "Plastering only after both the plumbing and the electrical work are done."
-  FOREACH j IN jobs[Job IN (Plumbing, Electrical)]
-  MUSTBE j.Day < jobs[Job = Plaster].Day
+    FOREACH j IN jobs[Job IN (Plumbing, Electrical)]
+    MUSTBE j.Day < jobs[Job = Plaster].Day
 
 CONSTRAINT "Painting after plastering, and the floor after painting."
-  LOCAL paint = jobs[Job = Paint]
-  MUSTBE jobs[Job = Plaster].Day < paint.Day AND paint.Day < jobs[Job = Floor].Day
+    LOCAL paint = jobs[Job = Paint]
+    MUSTBE jobs[Job = Plaster].Day < paint.Day AND paint.Day < jobs[Job = Floor].Day
 
 CONSTRAINT "The kitchen and the bathroom are fitted after the plumbing, and not on the same day as each other."
-  LOCAL plumbing = jobs[Job = Plumbing]
-  LOCAL kitchen = jobs[Job = Kitchen]
-  LOCAL bathroom = jobs[Job = Bathroom]
-  MUSTBE plumbing.Day < kitchen.Day AND plumbing.Day < bathroom.Day AND kitchen.Day <> bathroom.Day
+    LOCAL plumbing = jobs[Job = Plumbing]
+    LOCAL kitchen = jobs[Job = Kitchen]
+    LOCAL bathroom = jobs[Job = Bathroom]
+    MUSTBE plumbing.Day < kitchen.Day AND plumbing.Day < bathroom.Day AND kitchen.Day <> bathroom.Day
 
 CONSTRAINT "Cleanup comes after the floor, the kitchen and the bathroom."
-  FOREACH j IN jobs[Job IN (Floor, Kitchen, Bathroom)]
-  MUSTBE j.Day < jobs[Job = Cleanup].Day
+    FOREACH j IN jobs[Job IN (Floor, Kitchen, Bathroom)]
+    MUSTBE j.Day < jobs[Job = Cleanup].Day
 
 CONSTRAINT "The inspection is after the cleanup."
-  MUSTBE jobs[Job = Cleanup].Day < jobs[Job = Inspection].Day
+    MUSTBE jobs[Job = Cleanup].Day < jobs[Job = Inspection].Day
 
 CONSTRAINT "The inspector comes on day 6."
-  MUSTBE jobs[Job = Inspection].Day = 6
+    MUSTBE jobs[Job = Inspection].Day = 6
 
-OBJECTIVE
-  MINIMIZE jobs[Job = Kitchen].Day
+OBJECTIVE "Finish the kitchen as early as possible."
+    MINIMIZE jobs[Job = Kitchen].Day

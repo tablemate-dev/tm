@@ -90,6 +90,27 @@ class ServerTest(unittest.TestCase):
         error = test('CONSTRAINT "z"\n  MUSTBE u.B = 1\n', "z")
         self.assertEqual((error["status"], error["line"]), ("error", 5))
 
+    def test_a_model_goes_to_minizinc_and_its_plan_comes_back(self):
+        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT "sum"\n  MUSTBE SUM(t.B) = 3\n' \
+                'OBJECTIVE "x low"\n  MINIMIZE t[A = x].B\n'
+        sent = self.call("POST", "/api/minizinc", {"model": model, "keep": None, "goal": True})[1]
+        self.assertIn("solve minimize goal;", sent["minizinc"])
+        self.assertIn("solve satisfy;", self.call("POST", "/api/minizinc", {"model": model, "keep": [0], "goal": False})[1]["minizinc"])
+        answer = self.call("POST", "/api/minizinc-answer", {"model": model, "found": {"values": [1, 2]}})[1]["answer"]
+        self.assertEqual((answer["status"], answer["objective"], answer["tables"][0]["rows"]), ("sat", 1, [["x", 1], ["y", 2]]))
+        self.assertEqual(self.call("POST", "/api/minizinc-answer", {"model": model, "found": {"values": [1, 1]}})[1]["status"], "error")
+
+    def test_the_minizinc_package_is_served_if_installed(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(S, "MINIZINC", Path(tmp).resolve()):
+            self.assertIsNone(S.minizinc_version(S.MINIZINC))
+            (S.MINIZINC / "dist").mkdir()
+            (S.MINIZINC / "package.json").write_text('{"version": "9.9.9"}')
+            (S.MINIZINC / "dist" / "minizinc.wasm").write_bytes(b"wasm")
+            self.assertEqual(S.minizinc_version(S.MINIZINC), "9.9.9")
+            with urllib.request.urlopen(self.url + "/minizinc/minizinc.wasm") as response:
+                self.assertEqual((response.headers["Content-Type"], response.read()), ("application/wasm", b"wasm"))
+            self.assertEqual(self.call("GET", "/minizinc/../package.json")[0], 404)
+
     # 12 rows with different values among 11: no plan, but it takes CLP(FD) far too long to say so.
     ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT "different"\n  FOREACH x IN t\n' \
               '  FOREACH y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE "low"\n  MINIMIZE SUM(t.B)\n'

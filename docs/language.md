@@ -179,6 +179,25 @@ MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
 ```
 The same for a choice that each thing makes from a list of its own: `FOREACH p IN people`, `MUSTBE p.Car IN p.Likes`.
 
+**At most one, or none.** A row always gets a value of its `UNKNOWN` column. When a thing may be left out ("at most one", "as many as possible", "may be rejected"), don't choose its partner: make a table with one row per pair that is allowed, and choose whether each pair happens.
+```
+# One row per guest and room they like.
+TABLE stays
+    KNOWN   (Guest, Room) IN ((Ann, 1), (Ann, 2), (Bob, 2), (Cy, 2))
+    UNKNOWN Happens       IN 0..1
+
+# A guest gets at most one room.
+FOREACH g IN DOMAIN(stays.Guest)
+MUSTBE COUNT(stays[Guest = g, Happens = 1]) <= 1
+
+# A room takes at most one guest.
+FOREACH r IN DOMAIN(stays.Room)
+MUSTBE COUNT(stays[Room = r, Happens = 1]) <= 1
+
+# As many guests as possible get a room.
+MAXIMIZE COUNT(stays[Happens = 1])
+```
+
 **Different numbers for different groups.** Loop over the groups that share a number.
 ```
 # Monday shifts need two people, the others one.

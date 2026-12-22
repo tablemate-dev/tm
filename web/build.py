@@ -1,13 +1,13 @@
 """The playground as a static site, with no server: SWI-Prolog runs in the browser (swipl-wasm).
 
-    (cd web && npm install)          once: swipl-wasm, pinned in web/package.json
+    (cd web && npm install)          once: swipl-wasm and minizinc, pinned in web/package.json
     .venv/bin/python -m web.build    then web/dist/ is the site: serve it from any static host,
                                      or try it with --serve [--port 8000] [--no-open] (make site)
 
 web/static/ is copied as it is, but for api.mjs, which becomes api-wasm.mjs: the solver is
 src/service.pl in a Web Worker, models are kept in the browser, and there is no assistant and no
-check against gold. The site also gets the Prolog sources (prolog/), swipl-wasm (swipl/, with its
-licence), the language, the example problems and the version (config.json), LICENSE and THIRD_PARTY.md.
+check against gold. The site also gets the Prolog sources (prolog/), swipl-wasm and MiniZinc (swipl/
+and minizinc/, with their licences), the language, the example problems and the version (config.json), LICENSE and THIRD_PARTY.md.
 """
 import argparse
 import functools
@@ -26,7 +26,9 @@ STATIC = ROOT / "web" / "static"
 DIST = ROOT / "web" / "dist"
 SWIPL = ROOT / "web" / "node_modules" / "swipl-wasm" / "dist" / "swipl"
 SWIPL_FILES = ["swipl-web.js", "swipl-web.wasm", "swipl-web.data"]
-PROLOG = ["tablemate.pl", "ir.pl", "service.pl"]       # what src/service.pl loads
+MINIZINC = ROOT / "web" / "node_modules" / "minizinc"
+MINIZINC_FILES = ["minizinc.mjs", "minizinc-worker.js", "minizinc.wasm", "minizinc.data"]
+PROLOG = ["tablemate.pl", "ir.pl", "minizinc.pl", "service.pl"]       # what src/service.pl loads
 LICENSES = ["LICENSE", "THIRD_PARTY.md"]
 
 
@@ -34,6 +36,8 @@ def build(dist=DIST):
     missing = [f for f in SWIPL_FILES if not (SWIPL / f).exists()]
     if missing:
         sys.exit(f"swipl-wasm is missing ({', '.join(missing)}): run (cd web && npm install) first")
+    if missing := [f for f in MINIZINC_FILES if not (MINIZINC / "dist" / f).exists()]:
+        sys.exit(f"minizinc is missing ({', '.join(missing)}): run (cd web && npm install) first")
     if dist.exists():
         shutil.rmtree(dist)
     shutil.copytree(STATIC, dist, ignore=shutil.ignore_patterns("api.mjs", "api-wasm.mjs"))
@@ -42,6 +46,10 @@ def build(dist=DIST):
     for f in SWIPL_FILES:
         shutil.copy(SWIPL / f, dist / "swipl" / f)
     shutil.copy(SWIPL.parent.parent / "LICENSE.txt", dist / "swipl" / "LICENSE.txt")
+    (dist / "minizinc").mkdir()
+    for f in MINIZINC_FILES:
+        shutil.copy(MINIZINC / "dist" / f, dist / "minizinc" / f)
+    shutil.copy(MINIZINC / "LICENSE", dist / "minizinc" / "LICENSE.txt")
     for f in LICENSES:
         shutil.copy(ROOT / f, dist / f)
     (dist / "prolog").mkdir()
@@ -49,6 +57,7 @@ def build(dist=DIST):
         shutil.copy(ROOT / "src" / f, dist / "prolog" / f)
     (dist / "prolog" / "files.json").write_text(json.dumps(PROLOG))
     config = {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(),
+              "minizinc": json.loads((MINIZINC / "package.json").read_text())["version"],
               "version": (ROOT / "VERSION").read_text().split()[0]}
     (dist / "config.json").write_text(json.dumps(config, ensure_ascii=False))
     size = sum(f.stat().st_size for f in dist.rglob("*") if f.is_file())

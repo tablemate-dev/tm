@@ -84,6 +84,8 @@ The third says it for the truck of each parcel, which comes to the same, since a
 
 A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. "Area 1 can be covered from sites 1, 2 and 5" is a list in a cell (above), or three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
 
+A table of pairs is also the way to leave something out ("at most one truck", "as many parcels as possible"): with `COUNT(loads[Parcel = p, On = 1]) <= 1`, a parcel may have no truck. List only the pairs that are allowed, and no constraint is needed for the others. A chosen name can have a value of its own for it, `UNKNOWN Truck IN (None, Small, Big)`, but to the solver `None` is a value like the others: `ALLDIFFERENT` lets one row only have it, and a lookup through the column (`trucks[Truck = p.Truck].Size`) finds no row for it, unless `trucks` has one (see [below](#lookups-with-no-row)).
+
 With a table of pairs, the totals are over the 0/1 choice: `SUM(x.Kg * x.On FOR x IN loads[Truck = t])`, or, the same row by row, `SUM(loads[Truck = t].Kg * loads[Truck = t].On)`: columns of one lookup combine row by row inside an aggregate (of two different lookups, they need `FOR`). A `LOCAL` used only inside aggregates names the rows of its lookup: `LOCAL mine = loads[Truck = t]` then `SUM(mine.Kg * mine.On)`, `COUNT(mine)`; or a column, `LOCAL kg = parcels[Truck = t].Kg` then `SUM(kg)`. Used anywhere as one value, a `LOCAL` of a lookup names its one row, as before.
 
 ## One value, one row
@@ -208,6 +210,8 @@ MUSTBE truck.Hired = 1 OR COUNT(parcels[Truck = truck.Truck]) = 0
 ```
 
 `trucks[Truck = p.Truck]` finds the row the parcel's chosen truck points to: the row's numbers (`Size`) and choices (`Hired`) follow the solver's choice. Its names other than the key can't be used, since they aren't known before the solver chooses. The keys must be different within the rows the rest of the lookup picks. Several keys find a row by a combination: `legs[From = a.Shop, To = b.Shop].Km`, the distance between two chosen stops.
+
+<a id="lookups-with-no-row"></a>If the chosen value has no row (`p.Truck` can be `None`, and `trucks` has no `None`), a test on the row fails, and only that test: `MUSTBE trucks[Truck = p.Truck].Size >= p.Kg WHENEVER p.Truck <> None` leaves a parcel with no truck alone, while the same `MUSTBE` without its `WHENEVER` rules `None` out. `NOT` of such a test holds. In a sum, a `MAX` or `MIN`, or an objective, a missing row has no number, and a value with no row is an error: give the table a row for it (`(None, 0)`), or sum over the others, `SUM(trucks[Truck = p.Truck].Cost FOR p IN parcels[Truck <> None])`. With several keys, a combination with no row (`legs` from a shop to itself) is ruled out there instead.
 
 **Each, or all together.** "A parcel fits in its truck" is about each parcel, `FOREACH p IN parcels MUSTBE p.Kg <= trucks[Truck = p.Truck].Size`; "a truck carries no more than its size" is about all its parcels together:
 

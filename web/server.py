@@ -16,6 +16,9 @@ It serves web/static/, and an API that the page reaches only through web/static/
     POST /api/test   {model, labels}    the model checked, solved, and whether the constraints labelled
                                         labels rule plans out (src/service.pl's test_model/3)
                                         (a page that drops one of these requests stops its swipl)
+    POST /api/minizinc {model, keep, goal}  the model written in MiniZinc, for the page to solve (static/minizinc.mjs)
+    POST /api/minizinc-answer {model, found}  the answer from what MiniZinc found: its plan is checked in Prolog
+    GET  /minizinc/FILE                 the MiniZinc package, from web/node_modules, if it is installed
     GET  /api/threads[?q=text]          the saved models (summaries), newest first
     GET|PUT|DELETE /api/threads/ID      one model (request, text, runs, chat), as JSON, in web/threads/ID.json
 
@@ -47,6 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
 THREADS = Path(__file__).resolve().parent / "threads"
 SERVICE = ROOT / "src" / "service_main.pl"
+MINIZINC = Path(__file__).resolve().parent / "node_modules" / "minizinc"      # npm install --prefix web
 SOLVE_SECONDS = 60
 THREAD_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 # The Python this process has loaded: when it changes on disk, the page asks for a restart
@@ -54,7 +58,8 @@ THREAD_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 CODE = [Path(__file__).resolve(), Path(__file__).resolve().parent / "examples.py"] + sorted((ROOT / "bench").glob("*.py"))
 LOADED = {p: p.stat().st_mtime for p in CODE}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-         ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+         ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2",
+         ".wasm": "application/wasm"}
 
 
 # --- what the page calls ---------------------------------------------------------------------
@@ -72,19 +77,27 @@ def prolog_version():
 PROLOG_VERSION = prolog_version()
 
 
+def minizinc_version(package=MINIZINC):
+    """The version of the MiniZinc package, or None if it isn't installed."""
+    try:
+        return json.loads((package / "package.json").read_text())["version"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def config():
     stale = sorted(p.name for p in CODE if p.stat().st_mtime != LOADED[p])
     return {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(), "stale": stale,
-            "prolog": PROLOG_VERSION, "version": (ROOT / "VERSION").read_text().split()[0]}
+            "prolog": PROLOG_VERSION, "minizinc": minizinc_version(), "version": (ROOT / "VERSION").read_text().split()[0]}
 
 
-def run_service(action, model, seconds=SOLVE_SECONDS, labels=None, gone=lambda: False):
-    """service_main.pl's answer for a model's text (check, solve, or test with labels); None, with
-    its swipl killed, once gone() says that nobody waits for it any more."""
+def run_service(action, model, seconds=SOLVE_SECONDS, data=None, gone=lambda: False):
+    """service_main.pl's answer for a model's text (check, solve, or an action that takes data, such
+    as test with its labels); None, with its swipl killed, once gone() says that nobody waits for it any more."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "model.tm"
         path.write_text(model)
-        extra = [json.dumps(labels or [])] if action == "test" else []
+        extra = [json.dumps(data)] if data is not None else []
         deadline = time.monotonic() + seconds + 10         # swipl keeps the limit itself; this is in case it can't
         with subprocess.Popen(["swipl", str(SERVICE), action, str(path), str(seconds)] + extra,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as swipl:
@@ -251,6 +264,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_result(run_service(path.rsplit("/", 1)[1], self.read_json().get("model", ""), gone=self.gone))
         if path == "/api/judge":
             return self.send_json(judge(self.read_json()))
+        if path == "/api/minizinc":
+            request = self.read_json()
+            return self.send_result(run_service("minizinc", request.get("model", ""), gone=self.gone,
+                                                data={"keep": request.get("keep"), "goal": bool(request.get("goal", True))}))
+        if path == "/api/minizinc-answer":
+            request = self.read_json()
+            return self.send_result(run_service("minizinc-answer", request.get("model", ""), gone=self.gone,
+                                                data=request.get("found") or {}))
         if path == "/api/test":
             return self.send_result(test_model(self.read_json(), self.gone))
         if path == "/api/chat":
@@ -295,8 +316,11 @@ class Handler(BaseHTTPRequestHandler):
                 pass                                   # the page stopped the reply
 
     def static(self, path):
-        file = (STATIC / (path.lstrip("/") or "index.html")).resolve()
-        if not file.is_relative_to(STATIC) or not file.is_file():
+        folder, name = STATIC, path.lstrip("/") or "index.html"
+        if name.startswith("minizinc/"):
+            folder, name = MINIZINC / "dist", name.removeprefix("minizinc/")
+        file = (folder / name).resolve()
+        if not file.is_relative_to(folder) or not file.is_file():
             return self.send_json({"error": "not found"}, 404)
         body = file.read_bytes()
         self.send_response(200)

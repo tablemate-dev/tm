@@ -120,7 +120,7 @@ The table:
 | `sum_of(Es, Sum)`, `max_of(Es, Max)`, `min_of(Es, Min)` | of a list of expressions |
 | `all_different_when(Values, Holds)` | whether chosen values are all different, as 1 or 0: an `ALLDIFFERENT` inside a larger condition (on its own it is CLP(FD)'s `all_distinct/1`) |
 | `sum_when(Items, Outer, Sum)`, `totals_when(Items, Outer, Values, KeyTotals)` | sums over rows that count only when a condition on chosen values holds, or grouped by a chosen column (what the translator generates for a test on an unknown column in a `SUM`/`COUNT` lookup) |
-| `lookup_row(Matching, Keys, Context, Row)`, `chosen_row(Matching, Template, Condition, Context, NameCols, Row)` | the row a chosen value points to (`trucks[Truck = p.Truck]`), or the one row whose chosen column passes a test (`stops[Shop = Baker]`) |
+| `lookup_row(Matching, Keys, Context, Row)`, `lookup_row(Matching, Keys, Context, NameCols, Row, Found)`, `chosen_row(Matching, Template, Condition, Context, NameCols, Row)` | the row a chosen value points to (`trucks[Truck = p.Truck]`), which must exist, or may be missing with `Found` 0; or the one row whose chosen column passes a test (`stops[Shop = Baker]`) |
 | `map_items(V, Values, Item, Items)` | the terms of an aggregate over values, each with its own lookups (`SUM(... FOR i IN 1..4)`) |
 
 Everything else is plain CLP(FD): `#=`, `#<`, `ins`, `sum/3`, `all_distinct/1`.

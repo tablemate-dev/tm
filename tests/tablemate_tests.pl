@@ -656,7 +656,7 @@ test(in_domain_in_brackets_errors) :-
 % needs c (a single value is a list of one), 3 has an empty list.
 lists_model(Block, Text) :-
     format(string(Text), "TABLE f\n  KNOWN ID IN (a, b, c)\n  UNKNOWN X IN 0..1\n\c
-                          TABLE l\n  KNOWN (K, Need, Opts, Nums) IN ((1, 1, (a, b), (1, 2)), (2, 1, c, (3,)), (3, 0, (), ()))\n\c
+                          TABLE l\n  KNOWN (K, Need, Opts, Nums) IN ((1, 1, (a, b), (1, 2)), (2, 1, c, (3)), (3, 0, (), ()))\n\c
                           TABLE z\n  KNOWN Z IN 1..1\n  UNKNOWN By IN DOMAIN(f.ID)\n  UNKNOWN Num IN 1..3\n\c
                           CONSTRAINT \"r\"\n  ~w\n", [Block]).
 
@@ -727,6 +727,8 @@ test(domain_in_a_column) :-
 
 test(mistakes_in_a_column_are_named) :-
     forall(member(S-E, ["KNOWN (P, C) IN ((0, 0) (1, 2))"-"a comma is missing between (0, 0) and (1, 2)",
+                        "KNOWN (P, C) IN ((0, (2,)), (1, (2, 3)))"-"write (2), not (2,)",
+                        "KNOWN (P, C) IN ((0, 2), (1, 2),)"-"a comma with no value after it",
                         "KNOWN P IN (1 2)"-"a comma is missing between 1 and 2",
                         "KNOWN (P, C) IN ((0, 0), (1, 2)"-"a ) is missing",
                         "KNOWN (P, C) IN ((0, 0), (1, 2)))"-"a ) too many",
@@ -943,6 +945,89 @@ test(lookups_through_chosen_values) :-
     ir_plans(T4, P4),
     P4 =:= 4.                                   % every box in Van1; Used free
 
+% Three people, each with the car C0 (2 seats) or None, which has no row in cars. A test on the row
+% of a car that isn't there fails: that test only, not the requirement around it.
+none_car(Body, Text) :-
+    atomic_list_concat(["TABLE people\n  KNOWN Name IN (A, B, C)\n  UNKNOWN Car IN (None, C0)\n\c
+                         TABLE cars\n  KNOWN (Car, Seats) IN ((C0, 2))\nCONSTRAINT \"requirement 1\"\n", Body], Text).
+
+none_car_plans(Body, Plans) :-
+    none_car(Body, Text),
+    ir_plans(Text, Plans0),
+    assertion(Body-Plans0 == Body-Plans).
+
+test(a_lookup_with_no_row_fails_its_own_test_only) :-
+    none_car_plans("  FOREACH x IN people\n  MUSTBE cars[Car = x.Car].Seats >= 2 WHENEVER x.Car <> None\n", 8),
+    none_car_plans("  FOREACH x IN people\n  MUSTBE cars[Car = x.Car].Seats >= 3 WHENEVER x.Car <> None\n", 1),
+    none_car_plans("  FOREACH x IN people\n  MUSTBE cars[Car = x.Car].Seats >= 2\n", 1),       % all with C0
+    none_car_plans("  FOREACH x IN people\n  MUSTBE x.Car = None OR cars[Car = x.Car].Seats = 2\n", 8),
+    none_car_plans("  FOREACH x IN people\n  MUSTBE NOT cars[Car = x.Car].Seats = 2\n", 1),    % all None
+    none_car_plans("  FOREACH x IN people\n  LOCAL c = cars[Car = x.Car]\n  LOCAL s = c.Seats + 1\n\c
+                    \x20 MUSTBE s = 3 WHENEVER x.Car <> None\n  MUSTBE c.Seats IN 1..2 WHENEVER x.Car <> None\n", 8),
+    none_car_plans("  MUSTBE COUNT(cars[Car = x.Car].Seats >= 2 FOR x IN people) <= 1\n", 4),
+    none_car_plans("  MUSTBE COUNT(people[Car = C0]) <= 1 WHENEVER cars[Car = people[Name = A].Car].Seats = 2\n", 5),
+    none_car_plans("  MUSTBE SUM(cars[Car = x.Car].Seats FOR x IN people[Car <> None]) <= 4\n", 7),
+    % one use that needs the row, and one that doesn't: it must be there
+    none_car_plans("  FOREACH x IN people\n  LOCAL c = cars[Car = x.Car]\n\c
+                    \x20 MUSTBE c.Seats >= 1\n  MUSTBE c.Seats = 2 WHENEVER x.Car <> None\n", 1).
+
+% Added up or optimized, a missing row has no number: an error, not a value left out silently.
+test(a_lookup_with_no_row_has_no_number) :-
+    none_car("  MUSTBE SUM(cars[Car = x.Car].Seats FOR x IN people) <= 6\n", T1),
+    ir_error(T1, M1),
+    contains(M1, "cars[Car = x.Car] has no row for None"),
+    none_car("  MUSTBE COUNT(people[Car = C0]) <= 2\nOBJECTIVE \"goal\"\n  MINIMIZE cars[Car = people[Name = A].Car].Seats\n", T2),
+    ir_error(T2, M2),
+    contains(M2, "has no row for None").
+
+% Numbered cars, 0 for none; a second lookup by the row of the first; and two keys, where the pair
+% (P, P) has no row.
+test(a_lookup_with_no_row_by_numbers_and_by_two_keys) :-
+    Cars = "TABLE people\n  KNOWN Name IN (A, B)\n  UNKNOWN Car IN 0..2\n\c
+            TABLE cars\n  KNOWN (Car, Size) IN ((1, 5), (2, 6))\nTABLE sizes\n  KNOWN (Size, Cost) IN ((5, 10), (7, 30))\n\c
+            CONSTRAINT \"requirement 1\"\n  FOREACH x IN people\n",
+    atomic_list_concat([Cars, "  MUSTBE cars[Car = x.Car].Size = 6 WHENEVER x.Car > 0\n"], T1),
+    ir_plans(T1, P1),
+    assertion(P1 == 4),                         % 0 or 2 each
+    atomic_list_concat([Cars, "  MUSTBE NOT sizes[Size = cars[Car = x.Car].Size].Cost = 10\n"], T2),
+    ir_plans(T2, P2),
+    assertion(P2 == 4),                         % 0 (no car) or 2 (no size 6) each
+    Pairs = "TABLE t\n  KNOWN I IN (1, 2)\n  UNKNOWN At IN (P, Q)\nTABLE legs\n  KNOWN (From, To, Km) IN ((P, Q, 3), (Q, P, 4))\n\c
+             CONSTRAINT \"requirement 1\"\n  MUSTBE legs[From = t[I = 1].At, To = t[I = 2].At].Km = 3",
+    atomic_list_concat([Pairs, " WHENEVER t[I = 1].At <> t[I = 2].At\n"], T3),
+    ir_plans(T3, P3),
+    assertion(P3 == 3),                         % P Q, or the same place twice
+    atomic_list_concat([Pairs, "\n"], T4),
+    ir_plans(T4, P4),
+    assertion(P4 == 1).
+
+% Found and the cells for every value of the keys, with few values (listed) and many (reified).
+test(lookup_row_with_found, [nondet]) :-
+    Rows = [[3, 30], [5, 50], [1700, 7]],
+    forall(member(Max, [9, 2500]),
+           (   findall(K-F-C,
+                       (   K in 0..Max,
+                           lookup_row(Rows, [key(1, none, K)], t, [], [_, C], F),
+                           member(K, [0, 3, 4, 5, 9, 1700]),
+                           assertion(( integer(F), integer(C) ))
+                       ),
+                       Found),
+               findall(K-F-C,
+                       (   member(K, [0, 3, 4, 5, 9, 1700]), K =< Max,
+                           ( member([K, C0], Rows) -> F = 1, C = C0 ; F = 0, C = 30 )
+                       ),
+                       Expected),
+               assertion(Found == Expected)
+           )),
+    X in 0..9,
+    lookup_row(Rows, [key(1, none, X)], t, [], _, 1),
+    fd_dom(X, Dom),
+    assertion(Dom == 3\/5),
+    Y in 0..2500,
+    lookup_row(Rows, [key(1, none, Y)], t, [], _, 1),
+    assertion(\+ Y = 4),
+    assertion(\+ \+ Y = 1700).
+
 % A lookup inside an aggregate that uses its row is done for each row: the sizes of the boxes'
 % vans, 4 or 9 each, add up to 12 + 5 per box in Van2, at most 20 (4 ways), times Used (4).
 test(a_lookup_inside_an_aggregate_uses_its_row) :-
@@ -1151,6 +1236,9 @@ service(Action, Text, Dict) :-
     call(Action, File, Dict),
     delete_file(File).
 
+to_minizinc(Keep, Goal, File, Dict) :- minizinc_model(File, _{keep: Keep, goal: Goal}, Dict).
+from_minizinc(Found, File, Dict) :- minizinc_answer(File, Found, Dict).
+
 :- begin_tests(service).
 
 test(the_objective_with_its_text) :-
@@ -1244,5 +1332,49 @@ test(answer_and_holds_errors) :-
     ir_model("ANSWER chores\nANSWER chores\n", Twice),
     ir_error(Twice, M2),
     contains(M2, "there can be only one ANSWER").
+
+% The same model for MiniZinc: its text, a plan checked on its way back, and a conflict by places.
+minizinc_example("TABLE items\n  KNOWN (Item, W) IN ((a, 3), (b, 4), (c, 5))\n  UNKNOWN Box IN (None, P, Q)\n\c
+                  TABLE boxes\n  KNOWN (Box, Size) IN ((P, 4), (Q, 9))\n\c
+                  CONSTRAINT \"fits\"\n  FOREACH i IN items\n  MUSTBE boxes[Box = i.Box].Size >= i.W + 1 WHENEVER i.Box <> None\n\c
+                  CONSTRAINT \"one each\"\n  FOREACH x IN boxes\n  MUSTBE COUNT(items[Box = x.Box]) <= 1\n\c
+                  OBJECTIVE \"most weight\"\n  MAXIMIZE SUM(i.W FOR i IN items[Box <> None])\n").
+
+test(minizinc_text_and_answer) :-
+    minizinc_example(Model),
+    service(to_minizinc(null, true), Model, D1),
+    D1.status == ok,
+    contains(D1.minizinc, "solve maximize goal;"),
+    contains(D1.minizinc, "array[1..3] of var int: plan ::add_to_output = ["),
+    \+ sub_string(D1.minizinc, _, _, _, "$v"),
+    service(to_minizinc([1], false), Model, D2),
+    contains(D2.minizinc, "solve satisfy;"),
+    service(solve_model, Model, Solved),
+    Solved.answer.objective == 8,
+    service(from_minizinc(_{values: [2, 1, 3]}), Model, D3),   % a in P, c in Q
+    D3.answer.objective == 8,
+    D3.answer.tables = [T3|_], Solved.answer.tables = [T|_],
+    T3.rows == T.rows,
+    service(from_minizinc(_{values: [1, 2, 3]}), Model, D4),   % b is too big for P
+    D4.status == error,
+    contains(D4.error, "breaks a constraint of the model"),
+    service(from_minizinc(_{conflict: [1]}), Model, D5),
+    D5.answer.conflict == ['one each'].
+
+% Every kind of goal that CLP(FD) leaves has its MiniZinc, or an error that says which doesn't.
+test(minizinc_goals) :-
+    Texts = [ '$v'(1) + 2 * '$v'(2) + -3 #=< max('$v'(3), 4) - "((v1 + (2 * v2) + (-3)) <= max(v3, 4))",
+              ('$v'(1) #\= 2 #<==> '$v'(2))                  - "((v1 != 2) <-> (v2 = 1))",
+              (#\ '$v'(1) #==> '$v'(2) #\/ '$v'(3))          - "((not (v1 = 1)) -> ((v2 = 1) \\/ (v3 = 1)))",
+              ('$v'(1) in 1..3 \/ 5 #<==> '$v'(2))           - "((v1 in {1, 2, 3, 5}) <-> (v2 = 1))",
+              ('$v'(1) in inf..2 \/ 7..sup)                  - "((v1 <= 2) \\/ (v1 >= 7))",
+              element('$v'(1), [4, '$v'(2)], '$v'(3))        - "(v1 in 1..2 /\\ [4, v2][v1] = v3)",
+              tuples_in([['$v'(1), '$v'(2)]], [[1, 5], [2, 6]])
+                  - "(table([v1, v2], array2d(1..2, 1..2, [1, 5, 2, 6])))",
+              all_distinct(['$v'(1), '$v'(2)])               - "all_different([v1, v2])" ],
+    forall(member(G-T, Texts), ( minizinc:constraint_text(G, T1), assertion(T1 == T) )),
+    catch(minizinc:constraint_text(circuit(['$v'(1)]), _), E, true),
+    error_dict(E, D),
+    contains(D.error, "not translated to MiniZinc yet (circuit/1)").
 
 :- end_tests(service).

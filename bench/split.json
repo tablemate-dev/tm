@@ -9,7 +9,7 @@
    "oncall",
    "ward",
    "ward-short",
-   "csplib-bus-driver-scheduling",
+   "csplib-bus-driver",
    "optmath-124534",
    "optmath-45718",
    "optmath-59614",
@@ -24,7 +24,7 @@
    "pharmacy",
    "pharmacy-short",
    "soup-kitchen",
-   "nlp4lp-hospital-night-shift-scheduling",
+   "nlp4lp-hospital-night-shift",
    "optmath-147764",
    "optmath-55060",
    "optmath-6205"
@@ -42,7 +42,7 @@
    "lab-crowded",
    "release",
    "release-tight",
-   "csplib-balanced-academic-curriculum-problem",
+   "csplib-academic-curriculum",
    "optmath-121096",
    "optmath-49189"
   ],
@@ -60,7 +60,7 @@
    "renovation-short",
    "volunteers",
    "wedding",
-   "hakank-conference-timetable-construction",
+   "hakank-conference-timetable",
    "optmath-31786",
    "optmath-97543"
   ]
@@ -69,15 +69,15 @@
   "dev": [
    "translators",
    "labs",
-   "hakank-kidney-exchange-optimization",
-   "nlp4lp-consultant-assignment-optimization",
+   "hakank-kidney-exchange",
+   "nlp4lp-consultant-assignment",
    "optmath-2293",
    "optmath-64449"
   ],
   "heldout": [
    "projects",
    "projects-crowded",
-   "hakank-ski-assignment-optimization",
+   "hakank-ski-assignment",
    "optmath-172115",
    "optmath-33115",
    "optmath-81855"
@@ -87,7 +87,7 @@
   "dev": [
    "vans",
    "suitcases",
-   "nlp4lp-knapsack-problem",
+   "nlp4lp-knapsack",
    "optmath-200437",
    "optmath-34118",
    "optmath-473",
@@ -107,7 +107,7 @@
   "dev": [
    "courier",
    "robot",
-   "nlp4lp-traveling-salesman-problem",
+   "nlp4lp-traveling-salesman",
    "optmath-158665",
    "optmath-5048",
    "optmath-66586"
@@ -138,14 +138,14 @@
   "dev": [
    "cakes",
    "paint",
-   "nlp4lp-seaport-container-management",
+   "nlp4lp-seaport-container",
    "optmath-113562",
    "optmath-28244"
   ],
   "heldout": [
    "icecream",
    "icecream-heatwave",
-   "nlp4lp-warehouse-stock-management-2",
+   "nlp4lp-warehouse-stock",
    "optmath-13900",
    "optmath-96551"
   ]
@@ -154,7 +154,7 @@
   "dev": [
    "warehouses",
    "clinics",
-   "complexor-capacitated-facility-location",
+   "complexor-facility-location",
    "optmath-130216",
    "optmath-155064",
    "optmath-200388",
@@ -163,7 +163,7 @@
   "heldout": [
    "depots",
    "depots-shared",
-   "csplib-warehouse-location-problem",
+   "csplib-warehouse-location",
    "optmath-154767",
    "optmath-176732",
    "optmath-29766",
@@ -188,18 +188,18 @@
  },
  "puzzles": {
   "dev": [
-   "hakank-coin-puzzle",
-   "hakank-maximum-density-still-life",
-   "hakank-rogo-puzzle",
-   "hakank-five-puzzle",
+   "hakank-coin",
+   "hakank-still-life",
+   "hakank-rogo",
+   "hakank-five",
    "hakank-golomb-rulers"
   ],
   "heldout": [
-   "hakank-equal-vision-puzzle",
-   "hakank-maximum-clique",
-   "hakank-minimum-difference-with-unique-digits",
-   "hakank-smallest-number-with-persistence-five",
-   "hakank-gardner-s-sum-square-problem"
+   "hakank-equal-vision",
+   "hakank-clique",
+   "hakank-unique-digits",
+   "hakank-persistence-five",
+   "hakank-gardner-sum-square"
   ]
  }
 }

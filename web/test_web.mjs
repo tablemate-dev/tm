@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { llmMessages, verdictText, resultText } from "./static/prompts.mjs";
 import { llmLine } from "./static/about.mjs";
+import { solveWithMiniZinc } from "./static/minizinc.mjs";
 
 const TABLE = 'TABLE chores\n  KNOWN Chore IN (a, b)\n  UNKNOWN Day IN 1..3\n';
 
@@ -213,4 +214,52 @@ test("the static build's solver stops on request, and later calls get a new work
     await assert.rejects(solver.solve("next", AbortSignal.abort()), { name: "AbortError" });
     assert.equal((await solver.solve("next", new AbortController().signal)).status, "ok");
     delete globalThis.Worker;
+});
+
+// MiniZinc's driver, with stand-ins for Prolog and MiniZinc: a text is the list of its constraints,
+// and results says how a solve of it ends (a status, with a plan if it has one).
+function minizincWith(results, constraints = ["a", "b", "c"], objective = true) {
+    const solved = [];
+    const prolog = {
+        async model(text, keep, goal) {
+            return { status: "ok", constraints, objective, minizinc: `${(keep ?? constraints.map((_, i) => i)).join("")}${goal ? " goal" : ""}` };
+        },
+        async answer(text, found) { return { status: "ok", found }; },
+    };
+    class Model {
+        addFile(name, text) { this.text = text; }
+        solve() {
+            solved.push(this.text);
+            const [status, plan] = results[this.text];
+            let stop;
+            const end = new Promise((resolve, reject) => {
+                stop = () => reject(new Error("cancelled"));
+                if (status !== "never") setTimeout(() => resolve({ status }), 1);
+            });
+            return { on: (_, f) => plan && f({ output: { json: { plan } } }), then: end.then.bind(end), cancel: () => stop() };
+        }
+    }
+    return { solved, solve: (signal, seconds) => solveWithMiniZinc("m", prolog, async () => ({ Model }), signal, seconds) };
+}
+
+test("MiniZinc's plan is an answer only when it is the best one, and goes back to Prolog", async () => {
+    assert.deepEqual((await minizincWith({ "012 goal": ["OPTIMAL_SOLUTION", [1, 2]] }).solve()).found, { values: [1, 2] });
+    assert.deepEqual((await minizincWith({ "012 goal": ["SATISFIED", [1, 2]] }).solve()).answer, { status: "timeout" });
+    assert.deepEqual((await minizincWith({ "012 goal": ["SATISFIED", [3]] }, undefined, false).solve()).found, { values: [3] });
+    assert.match((await minizincWith({ "012 goal": ["ERROR"] }).solve()).error, /ended with ERROR/);
+});
+
+test("with no plan, MiniZinc finds a minimal conflict, or a larger one if time runs out", async () => {
+    const none = ["UNSATISFIABLE"], some = ["SATISFIED", [1]];
+    const all = minizincWith({ "012 goal": none, 12: none, 2: some, 1: some });
+    assert.deepEqual((await all.solve()).found, { conflict: [1, 2] });
+    assert.deepEqual(all.solved, ["012 goal", "12", "2", "1"]);
+    assert.deepEqual((await minizincWith({ "012 goal": none, 12: none, 2: ["UNKNOWN"] }).solve()).found, { conflict: [1, 2] });
+});
+
+test("MiniZinc stops on request", async () => {
+    const stopper = new AbortController();
+    const solving = minizincWith({ "012 goal": ["never"] }).solve(stopper.signal);
+    setTimeout(() => stopper.abort(), 10);
+    await assert.rejects(solving, { name: "AbortError" });
 });

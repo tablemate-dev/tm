@@ -1,5 +1,6 @@
 /*  swipl bench/export.pl MODEL.tm
     swipl bench/export.pl -- MODEL.pl         (after --, or swipl would load it as a script)
+    swipl bench/export.pl -- MODEL.tm no-answer    (not solved: answer is null, for another solver)
 
     A .pl model is a module written with the library. If its whole header is on its first line,
     as the harness writes it, the lines in its messages are counted from the second.
@@ -22,8 +23,8 @@
 :- initialization(main, main).
 
 main :-
-    current_prolog_flag(argv, [File|_]),
-    catch(export(File, Dict), Error, ( error_dict(Error, Dict0), with_warnings(Dict0, Dict) )),
+    current_prolog_flag(argv, [File|Options]),
+    catch(export(File, Options, Dict), Error, ( error_dict(Error, Dict0), with_warnings(Dict0, Dict) )),
     json_write_dict(current_output, Dict, [width(0)]),
     nl.
 
@@ -132,9 +133,9 @@ shifted_line(H, Line, Shifted) :-
     ;   Shifted = Line
     ).
 
-export(File, _{status: ok, columns: Columns, tables: Tables, names: Names, rows: RowsJson, table: Table,
-               constraints: Constraints, objective: Objective, answer: Answer,
-               answer_tables: AnswerTables}) :-
+export(File, Options, _{status: ok, columns: Columns, tables: Tables, names: Names, rows: RowsJson, table: Table,
+                        constraints: Constraints, objective: Objective, answer: Answer,
+                        answer_tables: AnswerTables}) :-
     load_model(File, M),
     (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ),
     (   catch(M:columns(Columns0), _, fail) -> Columns = Columns0 ; Columns = null ),
@@ -151,7 +152,7 @@ export(File, _{status: ok, columns: Columns, tables: Tables, names: Names, rows:
     findall(Key-Goals, (member(N, Numbers), constraint_key(N, Key), posted(M, [N], Goals)), Pairs),
     dict_pairs(Constraints, _, Pairs),
     objective_json(M, Objective),
-    answer(M, Answer).
+    ( memberchk('no-answer', Options) -> Answer = null ; answer(M, Answer) ).
 
 constraint_key(N, Key) :-
     ( integer(N) -> atom_number(Key, N) ; Key = N ).
@@ -171,6 +172,10 @@ cell_json(Vars, Cell, _{v: Id}) :-
 cell_json(_, Cell, Cell) :-
     integer(Cell),
     !.
+cell_json(Vars, Cell, Values) :-       % a list in a KNOWN column's cell
+    is_list(Cell),
+    !,
+    maplist(cell_json(Vars), Cell, Values).
 cell_json(_, Cell, Text) :-
     atom_string(Cell, Text).
 
@@ -242,9 +247,12 @@ objective_json(M, Json) :-
     ;   Json = null
     ).
 
+% Not call_with_time_limit/2: labeling/2 catches its exception (see within/2 in src/service_main.pl).
 answer(M, Answer) :-
-    catch(call_with_time_limit(60, answer_(M, Answer)), time_limit_exceeded,
-          Answer = _{status: timeout}).
+    catch(setup_call_cleanup(alarm(60, throw(out_of_time), Id, [remove(false)]),
+                             once(answer_(M, Answer)),
+                             remove_alarm(Id)),
+          out_of_time, Answer = _{status: timeout}).
 
 answer_(M, Answer) :-
     (   plan(M, Plan)

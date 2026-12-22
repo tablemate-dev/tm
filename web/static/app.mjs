@@ -17,7 +17,7 @@ import { shareLink, readShare } from "./share.mjs";
 const $ = (id) => document.getElementById(id);
 const now = () => new Date().toISOString();
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const MODEL_KEY = "tablemate.model", LOG_KEY = "tablemate.log";
+const MODEL_KEY = "tablemate.model", LOG_KEY = "tablemate.log", SOLVER_KEY = "tablemate.solver";
 
 let config = { language: "", examples: [] };
 let file = freshFile();
@@ -450,7 +450,7 @@ function resultCard(run) {
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
         card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>` +
-            '<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.</div>';
+            `<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>`;
     }
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
@@ -486,6 +486,8 @@ function button(text, onclick) {
     return b;
 }
 
+const withMiniZinc = () => $("solver").value === "minizinc";
+
 // Whether the model in the editor is known not to read (its last check, of this very text).
 const hasError = () => checked?.draft === file.draft && checked.status === "error";
 const canSolve = () => !solving && !blockTest?.testing && hasCode(file.draft) && !hasError();
@@ -499,7 +501,8 @@ function updateControls() {
     $("solve").disabled = !stoppable && !canSolve();
     $("solve").classList.toggle("stop", stoppable);
     $("solve").title = stoppable ? "Stop the run (after a minute it stops by itself)" : hasError() ? "Fix the model's error first (below the editor)"
-        : "Run the model: translated into Prolog and solved with CLP(FD) (Ctrl+Enter)";
+        : `Run the model: translated into Prolog and solved with ${withMiniZinc() ? "HiGHS, through MiniZinc" : "CLP(FD)"} (Ctrl+Enter)`;
+    $("solver").disabled = solving;
     $("write-model").disabled = busy() || !!file.review || !file.draft.trim();
     $("write-model").title = file.draft.trim() ? `Sends: ${WRITE}` : "Write the problem in the editor first, in comments (# ...), or open an example";
     $("toggle-code").setAttribute("aria-pressed", String(hasCode(file.draft)));
@@ -869,10 +872,10 @@ async function solve() {
     notice("");
     const f = file, stopper = solverRun = new AbortController();
     renderOutput();
-    const draft = file.draft;
+    const draft = file.draft, minizinc = withMiniZinc();
     let result;
     try {
-        result = await solver.solve(draft, stopper.signal);
+        result = await (minizinc ? solver.solveMiniZinc(draft, stopper.signal) : solver.solve(draft, stopper.signal));
     } catch (e) {
         if (stopper.signal.aborted) {
             solving = false;
@@ -884,9 +887,9 @@ async function solve() {
         result = { status: "error", error: `The solver is not reachable: ${e.message}`, line: null };
     }
     solverRun = null;
-    const run = { draft, result, time: now() };
+    const run = { draft, result, time: now(), ...(minizinc && { solver: "minizinc" }) };
     file.runs = [...file.runs.slice(-19), run];
-    log("solve", { status: result.status, answer: result.answer?.status || null, error: result.error || null });
+    log("solve", { solver: minizinc ? "minizinc" : "clpfd", status: result.status, answer: result.answer?.status || null, error: result.error || null });
     if (file.source && judge.available !== false && result.status === "ok" && result.answer?.status !== "timeout") {
         run.judging = true;
         renderOutput();
@@ -989,7 +992,7 @@ async function main() {
     };
     $("about").innerHTML = INFO;
     $("about").onclick = () => showAbout({
-        solver: $("solver").options[0].textContent,
+        solver: [...$("solver").options].map((o) => o.textContent).join(", or "),
         llm: llmLine({ isStatic: !!config.static, models: llmModels, model: assistant ? currentModel() : "" }),
     });
     $("new-file").onclick = newFile;
@@ -1009,6 +1012,10 @@ async function main() {
         }
     });
     $("input").addEventListener("input", autosize);
+    $("solver").onchange = () => {
+        localStorage.setItem(SOLVER_KEY, $("solver").value);
+        updateControls();
+    };
     $("model").onchange = () => {
         localStorage.setItem(MODEL_KEY, currentModel());
         notice("");
@@ -1035,6 +1042,9 @@ async function main() {
         await Promise.all([loadModels(), refreshFiles(), solver.ready()]);
         const version = config.prolog ?? await solver.version();
         if (version) $("solver").options[0].textContent = `CLP(FD) · SWI-Prolog ${version}`;
+        if (config.minizinc) $("solver").add(new Option(`HiGHS · MiniZinc ${config.minizinc}`, "minizinc"));
+        if (localStorage.getItem(SOLVER_KEY) === "minizinc" && config.minizinc) $("solver").value = "minizinc";
+        updateControls();
     } catch (e) {
         notice(`The server is not reachable: ${e.message}`);
         return;

@@ -215,6 +215,8 @@ def plan_rows(answer):
         for values in table["rows"]:
             given, cells, fields = [], [], {}
             for column, value in zip(table["columns"], values):
+                if isinstance(value, list):         # a list doesn't name the row
+                    continue
                 value = value if isinstance(value, int) else G.normal(str(value))
                 if column in unknown:
                     cells.append((column, value))

@@ -2,6 +2,7 @@
 
     python -m bench.judge MODEL.tm...         each model against its problem's gold encoding
     python -m bench.judge --references        every reference model in ../models
+    python -m bench.judge --solver minizinc ...    answered by HiGHS through MiniZinc, not CLP(FD)
 
 The model is exported by export.pl (rows, CLP(FD)'s residual goals per numbered constraint, the
 objective, and the model's own answer), its rows are mapped onto the gold engine's variables by
@@ -19,8 +20,10 @@ Auxiliary variables (sums, counts, maxima) are defined by the chosen values; the
 are kept as hard constraints and only the rest of a constraint is negated when looking for a
 plan that one side admits and the other does not.
 """
+import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from itertools import count
@@ -33,6 +36,9 @@ from . import gold as G
 ROOT = Path(__file__).resolve().parent.parent
 EXPORT = Path(__file__).resolve().parent / "export.pl"
 MODELS = ROOT / "models"
+MINIZINC = ROOT / "src" / "answer_minizinc.mjs"
+SOLVERS = ("clpfd", "minizinc")
+SECONDS = 60        # for the answer, whatever the solver (export.pl has its own 60)
 BIG = 10_000
 
 
@@ -43,10 +49,34 @@ class Unjudgeable(Exception):
 
 # --- exporting --------------------------------------------------------------------------
 
-def export(path, timeout=300):
+def missing(solver):
+    """What the solver needs and isn't there, or None."""
+    if solver == "minizinc":
+        if not shutil.which("node"):
+            return "the minizinc solver needs Node.js"
+        if not (ROOT / "web" / "node_modules" / "minizinc" / "dist" / "minizinc.wasm").exists():
+            return "the minizinc solver needs its package: run npm install --prefix web (or make deps)"
+    return None
+
+
+def export(path, timeout=300, solver="clpfd"):
+    """The model as export.pl gives it, its answer found by CLP(FD) or by HiGHS through MiniZinc."""
+    if solver == "clpfd":
+        return _json_of(["swipl", str(EXPORT), "--", str(path)], timeout)
+    exported = _json_of(["swipl", str(EXPORT), "--", str(path), "no-answer"], timeout)
+    if exported.get("status") != "ok":
+        return exported
+    solved = _json_of(["node", str(MINIZINC), "--json", "--seconds", str(SECONDS), str(path)], timeout)
+    if solved.get("status") == "ok":
+        return {**exported, "answer": solved["answer"]}
+    if "MiniZinc" in solved["error"]:       # the solver's failure, not the model's: nothing to send back
+        return {**exported, "answer": {"status": "failed", "error": solved["error"]}}
+    return {"status": "error", "error": solved["error"]}
+
+
+def _json_of(command, timeout):
     try:
-        out = subprocess.run(["swipl", str(EXPORT), "--", str(path)], capture_output=True, text=True,
-                             timeout=timeout)
+        out = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"status": "error", "error": f"the model took more than {timeout} s to translate and solve"}
     try:
@@ -112,7 +142,7 @@ def row_map(problem, rows):
                     "shift": {G.normal(s): s.lower() for s in problem.raw["shifts"]}}
     mapping = {}
     for row in rows:
-        given = [c for c in row if not isinstance(c, dict)]
+        given = [c for c in row if not isinstance(c, (dict, list))]     # a list doesn't name the row
         chosen = [c["v"] for c in row if isinstance(c, dict)]
         if len(chosen) != 1:
             raise Unjudgeable("each row must have exactly one chosen value to compare it with gold")
@@ -375,6 +405,10 @@ def judge(problem, exported, facts=None, plan_only=False):
     """The scores of an exported model; facts are the gold facts (cached across trials). plan_only:
     its plan and answer only, whatever its labels (the benchmark's runs); otherwise also
     requirement by requirement, its labels mapped to the request's numbers."""
+    answer = exported.get("answer") or {}
+    if answer.get("status") == "failed":        # the solver itself failed: no answer to judge
+        score = judge(problem, {**exported, "answer": {"status": "timeout"}}, facts, plan_only)
+        return {**score, "unjudgeable": answer["error"]}
     if isinstance(problem, G.AnswerProblem):
         return judge_answer(problem, exported)
     if not plan_only:
@@ -461,10 +495,17 @@ def ok(score):
 
 
 def main(argv):
-    paths = sorted(MODELS.glob("*/*.tm")) if argv == ["--references"] else [Path(a) for a in argv]
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("models", nargs="*", type=Path, metavar="MODEL.tm")
+    ap.add_argument("--references", action="store_true", help="every reference model")
+    ap.add_argument("--solver", choices=SOLVERS, default="clpfd")
+    args = ap.parse_args(argv)
+    paths = sorted(MODELS.glob("*/*.tm")) if args.references else args.models
     if not paths:
         print(__doc__)
         return 2
+    if missing(args.solver):
+        ap.error(missing(args.solver))
     bad = 0
     for path in paths:
         try:
@@ -472,10 +513,13 @@ def main(argv):
         except FileNotFoundError:
             print(f"{path}: no gold problem (skipped)")
             continue
-        score = judge(problem, export(path))
+        exported = export(path, solver=args.solver)
+        score = judge(problem, exported)
         bad += not ok(score)
         summary = {k: score[k] for k in ("answer_ok", "model_ok", "requirements_ok", "requirements")}
         problems = {k: score[k] for k in ("error", "numbers", "unjudgeable") if score.get(k)}
+        if (exported.get("answer") or {}).get("status") == "timeout":
+            problems["answer"] = "none in time"
         print(f"{'ok ' if ok(score) else 'BAD'} {problem.domain}/{problem.id}: {summary} {problems or ''}")
     return 1 if bad else 0
 

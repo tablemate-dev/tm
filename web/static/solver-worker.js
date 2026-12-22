@@ -1,5 +1,6 @@
 // The solver of the static build, in a Web Worker: src/service.pl in swipl-wasm, as the server runs
-// it with swipl. A message {id, action: "check" | "solve" | "test", model, labels} gets the reply
+// it with swipl. A message {id, action: "check" | "solve" | "test" | "minizinc" | "minizinc-answer",
+// model, data} (data as service_main.pl's last argument) gets the reply
 // {id, result}, result being service.pl's dict; {id, action: "version"} gets {version: "10.1.21"}. The page stops a solve that takes too long by
 // terminating the worker (api-wasm.mjs).
 
@@ -20,9 +21,10 @@ const ready = (async () => {
 ready.then(() => postMessage({ id: 0, result: { ok: true } }),
            (e) => postMessage({ id: 0, result: { ok: false, error: String(e.message || e) } }));
 
-const GOALS = { check: "check_model(F, D)", solve: "solve_model(F, D)", test: "test_model(F, Labels, D)" };
+const GOALS = { check: "check_model(F, D)", solve: "solve_model(F, D)", test: "test_model(F, Data, D)",
+                minizinc: "minizinc_model(F, Data, D)", "minizinc-answer": "minizinc_answer(F, Data, D)" };
 
-onmessage = async ({ data: { id, action, model, labels } }) => {
+onmessage = async ({ data: { id, action, model, data } }) => {
     let result;
     try {
         const swipl = await ready;
@@ -32,8 +34,8 @@ onmessage = async ({ data: { id, action, model, labels } }) => {
             return;
         }
         swipl.FS.writeFile("/tm/model.tm", model);
-        const answer = swipl.prolog.query(`${GOALS[action]}, atom_json_dict(J, D, [width(0)])`,
-                                          { F: "/tm/model.tm", Labels: labels || [] }).once();
+        const answer = swipl.prolog.query(`atom_json_dict(DataJson, Data, []), ${GOALS[action]}, atom_json_dict(J, D, [width(0)])`,
+                                          { F: "/tm/model.tm", DataJson: JSON.stringify(data ?? []) }).once();
         result = answer?.J ? JSON.parse(answer.J)
             : { status: "error", error: `the solver gave no answer${answer?.error ? `: ${answer.message || answer.error}` : ""}`, line: null };
     } catch (e) {

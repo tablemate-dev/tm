@@ -152,11 +152,11 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .tok-comment { color: var(--muted); font-style: italic; }
 .tok-string { color: var(--tok-string); }
 .tok-number { color: var(--tok-number); }
-.tok-keyword { color: var(--tok-keyword); font-weight: 600; }
+.tok-keyword { color: var(--tok-keyword); } /* font-weight: 600; */
 .tok-invalid { color: var(--danger); text-decoration: underline wavy; }
 .tok-operator, .tok-punctuation { color: var(--muted); }
 .tok-atom { color: var(--tok-value); }
-.tm-table { color: var(--tok-table); font-weight: 600; }
+.tm-table { color: var(--tok-table); } /* font-weight: 600; */
 .tm-define { color: var(--tok-define); }
 .tm-column { color: var(--tok-column); }
 .tm-variable { color: var(--tok-variable); }

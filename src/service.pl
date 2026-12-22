@@ -8,6 +8,17 @@
                                     rule out any plan the other blocks allow (rules_out: true,
                                     false, or null if it can't be said: no plan, or no condition)
 
+    For a solver outside Prolog (minizinc.pl), which the caller runs between the two calls:
+
+        minizinc_model(+File, +Wanted, -Dict)  check_model/2's dict with minizinc, the MiniZinc
+                                    text of the model, or null if it is already clear that it has
+                                    no plan. Wanted is _{keep: Keep, goal: Goal}. Keep: the places
+                                    (from 0) in constraints of the ones to include, or null for all;
+                                    Goal: whether to include the objective
+        minizinc_answer(+File, +Found, -Dict)  solve_model/2's dict, from what that solver found:
+                                    _{values: Values}, the text's plan, checked here against every
+                                    constraint, or _{conflict: Places}
+
     Dict is _{status: error, error: Message, line: Line} (line null if unknown) when the model
     can't be read or run, and otherwise _{status: ok, ...}:
 
@@ -23,10 +34,12 @@
                      either with answer_tables, as above
 */
 
-:- module(service, [check_model/2, solve_model/2, test_model/3, error_dict/2]).
+:- module(service, [check_model/2, solve_model/2, test_model/3, minizinc_model/3, minizinc_answer/3,
+                    error_dict/2]).
 
 :- use_module(tablemate).
 :- use_module(ir).
+:- use_module(minizinc).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(library(pairs)).
@@ -51,6 +64,34 @@ test_model(File, Labels, Dict) :-
             ),
             Dict = Dict0.put(rules_out, RulesOut) ),
           Error, failed(Error, Dict)).
+
+minizinc_model(File, Wanted, Dict) :-
+    catch(( _{keep: Keep, goal: Goal} :< Wanted,
+            checked(File, M, Dict0),
+            constraint_numbers(M, Numbers0),
+            ( is_list(Keep) -> places(Keep, Numbers0, Numbers) ; Numbers = Numbers0 ),
+            ( minizinc_text(M, Numbers, Goal, Text) -> true ; Text = null ),
+            Dict = Dict0.put(minizinc, Text) ),
+          Error, failed(Error, Dict)).
+
+minizinc_answer(File, Found, Dict) :-
+    catch(( checked(File, M, Dict0),
+            (   get_dict(values, Found, Values)
+            ->  (   minizinc_plan(M, Values, Rows)
+                ->  solved(M, Dict0.tables, Rows, Answer0)
+                ;   throw(error(minizinc_wrong_plan, _))
+                )
+            ;   places(Found.conflict, Dict0.constraints, Labels),
+                Answer0 = _{status: unsat, conflict: Labels}
+            ),
+            Answer = Answer0.put(answer_tables, Dict0.answer_tables),
+            Dict = Dict0.put(answer, Answer) ),
+          Error, failed(Error, Dict)).
+
+places([], _, []).
+places([I|Is], List, [X|Xs]) :-
+    nth0(I, List, X),
+    places(Is, List, Xs).
 
 % out_of_time is the caller's (service_main.pl's limit), not an error of the model.
 failed(out_of_time, _) :-
@@ -105,15 +146,17 @@ label(M, N, Label) :-
 
 answer(M, Tables, Answer) :-
     (   plan(M, Rows)
-    ->  maplist(shown(M), Rows, Shown),
-        maplist(solved_table(Shown), Tables, Solved),
-        ( objective_value(M, Rows, V) -> true ; V = null ),
-        Answer = _{status: sat, tables: Solved, objective: V}
+    ->  solved(M, Tables, Rows, Answer)
     ;   conflict(M, Conflict)
     ->  maplist(label(M), Conflict, Labels),
         Answer = _{status: unsat, conflict: Labels}
     ;   Answer = _{status: unsat, conflict: []}
     ).
+
+solved(M, Tables, Rows, _{status: sat, tables: Solved, objective: V}) :-
+    maplist(shown(M), Rows, Shown),
+    maplist(solved_table(Shown), Tables, Solved),
+    ( objective_value(M, Rows, V) -> true ; V = null ).
 
 shown(M, Row, Shown) :-
     tablemate:shown_row(M, Row, Shown).

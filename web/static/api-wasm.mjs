@@ -4,8 +4,9 @@
 // Models are kept in the browser (localStorage); there is no assistant and no check against gold.
 
 import { shapeTest, testedLabels } from "./testing.mjs";
+import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
-const SECONDS = { check: 20, solve: 60, test: 30, version: 20 };
+const SECONDS = { check: 20, solve: 60, test: 30, version: 20, minizinc: 60, "minizinc-answer": 60 };
 const FILES = "tablemate.files";
 
 export async function loadConfig() {
@@ -46,15 +47,15 @@ function start() {
 // own time starts when it runs.
 let last = Promise.resolve();
 
-function call(action, model, labels, signal) {
-    const result = last.then(() => run(action, model, labels, signal));
+function call(action, model, data, signal) {
+    const result = last.then(() => run(action, model, data, signal));
     last = result.catch(() => {});
     return result;
 }
 
 // One call, stopped after SECONDS[action] (counted once the solver has loaded), or by signal (an
 // AbortError then). Either way the worker is terminated, as nothing else interrupts Prolog in it.
-async function run(action, model, labels, signal) {
+async function run(action, model, data, signal) {
     signal?.throwIfAborted();
     if (!worker) start();
     const loaded = await ready;
@@ -79,7 +80,7 @@ async function run(action, model, labels, signal) {
         const timer = setTimeout(() => { kill(); resolve({ timeout: true }); }, SECONDS[action] * 1000);
         signal?.addEventListener("abort", abort);
         pending.set(id, { resolve: (result) => { end(); resolve(result); } });
-        worker.postMessage({ id, action, model, labels });
+        worker.postMessage({ id, action, model, data });
     });
 }
 
@@ -108,6 +109,13 @@ export const solver = {
     },
     async solve(model, signal) {
         return orTimeout(await call("solve", model, undefined, signal), model);
+    },
+    // The same answer from MiniZinc (minizinc.mjs).
+    async solveMiniZinc(model, signal) {
+        return solveWithMiniZinc(model, {
+            model: async (text, keep, goal, s) => orTimeout(await call("minizinc", text, { keep, goal }, s), text),
+            answer: async (text, found, s) => orTimeout(await call("minizinc-answer", text, found, s), text),
+        }, loadMiniZinc, signal);
     },
     async test(model, blocks, signal) {
         return shapeTest(await orTimeout(await call("test", model, testedLabels(blocks), signal), model), blocks);

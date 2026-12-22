@@ -1,0 +1,66 @@
+// The command line of the MiniZinc back end: node --test tests/test_answer_minizinc.mjs
+// The solves need swipl and the minizinc package (npm install --prefix web), and are skipped without it.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { answerText } from "../src/answer_minizinc.mjs";
+
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+const skip = !existsSync(at("../web/node_modules/minizinc/dist/minizinc.wasm")) && "the minizinc package is not installed";
+const run = (...args) => spawnSync("node", [at("../src/answer_minizinc.mjs"), ...args], { encoding: "utf8", timeout: 60000 });
+
+function withModel(text, f) {
+    const folder = mkdtempSync(join(tmpdir(), "tm-"));
+    try {
+        const file = join(folder, "m.tm");
+        writeFileSync(file, text);
+        return f(file);
+    } finally {
+        rmSync(folder, { recursive: true });
+    }
+}
+
+const TABLE = "TABLE t\n  KNOWN (A, W) IN ((x, 3), (y, 4), (z, 5))\n  UNKNOWN B IN 0..1\n";
+
+test("an answer is printed as src/answer.pl prints it", () => {
+    const table = (name) => ({ name, columns: ["A", "L", "B"], unknown: ["B"], rows: [["x", [1, 2], 0]] });
+    assert.equal(answerText({ status: "ok", objective_text: "low", answer: { status: "sat", objective: 0, tables: [table("t")] } }),
+                 "  [t,x,[1,2],0]\nobjective (low): 0");
+    assert.equal(answerText({ status: "ok", objective_text: null, answer: { status: "sat", objective: null, tables: [table(null)] } }), "  [x,[1,2],0]");
+    assert.equal(answerText({ status: "ok", answer: { status: "timeout" } }), "No answer in time.");
+    assert.equal(answerText({ status: "ok", answer: { status: "unsat", conflict: ["a", "b"] } }),
+                 "No plan. These constraints cannot hold together:\n  a\n  b");
+});
+
+test("a wrong call says how to use it", () => {
+    for (const args of [[], ["m.pl"], ["--seconds", "x", "m.tm"], ["--fast", "m.tm"]]) {
+        const { status, stderr } = run(...args);
+        assert.equal(status, 2);
+        assert.match(stderr, /usage: node/);
+    }
+});
+
+test("the best plan, as text and as JSON", { skip }, () => {
+    withModel(`${TABLE}CONSTRAINT "weight"\n  MUSTBE SUM(t.W * t.B) <= 8\nOBJECTIVE "most"\n  MAXIMIZE SUM(t.W * t.B)\n`, (file) => {
+        const text = run(file);
+        assert.deepEqual([text.status, text.stdout], [0, `${file}\n  [x,3,1]\n  [y,4,0]\n  [z,5,1]\nobjective (most): 8\n`]);
+        const json = JSON.parse(run("--json", file).stdout);
+        assert.deepEqual([json.file, json.status, json.answer.objective, json.answer.values], [file, "ok", 8, [1, 0, 1]]);
+    });
+});
+
+test("a minimal conflict, and an error with its status", { skip }, () => {
+    withModel(`${TABLE}CONSTRAINT "all"\n  MUSTBE SUM(t.B) = 3\nCONSTRAINT "x free"\n  MUSTBE t[A = x].B <= 1\nCONSTRAINT "light"\n  MUSTBE SUM(t.W * t.B) <= 11\n`, (file) => {
+        const { status, stdout } = run(file);
+        assert.deepEqual([status, stdout], [0, `${file}\nNo plan. These constraints cannot hold together:\n  all\n  light\n`]);
+    });
+    withModel("TABLE t\n  KNOWN A IN (x)\n  UNKNOWN B\n", (file) => {
+        const { status, stderr } = run(file);
+        assert.equal(status, 1);
+        assert.match(stderr, /m\.tm: line 3: /);
+    });
+});

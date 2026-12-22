@@ -2,7 +2,7 @@
 
 **tablemate** is a table-based modelling language thought to serve as a bridge (or intermediate representation, IR) between natural language and constraint solvers. You state a problem as a table with blanks; the solver fills them in, and every plan or conflict is reported against your own requirement specification.
 
-**NOTE**: tablemate is not a "solver". In the current implementation CLP(FD) does the solving, and the library does the modelling around it.
+**NOTE**: tablemate is not a "solver". In the current implementation CLP(FD) does the solving (or HiGHS through MiniZinc, if chosen), and the library does the modelling around it.
 
 **Status**: the language is in place; it is being refined in a playground (an editor, with an optional local LLM assistant), after a first series of LLM benchmark runs. The parts:
 - the **tablemate** Prolog library, for modelling problems as tables over CLP(FD);
@@ -23,8 +23,10 @@ Earlier experiments are in `experiments/`, which is not versioned.
 | `src/tablemate.pl` |      the library | 
 | `src/ir.pl` |             the translator: parser, checks, and translation of a `.tm` model into Prolog for the library |
 | `src/answer.pl` |         command line: the best plan, or a minimal conflict (`.pl` or `.tm` models) |
+| `src/answer_minizinc.mjs` | the same for `.tm` models, solved by HiGHS through MiniZinc (Node and `npm install --prefix web`) |
 | `src/translate.pl` |      command line: the Prolog an `.tm` model is translated into |
 | `src/service.pl` |        a model's text in, its tables, constraints and answer out as a dict (for front ends; also meant for swipl-wasm) |
+| `src/minizinc.pl` |       a model written in MiniZinc, for the second solver, and its plan checked on its way back |
 | `web/` |                  the playground: an editor to write, check and solve models, with an optional local assistant ([web/README.md](web/README.md)) |
 | `web/build.py` |          the playground as a static site (`web/dist/`), with SWI-Prolog in the browser (swipl-wasm, `web/package.json`) |
 | `models/` |               reference models in tablemate (`.tm`); 10 of them also in Prolog (`.pl`) |
@@ -55,6 +57,7 @@ Earlier experiments are in `experiments/`, which is not versioned.
 ```
 swipl src/answer.pl models/*/*.pl                     # every model: its best plan, or a conflict
 swipl src/answer.pl models/*/*.tm                     # the same, from tablemate
+node src/answer_minizinc.mjs models/*/*.tm             # the same with HiGHS, a mixed-integer solver, through MiniZinc
 swipl src/translate.pl models/rostering/ward.tm       # the Prolog a tablemate model is translated into
 swipl -g run_tests -t halt tests/tablemate_tests.pl   # 119 tests, about 9 s
 ```
@@ -83,6 +86,8 @@ The benchmark also needs Ollama and Python (`make deps`, or `uv sync`):
 .venv/bin/python -m bench.run --models reference --task full    # the harness, on the references
 .venv/bin/python -m bench.run --task constraints --trials 10    # an LLM run (gemma4:12b by default)
 ```
+
+CLP(FD) answers the models; `--solver minizinc` has HiGHS do it, in `bench.judge` and `bench.run` ([how](docs/benchmark.md#the-judge)).
 
 Several LLMs have been tried on a consumer 10GB GPU: `gwen3.5:9b`, `bonsai-2:9b`, `ornith-1.5:9b`, and `gemma4:12b`. Only the latter gave acceptable results, so we set a 12B LLM as the bare minimum. 
 

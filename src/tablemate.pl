@@ -38,6 +38,7 @@
         map_items/4,
         lookup_row/4,
         lookup_row/5,
+        lookup_row/6,
         chosen_row/6,
         item_terms/3,
         all_different_when/2,
@@ -338,7 +339,71 @@ lookup_row(Matching0, Keys, Context, Row) :-
 
 %   NameCols: Position-Names for the row's known columns of names, which the found row's cells give
 %   as numbers among Names (as for a chosen column of names).
-lookup_row(Matching0, Keys, Context0, NameCols, Row) :-
+lookup_row(Matching0, Keys, Context, NameCols, Row) :-
+    keyed_rows(Matching0, Keys, Context, Matching, Numbers),
+    maplist(arg(3), Keys, Values),                  % not findall/3, which would copy them
+    (   Values = [Value]
+    ->  maplist(only, Numbers, Column),
+        element(I, Column, Value)
+    ;   length(Numbers, L),
+        numlist(1, L, Is),
+        maplist(numbered, Is, Numbers, Tuples),
+        tuples_in([[I|Values]], Tuples)
+    ),
+    found_cells(Matching, Keys, NameCols, I, Row).
+
+%!  lookup_row(+Matching, +Keys, +Context, +NameCols, -Row, -Found) is det.
+%
+%   As lookup_row/5, for keys that may have no row: Found is 1 when there is one, else 0, and Row
+%   is then the first row of Matching, a value for its cells that no condition should use. The
+%   keys' values with a row or without are listed for tuples_in/2 when they are few enough;
+%   otherwise each row has a 0/1 variable for its keys being the chosen ones.
+lookup_row(Matching0, Keys, Context, NameCols, Row, Found) :-
+    keyed_rows(Matching0, Keys, Context, Matching, Numbers),
+    maplist(key_variable, Keys, Values),
+    length(Matching, L),
+    None is L + 1,
+    Found in 0..1,
+    (   foldl(domain_size, Values, 1, Size), Size =< 2000
+    ->  maplist(domain_values, Values, Domains),
+        findall([I, F|Ks],
+                (   maplist(member, Ks, Domains),
+                    ( nth1(I0, Numbers, Ks) -> I = I0, F = 1 ; I = None, F = 0 )
+                ),
+                Tuples),
+        tuples_in([[I1, Found|Values]], Tuples)
+    ;   maplist(has_numbers(Values), Numbers, Bs),
+        sum(Bs, #=, Found),
+        numlist(1, L, Is),
+        I1 in 1..None,
+        scalar_product([None|Is], [Missing|Bs], #=, I1),
+        Missing #= 1 - Found
+    ),
+    Matching = [First|_],
+    append(Matching, [First], Matching1),
+    found_cells(Matching1, Keys, NameCols, I1, Row).
+
+key_variable(key(_, _, Value), V) :-
+    V #= Value.
+
+domain_size(V, S0, S) :-
+    fd_size(V, N),
+    integer(N),
+    S is S0 * N.
+
+domain_values(V, Vs) :-
+    fd_dom(V, Dom),
+    findall(X, ( X in Dom, indomain(X) ), Vs).
+
+has_numbers(Values, Numbers, B) :-
+    foldl(and_equal, Values, Numbers, 1 #= 1, C),
+    B #<==> C.
+
+and_equal(V, K, C, C #/\ V #= K).
+
+% The rows of a lookup that the keys can find, at least one, and the numbers of their keys, all
+% different.
+keyed_rows(Matching0, Keys, Context0, Matching, Numbers) :-
     (   Context0 = Context-_ -> true ; Context = Context0 ),
     include(has_keys(Keys), Matching0, Matching),       % a name the chosen column can't take: never found
     (   Matching == []
@@ -351,16 +416,10 @@ lookup_row(Matching0, Keys, Context0, NameCols, Row) :-
         ( K = [One] -> Shown = [One] ; Shown = K ),
         throw(error(no_single_row(Context, Shown, N), _))
     ;   true
-    ),
-    maplist(arg(3), Keys, Values),                  % not findall/3, which would copy them
-    (   Values = [Value]
-    ->  maplist(only, Numbers, Column),
-        element(I, Column, Value)
-    ;   length(Numbers, L),
-        numlist(1, L, Is),
-        maplist(numbered, Is, Numbers, Tuples),
-        tuples_in([[I|Values]], Tuples)
-    ),
+    ).
+
+% Row's cells are those of the row of Matching numbered I.
+found_cells(Matching, Keys, NameCols, I, Row) :-
     maplist(arg(1), Keys, Positions),
     length(Row, Width),
     numlist(1, Width, Js),

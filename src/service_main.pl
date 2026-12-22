@@ -1,6 +1,8 @@
 /*  swipl src/service_main.pl check MODEL.tm
     swipl src/service_main.pl solve MODEL.tm [SECONDS]
     swipl src/service_main.pl test MODEL.tm SECONDS LABELS   (LABELS a JSON list of strings)
+    swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true or false})
+    swipl src/service_main.pl minizinc-answer MODEL.tm SECONDS FOUND   ({"values": [...]} or {"conflict": [Place...]})
 
     service.pl's dict for MODEL, printed as JSON on one line. Solving stops after SECONDS
     (default 60) with the answer _{status: timeout}.
@@ -15,8 +17,8 @@
 main :-
     current_prolog_flag(argv, [Action, File|Rest]),
     (   Rest = [S|_] -> atom_number(S, Seconds) ; Seconds = 60 ),
-    (   Rest = [_, L] -> atom_json_term(L, Labels, []) ; Labels = [] ),
-    run(Action, File, Seconds, Labels, Dict),
+    (   Rest = [_, L] -> atom_json_dict(L, Data, []) ; Data = [] ),
+    run(Action, File, Seconds, Data, Dict),
     json_write_dict(current_output, Dict, [width(0)]),
     nl.
 
@@ -27,6 +29,13 @@ run(test, File, Seconds, Labels, Dict) :-
           timed_out(File, _{answer: _{status: timeout}, rules_out: null}, Dict)).
 run(solve, File, Seconds, _, Dict) :-
     catch(within(Seconds, solve_model(File, Dict)), out_of_time,
+          timed_out(File, _{answer: _{status: timeout}}, Dict)).
+
+run(minizinc, File, Seconds, Wanted, Dict) :-
+    catch(within(Seconds, minizinc_model(File, Wanted, Dict)), out_of_time,
+          timed_out(File, _{answer: _{status: timeout}}, Dict)).
+run('minizinc-answer', File, Seconds, Found, Dict) :-
+    catch(within(Seconds, minizinc_answer(File, Found, Dict)), out_of_time,
           timed_out(File, _{answer: _{status: timeout}}, Dict)).
 
 % The model as checked, with Answer.

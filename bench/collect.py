@@ -79,21 +79,48 @@ OVERRIDES = {
     "nlp4lp-auto-parts-manufacturer-optimization-2": "production",
 }
 
+# Shorter names for some kept problems, by the name made from the collection's title (candidates),
+# which OVERRIDES and the order in chosen still go by. ACCEPTED, the files and split.json have the short ones.
+NAMES = {
+    "complexor-capacitated-facility-location": "complexor-facility-location",
+    "csplib-balanced-academic-curriculum-problem": "csplib-academic-curriculum",
+    "csplib-bus-driver-scheduling": "csplib-bus-driver",
+    "csplib-warehouse-location-problem": "csplib-warehouse-location",
+    "hakank-coin-puzzle": "hakank-coin",
+    "hakank-conference-timetable-construction": "hakank-conference-timetable",
+    "hakank-equal-vision-puzzle": "hakank-equal-vision",
+    "hakank-five-puzzle": "hakank-five",
+    "hakank-gardner-s-sum-square-problem": "hakank-gardner-sum-square",
+    "hakank-kidney-exchange-optimization": "hakank-kidney-exchange",
+    "hakank-maximum-clique": "hakank-clique",
+    "hakank-maximum-density-still-life": "hakank-still-life",
+    "hakank-minimum-difference-with-unique-digits": "hakank-unique-digits",
+    "hakank-rogo-puzzle": "hakank-rogo",
+    "hakank-ski-assignment-optimization": "hakank-ski-assignment",
+    "hakank-smallest-number-with-persistence-five": "hakank-persistence-five",
+    "nlp4lp-consultant-assignment-optimization": "nlp4lp-consultant-assignment",
+    "nlp4lp-hospital-night-shift-scheduling": "nlp4lp-hospital-night-shift",
+    "nlp4lp-knapsack-problem": "nlp4lp-knapsack",
+    "nlp4lp-seaport-container-management": "nlp4lp-seaport-container",
+    "nlp4lp-traveling-salesman-problem": "nlp4lp-traveling-salesman",
+    "nlp4lp-warehouse-stock-management-2": "nlp4lp-warehouse-stock",
+}
+
 # The candidates read one by one (December 16), each optimum re-solved with an independent CPMpy model:
 # those kept, with their domain, and those left out, with why. Unread problems are in neither;
 # --write takes only the kept ones.
 ACCEPTED = {
-    "hakank-kidney-exchange-optimization": "assignment",
-    "hakank-ski-assignment-optimization": "assignment",
-    "nlp4lp-consultant-assignment-optimization": "assignment",
+    "hakank-kidney-exchange": "assignment",
+    "hakank-ski-assignment": "assignment",
+    "nlp4lp-consultant-assignment": "assignment",
     "optmath-172115": "assignment",
     "optmath-2293": "assignment",
     "optmath-33115": "assignment",
     "optmath-64449": "assignment",
     "optmath-81028": "assignment",
     "optmath-81855": "assignment",
-    "complexor-capacitated-facility-location": "facility",
-    "csplib-warehouse-location-problem": "facility",
+    "complexor-facility-location": "facility",
+    "csplib-warehouse-location": "facility",
     "optmath-130216": "facility",
     "optmath-154767": "facility",
     "optmath-155064": "facility",
@@ -105,8 +132,8 @@ ACCEPTED = {
     "optmath-55399": "facility",
     "optmath-7523": "facility",
     "optmath-92177": "facility",
-    "nlp4lp-seaport-container-management": "inventory",
-    "nlp4lp-warehouse-stock-management-2": "inventory",
+    "nlp4lp-seaport-container": "inventory",
+    "nlp4lp-warehouse-stock": "inventory",
     "optmath-113562": "inventory",
     "optmath-13900": "inventory",
     "optmath-28244": "inventory",
@@ -115,7 +142,7 @@ ACCEPTED = {
     "optmath-13214": "jobshop",
     "optmath-2270": "jobshop",
     "optmath-90031": "jobshop",
-    "nlp4lp-knapsack-problem": "packing",
+    "nlp4lp-knapsack": "packing",
     "optmath-129291": "packing",
     "optmath-131164": "packing",
     "optmath-136395": "packing",
@@ -156,21 +183,21 @@ ACCEPTED = {
     "optmath-37992": "production",
     "optmath-40386": "production",
     "optmath-76132": "production",
-    "hakank-coin-puzzle": "puzzles",
-    "hakank-equal-vision-puzzle": "puzzles",
-    "hakank-five-puzzle": "puzzles",
-    "hakank-gardner-s-sum-square-problem": "puzzles",
+    "hakank-coin": "puzzles",
+    "hakank-equal-vision": "puzzles",
+    "hakank-five": "puzzles",
+    "hakank-gardner-sum-square": "puzzles",
     "hakank-golomb-rulers": "puzzles",
     "hakank-magno-puzzle": "puzzles",
-    "hakank-maximum-clique": "puzzles",
-    "hakank-maximum-density-still-life": "puzzles",
+    "hakank-clique": "puzzles",
+    "hakank-still-life": "puzzles",
     "hakank-maximum-rectangle-area-from-segments": "puzzles",
-    "hakank-minimum-difference-with-unique-digits": "puzzles",
-    "hakank-rogo-puzzle": "puzzles",
+    "hakank-unique-digits": "puzzles",
+    "hakank-rogo": "puzzles",
     "hakank-seam-carving": "puzzles",
-    "hakank-smallest-number-with-persistence-five": "puzzles",
-    "csplib-bus-driver-scheduling": "rostering",
-    "nlp4lp-hospital-night-shift-scheduling": "rostering",
+    "hakank-persistence-five": "puzzles",
+    "csplib-bus-driver": "rostering",
+    "nlp4lp-hospital-night-shift": "rostering",
     "optmath-124534": "rostering",
     "optmath-147764": "rostering",
     "optmath-45718": "rostering",
@@ -178,7 +205,7 @@ ACCEPTED = {
     "optmath-59614": "rostering",
     "optmath-6205": "rostering",
     "optmath-67321": "rostering",
-    "nlp4lp-traveling-salesman-problem": "routing",
+    "nlp4lp-traveling-salesman": "routing",
     "optmath-11602": "routing",
     "optmath-137086": "routing",
     "optmath-158665": "routing",
@@ -188,8 +215,8 @@ ACCEPTED = {
     "optmath-66586": "routing",
     "optmath-81324": "routing",
     "optmath-94055": "routing",
-    "csplib-balanced-academic-curriculum-problem": "scheduling",
-    "hakank-conference-timetable-construction": "scheduling",
+    "csplib-academic-curriculum": "scheduling",
+    "hakank-conference-timetable": "scheduling",
     "optmath-121096": "scheduling",
     "optmath-31786": "scheduling",
     "optmath-49189": "scheduling",
@@ -597,7 +624,7 @@ def chosen(per):
             base = re.sub(r"-\d+$", "", pid.split("-", 1)[1])
             if base not in bases:
                 bases.add(base)
-                kept.append((pid, record))
+                kept.append((NAMES.get(pid, pid), record))
         out[domain] = kept[:per]
     return out
 
@@ -629,18 +656,18 @@ def write(per):
         (TEXTS / domain).mkdir(parents=True, exist_ok=True)
         (GOLD / domain).mkdir(parents=True, exist_ok=True)
         halves = split.setdefault(domain, {"dev": [], "heldout": []})
-        for i, (pid, record) in enumerate(sorted(items)):
+        placed = {half: sum(pid in halves[half] for pid, _ in items) for half in ("dev", "heldout")}
+        for pid, record in sorted(items, key=lambda item: item[0]):
             (TEXTS / domain / f"{pid}.txt").write_text(text_of(record).strip() + "\n")
             gold = {"collection": record["collection"], "source": record["source"], "identifier": record["identifier"],
                     "name": record["name"], "sense": "min" if record["sense"] == "minimization" else "max",
                     "objective": record["objective"]}
             (GOLD / domain / f"{pid}.json").write_text(json.dumps(gold, indent=1, ensure_ascii=False) + "\n")
-            half = "dev" if i % 2 == 0 else "heldout"
-            for h in ("dev", "heldout"):
-                if pid in halves[h] and h != half:
-                    halves[h].remove(pid)
-            if pid not in halves[half]:
+            # a problem stays in its half, whatever its name; a new one goes in the smaller
+            if pid not in halves["dev"] + halves["heldout"]:
+                half = min(("dev", "heldout"), key=placed.get)
                 halves[half].append(pid)
+                placed[half] += 1
         print(f"{domain:12} {len(items)}")
     SPLIT.write_text(json.dumps(split, indent=1, ensure_ascii=False) + "\n")
 

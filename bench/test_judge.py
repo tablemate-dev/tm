@@ -95,6 +95,37 @@ class JudgeTest(unittest.TestCase):
         self.assertFalse(J.ok(judged("min", 3)))
         self.assertFalse(J.ok(judged("max", 2)))
 
+    @unittest.skipIf(J.missing("minizinc"), J.missing("minizinc"))
+    def test_minizinc_answers_like_clpfd(self):
+        # one table, several with chosen names (their numbers), and a conflict
+        for domain, pid in (("scheduling", "chores"), ("packing", "vans"), ("scheduling", "release_tight")):
+            path = MODELS / domain / f"{pid}.tm"
+            mine, theirs = J.export(path, solver="minizinc"), J.export(path)
+            for key in ("status", "objective", "conflict"):
+                self.assertEqual(mine["answer"].get(key), theirs["answer"].get(key), (pid, key))
+            self.assertTrue(J.ok(J.judge(J.problem_of(path), mine)), pid)
+
+    def test_lists_in_cells(self):
+        # a list of one name isn't taken for the row's own name
+        score = judged("scheduling", "chores", ("KNOWN   Chore IN (Laundry, Dishes, Shopping, Cooking)",
+                                                "KNOWN (Chore, Likes) IN ((Laundry, (Dishes)), (Dishes, (Laundry, Cooking)), "
+                                                "(Shopping, (Cooking)), (Cooking, (Dishes)))"))
+        self.assertTrue(J.ok(score), score)
+
+    def test_a_failure_of_minizinc_is_not_the_models(self):
+        path = MODELS / "scheduling" / "chores.tm"
+        problem, real = J.problem_of(path), J._json_of
+        def failing(error):
+            return lambda command, timeout: ({"status": "error", "error": error} if command[0] == "node"
+                                             else real(command, timeout))
+        with patch("bench.judge._json_of", failing("MiniZinc failed: out of memory")):
+            exported = J.export(path, solver="minizinc")
+        self.assertIsNone(RN.feedback(problem, exported))
+        score = J.judge(problem, exported, plan_only=True)
+        self.assertEqual((score["answer_ok"], score["unjudgeable"]), (False, "MiniZinc failed: out of memory"))
+        with patch("bench.judge._json_of", failing("line 9: found no row")):
+            self.assertIn("line 9", RN.feedback(problem, J.export(path, solver="minizinc")))
+
     def test_a_run_records_statistics_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "run"
@@ -103,6 +134,7 @@ class JudgeTest(unittest.TestCase):
             [record] = RN.read_results(out)
             self.assertTrue(RN.correct(record), record)
             self.assertEqual(record["judged"], "plan")
+            self.assertIn("solver clpfd", (out / "config.txt").read_text())
             self.assertIn("| reference | full | scheduling |", (out / "summary.md").read_text())
 
     def test_quoted_unsatisfiable_model_reports_gold_conflict(self):

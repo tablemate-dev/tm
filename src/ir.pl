@@ -401,6 +401,13 @@ column_declaration(part(N, Lined), Column) :-
 column_mistake(Ts, "~w", [Text]) :-
     unbalanced(Ts, Text),
     !.
+column_mistake(Ts, "there is a comma with no value after it: write ~w), not ~w,)", [Text, Text]) :-
+    append(Before, [p(','), p(')')|_], Ts),
+    !,
+    last(Before, T),
+    (   append(_, [p('('), T], Before) -> token_text(T, V), format(atom(Text), "(~w", [V])
+    ;   token_text(T, Text)
+    ).
 column_mistake([id(K), id(A), p(',')|Rest], "several columns that go together have their names in parentheses: \c
                                            ~w (~w, ...) IN ((value, ...), ...)", [K, A]) :-
     memberchk(id('IN'), Rest),
@@ -557,18 +564,15 @@ domain(domain(Table, Tests, Column)) --> source(domain(Table, Tests, Column)).
 
 names([Name|Names]) --> [id(Name)], ( [p(',')] -> names(Names) ; { Names = [] } ).
 
-% Leniency: a comma before the closing parenthesis, as in Python's (2,).
-tuples([Tuple|Tuples]) --> tuple(Tuple), ( [p(',')], tuples(Tuples) -> [] ; optional_comma, { Tuples = [] } ).
+tuples([Tuple|Tuples]) --> tuple(Tuple), ( [p(',')] -> tuples(Tuples) ; { Tuples = [] } ).
 
 % A tuple's values, each a value or a list(Values): see shaped_tuples/4.
 tuple(Values) --> [p('(')], tuple_values(Values), [p(')')].
-tuple_values([V|Vs]) --> tuple_value(V), ( [p(',')], tuple_values(Vs) -> [] ; optional_comma, { Vs = [] } ).
+tuple_values([V|Vs]) --> tuple_value(V), ( [p(',')] -> tuple_values(Vs) ; { Vs = [] } ).
 tuple_value(list([])) --> [p('('), p(')')], !.
 tuple_value(list(Values)) --> tuple(Values), !.
 tuple_value(Value) --> value(Value).
 
-optional_comma --> [p(',')], !.
-optional_comma --> [].
 
 value_list(Values) --> [p('(')], values(Values), [p(')')].
 
@@ -1999,13 +2003,18 @@ block_clause(What, N, Statements, Ctx, Clause) :-
     ->  b_setval(ir_reify, true)
     ;   b_setval(ir_reify, false)
     ),
+    b_setval(ir_strict, true),
+    b_setval(ir_strict_rows, []),
+    b_setval(ir_item_rows, []),
+    b_setval(ir_lookups, 0),
     register(Rows, 'Rows'),
     surface_statements(Statements, Surface0),
     nb_getval(ir_globals, Globals),
     with_globals(Globals, Ctx, Surface0, Surface),
     desugar(Surface, Ctx, Tree),
     statements(Tree, Ctx, Rows, [], Goals),
-    conjunction(Goals, Body),
+    conjunction(Goals, Body0),
+    settle_lookups(Body0, Body),
     b_getval(ir_goal, Goal),
     (   What = constraint(Number)
     ->  (   Goal = none
@@ -2062,8 +2071,9 @@ statement(findone(Alias, Table, Where, Shown), N, Children, Ctx, Rows, Env, Env1
         append(Pre, [Find|Tail], Goals)
     ;   conjunction_of(GivenCs, GivenWhere),
         where(GivenWhere, N, Binding0, Ctx, Env, Pre, Test),
-        lookup(KeyCs, N, Alias, Table, Ctx, Env, Row, Rows, Test, Context, Binding, Lookup),
-        Env1 = [looked_up(Alias), Binding|Env],
+        lookup(KeyCs, N, Alias, Table, Ctx, Env, Row, Rows, Test, Context, Binding, Lookup0),
+        maybe_missing(KeyCs, GivenCs, Alias, Table, Shown, Ctx, Env, Lookup0, Lookup, Founds),
+        Env1 = [founds(Alias, Founds), looked_up(Alias), Binding|Env],
         append(Pre, Lookup, Goals0),
         append(Goals0, Tail, Goals)
     ).
@@ -2096,14 +2106,16 @@ statement(mustbe(Condition), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     (   Condition = alldifferent(_, _, _, _), \+ b_getval(ir_reify, true)
     ->  different_values(Condition, N, Ctx, Rows, Env, Pre, Values),
         Constraint = all_distinct(Values)
-    ;   constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0),
+    ;   ( b_getval(ir_reify, true) -> Strict = false ; Strict = true ),
+        strictly(Strict, constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0)),
         (   b_getval(ir_reify, true) -> Constraint = holds_when(Constraint0) ; Constraint = Constraint0 )
     ),
     conjuncts(Condition, Conjuncts),
     forall(member(C, Conjuncts), not_fixed(C, N, Ctx, Env)),
     append(Pre, [Constraint|Tail], Goals).
 % LOCAL names a value for the statements after it: chosen (a SUM) or given (d.Day + 1).
-statement(let(Name, E), N, Children, Ctx, Rows, Env, [loop(Name, Var, Kind)|Env1], Goals, Tail) :-
+statement(let(Name, E), N, Children, Ctx, Rows, Env, [founds(Name, Founds), loop(Name, Var, Kind)|Env1], Goals, Tail) :-
+    founds(E, Env, Founds),
     no_children(Children, N, 'LOCAL'),
     (   ( memberchk(loop(Name, _, _), Env) ; memberchk(alias(Name, _, _, _), Env) )
     ->  error(N, "~w is already a name here: LOCAL needs a new one", [Name])
@@ -2127,6 +2139,8 @@ statement(optimize(Sense, E), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     no_children(Children, N, Sense),
     fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
     not_fixed(E, N, Ctx, Env),
+    founds(E, Env, Founds),
+    must_have_rows(Founds, N),
     register(Value, 'Objective'),
     Goal =.. [Sense, Value],
     b_setval(ir_goal, Goal),
@@ -2156,6 +2170,149 @@ lookup(KeyCs, N, Alias, Table, Ctx, Env, Row, Rows, Test, Context, alias(Alias, 
     maplist(register_column(Prefix), Map),
     pairs_values(Map, Cells),
     ( Tagged == true -> Found = [Table|Cells] ; Found = Cells ).
+
+% --- lookups through a chosen value that may find no row -------------------------------------
+%
+% trucks[Truck = p.Truck], where p.Truck may be None and trucks has no such row. A test that uses
+% the row's columns then fails: the test, not the requirement it is part of, so that
+% MUSTBE trucks[Truck = p.Truck].Size >= 2 WHENEVER p.Truck <> None says what it reads. Such a row
+% has a Found in the scope, founds(Name, [found(Id, Found, Absent, Shown), ...]), for the row and
+% for a LOCAL computed from it, with those of the rows its keys come from; Found is 1 if there is
+% a row. Where a missing row can only fail the whole requirement (MUSTBE test), or has no meaning
+% (an objective), the row is strict: it must be there, which is lookup_row/5, simpler and stronger.
+% Which one is known at the end of the block (settle_lookups/2): '$lookup' and '$guard' are the
+% goals and conditions still to settle.
+
+% maybe_missing(..., +Goals0, -Goals, -Founds): a lookup that always finds its row stays as it is.
+maybe_missing(KeyCs, GivenCs, Alias, Table, Shown, Ctx, Env, [Find, Lookup], [Find, Goal], Founds) :-
+    founds(KeyCs, Env, KeyFounds),
+    maplist(absent_values(Alias, Table, Ctx, Env), KeyCs, Absents),
+    (   Absents = [[]], GivenCs == []
+    ->  Goal = Lookup,
+        Founds = KeyFounds
+    ;   b_getval(ir_lookups, Id0),
+        Id is Id0 + 1,
+        b_setval(ir_lookups, Id),
+        findall(V, ( member(Vs, Absents), is_list(Vs), member(V, Vs) ), Absent),
+        Goal = '$lookup'(Id, Found, Lookup),
+        Founds = [found(Id, Found, Absent, Shown)|KeyFounds]
+    ).
+
+% The values that the chosen side of a key can take and that its column doesn't have; or unknown.
+absent_values(Alias, Table, Ctx, Env, Key, Absent) :-
+    pattern_equality(Key, Alias, Column, E),
+    table_columns(Table, Ctx, Columns),
+    memberchk(col(Column, given, Domain), Columns),
+    (   E = column(A, C),
+        alias_columns(A, Env, Ctx, Columns2),
+        memberchk(col(C, _, Domain2), Columns2),
+        domain_list(Domain2, Possible),
+        domain_list(Domain, Values)
+    ->  findall(V, ( member(V, Possible), \+ memberchk(V, Values) ), Absent)
+    ;   Absent = unknown
+    ).
+
+domain_list(names(Vs), Vs).
+domain_list(values(Vs), Vs).
+domain_list(range(L, H), Vs) :- integer(L), integer(H), numlist(L, H, Vs).
+
+% founds(+Term, +Env, -Founds): the rows that may be missing among those Term uses itself, not in
+% the conditions inside it, which have their own.
+founds(Term, Env, Founds) :-
+    (   memberchk(founds(_, [_|_]), Env)
+    ->  founds_(Term, Env, [], Founds)
+    ;   Founds = []
+    ).
+
+founds_(Term, _, Fs, Fs) :- \+ compound(Term), !.
+founds_(truth(_), _, Fs, Fs) :- !.
+founds_(aggregate(F, E, _, _, _, _), Env, Fs0, Fs) :- !,
+    ( F == count -> Fs = Fs0 ; founds_(E, Env, Fs0, Fs) ).
+founds_(within(_, E), Env, Fs0, Fs) :- !,
+    founds_(E, Env, Fs0, Fs).
+founds_(alldifferent(_, _, _, _), _, Fs, Fs) :- !.
+founds_(Term, Env, Fs0, Fs) :-
+    ( Term = column(Name, _) ; Term = name(Name) ),
+    !,
+    (   memberchk(founds(Name, Founds), Env)
+    ->  foldl(add_found, Founds, Fs0, Fs)
+    ;   Fs = Fs0
+    ).
+founds_(Term, Env, Fs0, Fs) :-
+    Term =.. [_|Args],
+    foldl(founds_in(Env), Args, Fs0, Fs).
+
+founds_in(Env, Term, Fs0, Fs) :-
+    founds_(Term, Env, Fs0, Fs).
+
+add_found(Found, Fs0, Fs) :-
+    arg(1, Found, Id),
+    (   member(F, Fs0), arg(1, F, Id) -> Fs = Fs0 ; append(Fs0, [Found], Fs) ).
+
+guarded(found(_, Found, _, _), C, '$guard'(Found, C)).
+
+% strictly(+Strict, :Goal): translates with a missing row failing the requirement (true), or only
+% the test that uses it (false).
+strictly(Strict, Goal) :-
+    b_getval(ir_strict, Strict0),
+    b_setval(ir_strict, Strict),
+    call(Goal),
+    b_setval(ir_strict, Strict0).
+
+strict_rows(Founds) :-
+    b_getval(ir_strict_rows, Ids0),
+    findall(Id, member(found(Id, _, _, _), Founds), Ids),
+    append(Ids, Ids0, Ids1),
+    b_setval(ir_strict_rows, Ids1).
+
+% A value that is added up, compared among others or optimized needs its row: with one missing for
+% a value that the column can take, that value would be left out without a word.
+must_have_rows(Founds, N) :-
+    (   member(found(_, _, [V|Vs], Shown), Founds)
+    ->  atomic_list_concat([V|Vs], ', ', Text),
+        error(N, "~w has no row for ~w, a value the solver can choose, so there is no number to \c
+                  use here then: give the table a row for it, with the number that counts \c
+                  (0, say), or leave the value out: FOR x IN t[Col <> ~w]", [Shown, Text, V])
+    ;   strict_rows(Founds)
+    ).
+
+% item_expression(..., -Founds): the expression of an aggregate's item, and the rows of its own
+% lookups that may be missing.
+item_expression(E, N, Ctx, Rows, Env, Pre, Term, Founds) :-
+    b_getval(ir_item_rows, Founds0),
+    b_setval(ir_item_rows, []),
+    fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    b_getval(ir_item_rows, Founds),
+    b_setval(ir_item_rows, Founds0).
+
+% The rows of an item's lookups must be there when the item counts.
+counted_rows(true, Founds, N, []) :- !,
+    must_have_rows(Founds, N).
+counted_rows(Condition, Founds, _, Pre) :-
+    maplist(counted_row(Condition), Founds, Pre).
+
+counted_row(Condition, found(_, Found, _, _), '$counted'(Found, Condition)).
+
+settle_lookups(T, T) :- \+ compound(T), !.
+settle_lookups('$lookup'(Id, Found, Lookup), Goal) :- !,
+    b_getval(ir_strict_rows, Strict),
+    (   memberchk(Id, Strict)
+    ->  Found = 1, Goal = Lookup
+    ;   register(Found, 'Found'),
+        Lookup =.. Parts,
+        append(Parts, [Found], Parts1),
+        Goal =.. Parts1
+    ).
+settle_lookups('$guard'(Found, C0), C) :- !,
+    settle_lookups(C0, C1),
+    ( Found == 1 -> C = C1 ; C = (Found #= 1 #/\ C1) ).
+settle_lookups('$counted'(Found, C0), Goal) :- !,
+    settle_lookups(C0, C),
+    ( Found == 1 -> Goal = true ; Goal = (C #==> Found #= 1) ).
+settle_lookups(T0, T) :-
+    T0 =.. [F|Args0],
+    maplist(settle_lookups, Args0, Args),
+    T =.. [F|Args].
 
 % A test in a lookup's brackets on the row's own chosen column (stops[shop = Butcher]).
 own_choice(Alias, Table, Ctx, C) :-
@@ -2579,27 +2736,35 @@ constraint(and(A, B), N, Ctx, Rows, Env, Pre, CA #/\ CB) :- !,
     constraint(B, N, Ctx, Rows, Env, PB, CB),
     append(PA, PB, Pre).
 constraint(or(A, B), N, Ctx, Rows, Env, Pre, CA #\/ CB) :- !,
-    constraint(A, N, Ctx, Rows, Env, PA, CA),
-    constraint(B, N, Ctx, Rows, Env, PB, CB),
+    strictly(false, constraint(A, N, Ctx, Rows, Env, PA, CA)),
+    strictly(false, constraint(B, N, Ctx, Rows, Env, PB, CB)),
     append(PA, PB, Pre).
 constraint(not(A), N, Ctx, Rows, Env, Pre, #\ CA) :- !,
-    constraint(A, N, Ctx, Rows, Env, Pre, CA).
+    strictly(false, constraint(A, N, Ctx, Rows, Env, Pre, CA)).
+% A test on a row that may be missing (founds/3) fails without it.
+constraint(Test, N, Ctx, Rows, Env, Pre, C) :-
+    test_constraint(Test, N, Ctx, Rows, Env, Pre, C0),
+    founds(Test, Env, Founds),
+    (   b_getval(ir_strict, true)
+    ->  strict_rows(Founds), C = C0
+    ;   foldl(guarded, Founds, C0, C)
+    ).
 % ALLDIFFERENT inside a larger condition, or tested: all_distinct/1 can't be reified.
-constraint(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
+test_constraint(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
     different_values(alldifferent(Col, Alias, Table, Where), N, Ctx, Rows, Env, Pre0, Values),
     register(Holds, 'Different'),
     append(Pre0, [all_different_when(Values, Holds)], Pre).
-constraint(Condition, N, Ctx, _, Env, [Reify], Holds #= 1) :-
+test_constraint(Condition, N, Ctx, _, Env, [Reify], Holds #= 1) :-
     ( Condition = compare(_, _, _) ; Condition = in(_, _) ),
     \+ mentions_chosen(Condition, N, Ctx, Env),
     !,
     test(Condition, N, Ctx, Env, Test),
     register(Holds, 'Holds'),
     Reify = (Test -> Holds = 1 ; Holds = 0).
-constraint(compare(_, key(_), _), N, _, _, _, _, _) :- !,
+test_constraint(compare(_, key(_), _), N, _, _, _, _, _) :- !,
     error(N, "the brackets of DOMAIN(t[...].Col) compare with a value the solver chooses: they take \c
               known values only (a value, a loop variable, or a known column of a row)", []).
-constraint(compare(Op, A, B), N, Ctx, _, Env, Pre, C) :-
+test_constraint(compare(Op, A, B), N, Ctx, _, Env, Pre, C) :-
     ( names_column(A, Ctx, Env, _) ; names_column(B, Ctx, Env, _) ),
     !,
     not_itself(A, B, N),
@@ -2617,14 +2782,14 @@ constraint(compare(Op, A, B), N, Ctx, _, Env, Pre, C) :-
     ),
     append(PA, PB, Pre),
     ( Op == '=' -> C = (TA #= TB) ; C = (TA #\= TB) ).
-constraint(compare(Op, A, B), N, Ctx, Rows, Env, Pre, C) :- !,
+test_constraint(compare(Op, A, B), N, Ctx, Rows, Env, Pre, C) :- !,
     not_itself(A, B, N),
     fd_expression(A, N, Ctx, Rows, Env, PA, TA),
     fd_expression(B, N, Ctx, Rows, Env, PB, TB),
     append(PA, PB, Pre),
     memberchk(Op-FOp, ['='-(#=), '<>'-(#\=), '<'-(#<), '<='-(#=<), '>'-(#>), '>='-(#>=)]),
     C =.. [FOp, TA, TB].
-constraint(in(E, cell(Cell)), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
+test_constraint(in(E, cell(Cell)), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
     list_cell(Cell, N, Ctx, Env, List, Values),
     (   names_column(E, Ctx, Env, Names)
     ->  name_index(E, Names, N, Ctx, Env, Pre0, TE),
@@ -2638,7 +2803,7 @@ constraint(in(E, cell(Cell)), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
     ),
     register(Holds, 'Holds'),
     append(Pre0, [in_list(TE, List, Names, Holds)], Pre).
-constraint(in(E, Set), N, Ctx, _, Env, Pre, TE in Dom) :-
+test_constraint(in(E, Set), N, Ctx, _, Env, Pre, TE in Dom) :-
     names_column(E, Ctx, Env, Names),
     !,
     name_index(E, Names, N, Ctx, Env, Pre, TE),
@@ -2649,7 +2814,7 @@ constraint(in(E, Set), N, Ctx, _, Env, Pre, TE in Dom) :-
         findall(I, ( member(V, Values), nth1(I, Names, V) ), Is),
         clpfd_domain(values(Is), Dom)
     ).
-constraint(in(E, Set), N, Ctx, Rows, Env, Pre, C) :-
+test_constraint(in(E, Set), N, Ctx, Rows, Env, Pre, C) :-
     fd_expression(E, N, Ctx, Rows, Env, Pre, TE),
     (   Set = range(L, H)
     ->  Dom = L..H
@@ -2869,10 +3034,15 @@ fd_expression(Aggregate, N, Ctx, Rows, Env, Pre, Value) :-
 % within(Lookups, E): E with lookups of its own, done for each row or value of an aggregate.
 fd_expression(within(Nodes, E), N, Ctx, Rows, Env, Pre, Term) :-
     within_statements(Nodes, Ctx, Rows, Env, Env1, Goals, PE),
+    append(Own, Env, Env1),
+    founds(E, Own, Founds),
+    b_getval(ir_item_rows, Founds0),
+    append(Founds, Founds0, Founds1),
+    b_setval(ir_item_rows, Founds1),
     fd_expression(E, N, Ctx, Rows, Env1, PE, Term),
     Pre = Goals.
 fd_expression(truth(C), N, Ctx, Rows, Env, Pre, B) :-
-    constraint(C, N, Ctx, Rows, Env, CPre, Constraint),
+    strictly(false, constraint(C, N, Ctx, Rows, Env, CPre, Constraint)),
     register(B, 'Holds'),
     append(CPre, [B #<==> Constraint], Pre).
 fd_expression(extreme(F, Args), N, Ctx, Rows, Env, Pre, Value) :-
@@ -2912,7 +3082,8 @@ aggregate(aggregate(F, E, Alias, '$pair'(Table, Alias2, Table2), Where, _),
             error(N, "~w over rows picked by a chosen value is not supported: its brackets can test \c
                       known columns only", [What])
         ),
-        fd_expression(E, N, Ctx, Rows, Env1, ItemPre, Term),
+        item_expression(E, N, Ctx, Rows, Env1, ItemPre, Term, Founds),
+        must_have_rows(Founds, N),
         conjunction(ItemPre, Goal),
         term_variables(Pair, Own),
         outer_variables(Term-Goal, Env1-Rows, Own, Outer),
@@ -2954,7 +3125,8 @@ aggregate(aggregate(F, E, Alias, Table, Where, _), N, Ctx, Rows, Env, Pre, Value
         register(Value, 'Sum'),
         Goals = [Find, sum_when(Items, Outer, Value)]
     ;   memberchk(F, [max, min]), compound_term(E)
-    ->  fd_expression(E, N, Ctx, Rows, Env1, ItemPre, Term),
+    ->  item_expression(E, N, Ctx, Rows, Env1, ItemPre, Term, Founds),
+        must_have_rows(Founds, N),
         conjunction(ItemPre, Goal),
         term_variables(Row, Own),
         outer_variables(Term-Goal, Env1-Rows, Own, Outer),
@@ -2986,9 +3158,9 @@ split_where(Where, Ctx, Env, GivenWhere, ChosenCs) :-
 % row (see sum_when/3 in the library): the row's term, counted when Condition holds.
 conditional_items(F, E, ChosenCs, N, Ctx, Rows, Env, Row, Test, Find, Items, Outer) :-
     (   F == count
-    ->  Term = 1, PE = []
+    ->  Term = 1, PE = [], Founds = []
     ;   F == sum
-    ->  fd_expression(E, N, Ctx, Rows, Env, PE, Term)
+    ->  item_expression(E, N, Ctx, Rows, Env, PE, Term, Founds)
     ;   upcase_atom(F, What),
         error(N, "~w over rows picked by a chosen value is not supported: its brackets can test \c
                   known columns only", [What])
@@ -2996,9 +3168,10 @@ conditional_items(F, E, ChosenCs, N, Ctx, Rows, Env, Row, Test, Find, Items, Out
     (   ChosenCs == []
     ->  Condition = true, CPre = []
     ;   conjunction_of(ChosenCs, Chosen),
-        constraint(Chosen, N, Ctx, Rows, Env, CPre, Condition)
+        strictly(false, constraint(Chosen, N, Ctx, Rows, Env, CPre, Condition))
     ),
-    append(PE, CPre, ItemPre),
+    counted_rows(Condition, Founds, N, FPre),
+    append([PE, CPre, FPre], ItemPre),
     conjunction(ItemPre, Goal),
     Item = w([], Term, Goal, Condition, Outer),
     term_variables(Row, RowVars),
@@ -3051,14 +3224,15 @@ list_aggregate(F, E, Name, Source, Where, N, Ctx, Rows, Env, Pre, Value) :-
     register(Var, VarName),
     Env1 = [loop(Name, Var, given(Values))|Env],
     (   F == count
-    ->  Term = 1, PE = []
-    ;   fd_expression(E, N, Ctx, Rows, Env1, PE, Term)
+    ->  Term = 1, PE = [], Founds = []
+    ;   item_expression(E, N, Ctx, Rows, Env1, PE, Term, Founds)
     ),
     (   Where == true
     ->  Condition = true, CPre = []
-    ;   constraint(Where, N, Ctx, Rows, Env1, CPre, Condition)
+    ;   strictly(false, constraint(Where, N, Ctx, Rows, Env1, CPre, Condition))
     ),
-    append(PE, CPre, ItemPre),
+    counted_rows(Condition, Founds, N, FPre),
+    append([PE, CPre, FPre], ItemPre),
     conjunction(ItemPre, Goal),
     outer_variables(Term-Goal-Condition, Env-Rows, [Var], Outer),
     Item = w([], Term, Goal, Condition, Outer),

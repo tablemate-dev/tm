@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## Unreleased
+
+- New, playground: a second solver, chosen by **Run**: HiGHS, a mixed-integer solver, through MiniZinc, in the browser. It suits problems that are mostly sums and costs, which CLP(FD) can be too slow for: facility/complexor-facility-location, with no answer in 60 s before, takes about 2 s. CLP(FD) stays the default, and **Test block** and the assistant use it. The plan is checked against every constraint in Prolog. It needs `npm install --prefix web` (`make deps`); the static build has it, and grows from about 5 to 27 MB (the solver is fetched only when used).
+- New: `node src/answer_minizinc.mjs MODEL.tm...`, the command line of that solver: the best plan or a minimal conflict, as `src/answer.pl` prints it, or as JSON (`--json`), within a time limit (`--seconds`). MiniZinc itself needn't be installed.
+- New, benchmark: `--solver minizinc` in `bench.judge` and `bench.run` has HiGHS answer the models, so that a right model isn't counted as wrong because CLP(FD) is too slow for it. CLP(FD) stays the default; the solver is in the run's `config.txt`.
+- Fixed, benchmark: `bench/split.json` had the old names of 22 renamed problems, so `--split` skipped them. routing/nlp4lp-traveling-salesman-problem is now nlp4lp-traveling-salesman. `bench/collect.py` has the new names too, and `--write` keeps each problem in its half.
+- Fixed, benchmark: a model with lists in its cells couldn't be judged ("Type error: `atom' expected"). When CLP(FD) ran out of time, the best plan so far could be taken for the best one, or "no plan" reported; it is now no answer.
+- Fixed: facility/complexor-facility-location had each facility supply every customer zone (`Amount IN 1..144`, now `0..144`).
+- A comma before a closing parenthesis, `(2,)`, read in 0.4.0, is an error again, which shows what to write: a list of one is `(2)`.
+- `docs/language.md` (the LLM's prompt): a new idiom, "At most one, or none": a table of the allowed pairs, with a 0..1 choice. The tutorial says what to watch for with a `None` among a column's names.
+- Fixed: a lookup through a chosen value (`trucks[Truck = p.Truck].Size`) ruled out the values with no row in the table, wherever it was used, so `MUSTBE trucks[Truck = p.Truck].Size >= 2 WHENEVER p.Truck <> None` never let `p.Truck` be `None`. Now only the test that uses the missing row fails.
+- Changed: such a lookup in a sum, a `MAX` or `MIN`, or an objective is an error if a value that the solver can choose has no row; it was ruled out silently. Give the table a row for it, or leave it out with `FOR x IN t[Col <> None]`.
+
 ## 0.4.0 (2026-12-22)
 
 - New: lists in the cells of a `KNOWN` column, `KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B)))`, used after `IN` or `NOT IN`: `COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need`, `MUSTBE p.Car IN p.Likes`. An inner tuple is a list when the tuple has one item per column; otherwise it only groups values, as before.

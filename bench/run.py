@@ -3,6 +3,7 @@
     python -m bench.run --task constraints --trials 10    the LLM gets the table and writes the rest
     python -m bench.run --task full --trials 10           the LLM also designs the table
     python -m bench.run --models reference                the references: checks the harness
+    python -m bench.run --solver minizinc ...             the models solved by HiGHS, not CLP(FD)
     python -m bench.run --report bench/results/RUN        the summary table of a run
 
 The protocol: gemma4:12b through Ollama, thinking off; a prompt with the language (the same text
@@ -126,12 +127,12 @@ def reference_reply(problem, task):
 
 # --- attempts ----------------------------------------------------------------------------
 
-def evaluate(problem, text):
+def evaluate(problem, text, solver="clpfd"):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / problem.domain / f"{problem.id.replace('-', '_')}.tm"
         path.parent.mkdir()
         path.write_text(text)
-        return J.export(path)
+        return J.export(path, solver=solver)
 
 
 def feedback(problem, exported):
@@ -144,7 +145,7 @@ def feedback(problem, exported):
 _SCORES = ("answer_ok", "plan_ok", "optimal", "objective_ok", "unjudgeable")
 
 
-def attempt(client, problem, task, rounds):
+def attempt(client, problem, task, rounds, solver="clpfd"):
     messages = [{"role": "user", "content": prompt(problem, task)}]
     usage = {"prompt_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0}
     first, final = None, None
@@ -159,7 +160,7 @@ def attempt(client, problem, task, rounds):
         if code is None:
             message = "I found no code block in your reply. Reply with only the model, in one ``` code block."
         else:
-            exported = evaluate(problem, assemble(problem, task, code))
+            exported = evaluate(problem, assemble(problem, task, code), solver)
             message = feedback(problem, exported)
             if exported.get("status") == "ok":
                 if round_ == 0:
@@ -212,7 +213,7 @@ def read_results(out):
         return [{k: _value(k, row[k]) for k in FIELDS} for row in csv.DictReader(f)]
 
 
-def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None):
+def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None, solver="clpfd"):
     out.mkdir(parents=True, exist_ok=True)
     problems = [p for d in domains for p in G.load_all(d, ids)]
     if split:
@@ -220,7 +221,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
     if task == "constraints":                       # it gives the reference's table: collections' problems have none
         problems = [p for p in problems if not isinstance(p, G.AnswerProblem)]
     config = (f"models {' '.join(models)}; task {task}; domains {' '.join(domains)}; problems {' '.join(ids or ['all'])}; "
-              f"split {split or 'both'}; trials {trials}; rounds {rounds}; thinking {'on' if think else 'off'}; "
+              f"split {split or 'both'}; trials {trials}; rounds {rounds}; solver {solver}; thinking {'on' if think else 'off'}; "
               f"started {datetime.now().isoformat(timespec='seconds')}")
     (out / "config.txt").write_text(config + "\n")
     results = out / "results.csv"
@@ -239,7 +240,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
                     client = LLM.Scripted(lambda messages, p=p: reference_reply(p, task), model="reference")
                 else:
                     client = LLM.Ollama(model, seed=trial, think=think)
-                record = attempt(client, p, task, rounds)
+                record = attempt(client, p, task, rounds, solver)
                 record = {"model": model, "task": task, "domain": p.domain, "problem": p.id, "trial": trial, **record}
                 with results.open("a", newline="") as f:
                     csv.writer(f).writerow([_cell(record.get(k)) for k in FIELDS])
@@ -289,15 +290,19 @@ def main(argv=None):
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--think", choices=["on", "off"], default="off")
+    ap.add_argument("--solver", choices=J.SOLVERS, default="clpfd",
+                    help="what answers the models: CLP(FD), or HiGHS through MiniZinc")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--report", type=Path)
     args = ap.parse_args(argv)
     if args.report:
         print(report(args.report))
         return 0
+    if J.missing(args.solver):
+        ap.error(J.missing(args.solver))
     out = args.out or RESULTS / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     run(args.models, args.task, args.domains, args.problems, args.trials, args.rounds, out, think=args.think == "on",
-        split=args.split)
+        split=args.split, solver=args.solver)
     print(f"results in {out}")
     return 0
 

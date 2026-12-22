@@ -5,6 +5,7 @@
   "type": "module",
   "description": "The playground's static build: SWI-Prolog in the browser (swipl-wasm). Build with python -m web.build.",
   "dependencies": {
+    "minizinc": "4.6.1",
     "swipl-wasm": "8.3.1"
   }
 }

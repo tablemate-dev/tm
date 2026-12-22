@@ -5,6 +5,7 @@
 // would be left out (or read precomputed answers).
 
 import { shapeTest, testedLabels } from "./testing.mjs";
+import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
 async function json(response) {
     const data = await response.json().catch(() => ({}));
@@ -64,6 +65,13 @@ export const solver = {
     },
     async solve(model, signal) {
         return json(await post("/api/solve", { model }, signal));
+    },
+    // The same answer from MiniZinc, in the page (minizinc.mjs), when config.minizinc says it is there.
+    async solveMiniZinc(model, signal) {
+        return solveWithMiniZinc(model, {
+            model: async (text, keep, goal, s) => json(await post("/api/minizinc", { model: text, keep, goal }, s)),
+            answer: async (text, found, s) => json(await post("/api/minizinc-answer", { model: text, found }, s)),
+        }, loadMiniZinc, signal);
     },
     // A model with the blocks being tested ({kind, label, holds}): whether it reads, and what the
     // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3).

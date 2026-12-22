@@ -277,7 +277,7 @@ def rows_of(exported, values_by_id):
                 if name in names and isinstance(value, int) and 1 <= value <= len(names[name]):
                     value = G.normal(str(names[name][value - 1]))     # a chosen name, by its number
                 cells.append((name, value))
-            else:
+            elif not isinstance(cell, list):        # a list doesn't name the row
                 value = cell if isinstance(cell, int) else G.normal(str(cell))
                 given.append(value)
                 if name:

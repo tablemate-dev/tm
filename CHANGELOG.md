@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
-## Unreleased
+## 0.4.0 (2026-12-22)
 
 - New: lists in the cells of a `KNOWN` column, `KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B)))`, used after `IN` or `NOT IN`: `COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need`, `MUSTBE p.Car IN p.Likes`. An inner tuple is a list when the tuple has one item per column; otherwise it only groups values, as before.
 - New: `KNOWN` or `UNKNOWN Col IN DOMAIN(t[...].Col2)`, the values of a known column of another table. That table, or the one that `ROWS ... OF t` reads, may now come after.

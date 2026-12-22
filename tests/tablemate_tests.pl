@@ -594,13 +594,61 @@ test(values_that_are_mistakes_are_still_errors) :-
 
 test(in_domain_in_a_condition_points_to_count) :-
     forall(member(S-E, ["MUSTBE t[P = p, C = c].X = 0 WHENEVER c NOT IN DOMAIN(likes[P = p].C)"-"COUNT(likes[..., C = c]) = 0",
-                        "MUSTBE t[P = p, C = c].X = 0 WHENEVER c IN DOMAIN(likes.C)"-"COUNT(likes[C = c]) >= 1",
-                        "MUSTBE COUNT(t[C IN DOMAIN(likes.C), X = 1]) = 0"-"GLOBAL name = DOMAIN(...)"]),
+                        "MUSTBE t[P = p, C = c].X = 0 WHENEVER c IN DOMAIN(likes.C)"-"COUNT(likes[C = c]) >= 1"]),
            (   format(string(Text), "TABLE t\n  KNOWN P IN 1..2\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
                                      TABLE likes\n  KNOWN (P, C) IN ((1, 1), (2, 2))\nCONSTRAINT \"r\"\n\c
                                        FOREACH p IN 1..2\n  FOREACH c IN 1..2\n  ~w\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
+           )).
+
+% Col IN DOMAIN(...) in brackets: the values are worked out before the search, for each value of the
+% loop. serves: region 1 by a and b, 2 by c, 3 by nobody (it has no row), 4 is no region.
+in_domain_model(Block, Text) :-
+    format(string(Text), "TABLE f\n  KNOWN (ID, N) IN ((a, 1), (b, 2), (c, 3))\n  UNKNOWN X IN 0..1\n\c
+                          TABLE regions\n  KNOWN (R, Need) IN ((1, 1), (2, 1), (3, 0))\n\c
+                          TABLE serves\n  KNOWN (R, F, W) IN ((1, a, 5), (1, b, 6), (2, c, 7), (4, a, 8))\n\c
+                          TABLE z\n  KNOWN Z IN 1..1\n  UNKNOWN By IN (a, b, c)\n  UNKNOWN Num IN 1..3\n\c
+                          CONSTRAINT \"r\"\n  ~w\n", [Block]).
+
+% f has 8 plans and z 9.
+test(in_domain_in_brackets) :-
+    forall(member(S-N,
+                  ["FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = r.R].F), X = 1]) >= r.Need"-27,
+                   "FOREACH r IN regions\n  MUSTBE SUM(f[ID IN DOMAIN(serves[R = r.R].F)].X) >= r.Need"-27,
+                   "FOREACH r IN DOMAIN(regions.R)\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = r].F), X = 1]) <= 1"-54,
+                   "FOREACH r IN 1..2\n  MUSTBE COUNT(f[ID NOT IN DOMAIN(serves[R = r].F), X = 1]) = 0"-9,
+                   "FOREACH r IN 3..3\n  MUSTBE COUNT(f[ID NOT IN DOMAIN(serves[R = r].F), X = 1]) = 0"-9,
+                   "FOREACH r IN regions\n  FOREACH x IN f[ID IN DOMAIN(serves[R = r.R, W > r.R + 4].F)]\n  MUSTBE x.X = 1"-18,
+                   "FOREACH r IN regions[R = 2]\n  MUSTBE f[ID IN DOMAIN(serves[R = r.R].F)].X = 1"-36,
+                   "MUSTBE COUNT(f[ID IN DOMAIN(serves[R = 1].F), X = 1]) = 2"-18,
+                   "MUSTBE COUNT(f[ID IN DOMAIN(serves.F), X = 1]) = 3"-9,
+                   "MUSTBE COUNT(f[ID IN DOMAIN(serves[R = 3].F), X = 1]) = 0"-72,
+                   "MUSTBE SUM(COUNT(f[ID IN DOMAIN(serves[R = r.R].F), X = 1]) FOR r IN regions) = 3"-9,
+                   "FOREACH x IN f\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R IN DOMAIN(serves[W = 5].R)].F), X = 1]) = 0"-18,
+                   % a chosen column: of names, of numbers
+                   "FOREACH r IN regions[R <= 2]\n  MUSTBE COUNT(z[By IN DOMAIN(serves[R = r.R].F)]) = 2 - r.R"-48,
+                   "FOREACH r IN regions[R = 1]\n  MUSTBE COUNT(z[By NOT IN DOMAIN(serves[R = r.R].F)]) = 1"-24,
+                   "FOREACH x IN f\n  MUSTBE COUNT(z[Num IN DOMAIN(f[ID = x.ID].N)]) = 0 WHENEVER x.X = 1"-36]),
+           (   in_domain_model(S, Text),
+               ir_error(Text, Message),
+               assertion(S-Message == S-none),
+               ir_plans(Text, Plans),
+               assertion(S-Plans == S-N)
+           )).
+
+test(in_domain_in_brackets_errors) :-
+    forall(member(S-E,
+                  ["FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = r.R].G), X = 1]) = 1"-"no column G",
+                   "FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[S = r.R].F), X = 1]) = 1"-"no column S",
+                   "FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(served[R = r.R].F), X = 1]) = 1"-"no table",
+                   "FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = r.R, F = aa].F), X = 1]) = 1"-"aa is not a value of F",
+                   "FOREACH x IN f\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = x.X].F), X = 1]) = 1"-"a value the solver chooses",
+                   "FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(z[Z = r.R].By), X = 1]) = 1"-"By is chosen by the solver",
+                   "FOREACH r IN regions\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[F < r.R].F), X = 1]) = 1"-"F is a column of names"]),
+           (   in_domain_model(S, Text),
+               ir_error(Text, Message),
+               assertion(( Message \== none, contains(Message, E) -> true ; format("~w: ~w~n", [S, Message]), fail ))
            )).
 
 test(abs_is_the_absolute_value) :-

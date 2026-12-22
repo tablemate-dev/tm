@@ -32,14 +32,14 @@
 :- use_module(library(pairs)).
 
 check_model(File, Dict) :-
-    catch(checked(File, _, Dict), Error, error_dict(Error, Dict)).
+    catch(checked(File, _, Dict), Error, failed(Error, Dict)).
 
 solve_model(File, Dict) :-
     catch(( checked(File, M, Dict0),
             answer(M, Dict0.tables, Answer0),
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
-          Error, error_dict(Error, Dict)).
+          Error, failed(Error, Dict)).
 
 test_model(File, Labels, Dict) :-
     catch(( solve_model(File, Dict0),
@@ -50,7 +50,14 @@ test_model(File, Labels, Dict) :-
             ;   RulesOut = null
             ),
             Dict = Dict0.put(rules_out, RulesOut) ),
-          Error, error_dict(Error, Dict)).
+          Error, failed(Error, Dict)).
+
+% out_of_time is the caller's (service_main.pl's limit), not an error of the model.
+failed(out_of_time, _) :-
+    !,
+    throw(out_of_time).
+failed(Error, Dict) :-
+    error_dict(Error, Dict).
 
 checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
                    objective_text: ObjectiveText, answer_tables: AnswerTables}) :-

@@ -64,14 +64,14 @@ Every requirement needs a `CONSTRAINT` block with its exact text, without its nu
 
 ## Lookups
 
-A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)` or `Col IN 1..3`, where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
+A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
 
 | form | value |
 |---|---|
 | `t[...].Col` | the row's value of `Col`, when the lookup is used as one value: it must match exactly one row |
 | `t.Col` | the column, all rows |
 | `DOMAIN(t.Col)` | the values the column can take: the different values of a known column, the declared values of an unknown one |
-| `DOMAIN(t[...].Col)` | the values of a known column in the rows the lookup picks (its tests on known columns, with fixed values) |
+| `DOMAIN(t[...].Col)` | the values of a known column in the rows the lookup picks (its tests on known columns, with fixed values; in a lookup's brackets, also with a loop variable or a known column of a row: `COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`) |
 
 ## Statements
 

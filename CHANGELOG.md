@@ -5,8 +5,13 @@ Versions follow [Semantic Versioning](https://semver.org/). While the major numb
 ## Unreleased
 
 - Fixed: in the brackets of a `SUM` or `COUNT`, a loop's value with no row in the table counts as nothing, where it was an error ("0 is not a value of Participant"): `MUSTBE ... WHENEVER COUNT(interest[Participant = p, Car = c]) = 0` works for a participant with no interests. A name that no table has, a value written in the brackets, and a loop none of whose values is in the column are still errors.
-- The error for `x IN DOMAIN(...)` or `x NOT IN DOMAIN(...)` in a condition shows the `COUNT` to write instead; in a lookup's brackets, it points to a `GLOBAL`.
-- New reference: assignment/optmath-172115.
+- The error for `x IN DOMAIN(...)` or `x NOT IN DOMAIN(...)` in a condition shows the `COUNT` to write instead.
+- New: `Col IN DOMAIN(t[...].Col2)` and `NOT IN DOMAIN(...)` in a lookup's brackets, where the `DOMAIN`'s own tests may use loop variables and known columns of rows: `COUNT(facilities[ID IN DOMAIN(serves[Region = r.Region].Facility), Active = 1]) >= r.Required`. Lists that differ from row to row go in a table of pairs.
+- Fixed: a block that the translator failed on without an error was left out, and the model solved without it; it is now an error.
+- New references: assignment/optmath-172115, facility/optmath-154767.
+- Playground: **Run** becomes **Stop** while a model runs, and **Test block** becomes **Stop test**. Stopping, or opening another model, ends the solver at once: the server kills its `swipl` when the page drops the request, the static build restarts its worker.
+- Fixed: the 60 s limit didn't hold for a model with an objective. CLP(FD)'s optimization catches the time-out itself: with no plan found yet, the search went on for a conflict with no limit; with one found, that plan was shown as the best one, even if it wasn't. Both now give "no answer in time".
+- Fixed, static build: a check made during a long run could end the run after 20 s; calls to the solver now wait for each other.
 
 ## 0.2.0 (2026-12-21)
 

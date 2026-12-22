@@ -51,6 +51,7 @@ export const llm = {
     },
 };
 
+// solve and test take an AbortSignal: aborted, they throw an AbortError and the solver stops.
 export const solver = {
     // Resolves when the solver can take a model (the server's is always there).
     async ready() {},
@@ -61,13 +62,13 @@ export const solver = {
     async check(model) {
         return json(await post("/api/check", { model }));
     },
-    async solve(model) {
-        return json(await post("/api/solve", { model }));
+    async solve(model, signal) {
+        return json(await post("/api/solve", { model }, signal));
     },
     // A model with the blocks being tested ({kind, label, holds}): whether it reads, and what the
     // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3).
-    async test(model, blocks) {
-        return shapeTest(await json(await post("/api/test", { model, labels: testedLabels(blocks) })), blocks);
+    async test(model, blocks, signal) {
+        return shapeTest(await json(await post("/api/test", { model, labels: testedLabels(blocks) }, signal)), blocks);
     },
 };
 

@@ -460,7 +460,8 @@ integer(I) --> [p('-'), int(I0)], { I is -I0 }.
 % Column), values(Vs), range(L, H); and in expressions sel(Table, Tests) for t[tests], get(Sel,
 % Column) for t[tests].Column, column(Name, Column) for r.Column (a row) or t.Column (a table),
 % comp(F, E, [Var-Source, ...]) for F(e FOR v IN source, ...), short(F, Args) for F(e, ...).
-% A test in brackets is compare(Op, col(Column), E), in(col(Column), Set) or its not(...).
+% A test in brackets is compare(Op, col(Column), E), in(col(Column), Set) or its not(...), where
+% Set may also be a domain(Table, Tests, Column).
 % desugar/3 then turns them into the translation's statements (see below).
 
 surface_statements([], []).
@@ -488,13 +489,9 @@ unreadable(N, Ts) :-
     ->  error(N, "cannot read `~w`: WHENEVER ends a MUSTBE, not a LOCAL. For a value that depends \c
                   on a condition, a condition in parentheses is 1 or 0: LOCAL v = a * (c) + b * (NOT c)",
               [Text])
-    ;   in_domain_of(Ts, Before, Shown, Op, Count)
-    ->  (   inside_brackets(Before)
-        ->  error(N, "cannot read `~w`: in brackets, IN takes a list, a range or a GLOBAL: name the \c
-                      values first, GLOBAL name = DOMAIN(...), then write ~w name", [Text, Op])
-        ;   error(N, "cannot read `~w`: in a condition, IN takes a list, a range or a GLOBAL, not a \c
-                      DOMAIN. Count the rows instead: ~w ~w", [Text, Shown, Count])
-        )
+    ;   in_domain_of(Ts, Shown, Count)
+    ->  error(N, "cannot read `~w`: in a condition, IN takes a list, a range or a GLOBAL, not a \c
+                  DOMAIN. Count the rows instead: ~w ~w", [Text, Shown, Count])
     ;   bare_test(Ts, Table, Value)
     ->  error(N, "cannot read `~w`: in brackets, each test names the column it tests: \c
                   write ~w[Col = ~w], not ~w[~w]", [Text, Table, Value, Table, Value])
@@ -535,15 +532,16 @@ bare_test(Ts, Table, Value) :-
     last_table(Before, Table),
     !.
 
-% x IN DOMAIN(t[...].Col), or NOT IN, as a condition or a test (not a loop's source): the COUNT
+% x IN DOMAIN(t[...].Col), or NOT IN, as a condition (not a loop's source or a test): the COUNT
 % that says it, COUNT(t[..., Col = x]), and what to compare it with.
-in_domain_of(Ts, Before, Shown, Op, Count) :-
+in_domain_of(Ts, Shown, Count) :-
     append(Before0, [id('IN'), id('DOMAIN'), p('('), id(Table)|After], Ts),
     \+ ( append(_, [id(Loop), id(_)], Before0), memberchk(Loop, ['FOR', 'FOREACH']) ),
     (   append(Before, [id('NOT')], Before0)
-    ->  Op = 'NOT IN', Count = '= 0'
-    ;   Before = Before0, Op = 'IN', Count = '>= 1'
+    ->  Count = '= 0'
+    ;   Before = Before0, Count = '>= 1'
     ),
+    \+ inside_brackets(Before),
     (   append(_, [id(Row), p('.'), id(C)], Before) -> format(atom(X), "~w.~w", [Row, C])
     ;   append(_, [id(X)], Before) -> true
     ;   X = value
@@ -638,9 +636,12 @@ tests([]) --> [].
 tests([T|Ts]) --> lookup_test(T), ( [p(',')] -> tests1(Ts) ; { Ts = [] } ).
 tests1([T|Ts]) --> lookup_test(T), ( [p(',')] -> tests1(Ts) ; { Ts = [] } ).
 
-lookup_test(not(in(col(C), Set))) --> [id(C), id('NOT'), id('IN')], !, set(Set).
-lookup_test(in(col(C), Set)) --> [id(C), id('IN')], !, set(Set).
+lookup_test(not(in(col(C), Set))) --> [id(C), id('NOT'), id('IN')], !, test_set(Set).
+lookup_test(in(col(C), Set)) --> [id(C), id('IN')], !, test_set(Set).
 lookup_test(compare(Op, col(C), E)) --> [id(C)], comparison_operator(Op), expression(E).
+
+test_set(domain(Table, Tests, Column)) --> source(domain(Table, Tests, Column)), !.
+test_set(Set) --> set(Set).
 
 aggregate_function('SUM', sum).
 aggregate_function('COUNT', count).
@@ -916,6 +917,7 @@ passes(Test, Names, Row, N, Ctx, Scope) :-
     ;   Test = in(col(C), Set)
     ->  cell(C, Names, Row, N, V),
         (   Set = range(L, H) -> integer(V), between(L, H, V)
+        ;   Set = domain(T, Ts, D) -> domain_values(T, Ts, D, N, Ctx, Scope, Vs), memberchk(V, Vs)
         ;   set_values(Set, N, Ctx, Vs), memberchk(V, Vs)
         )
     ;   Test = compare(Op, col(C), E),
@@ -968,8 +970,86 @@ tests_where(Tests, Var, N, Ctx, Scope, Pre, Where) :-
 
 test_where(Var, N, Ctx, Scope, compare(Op, col(C), E), compare(Op, column(Var, C), E1), P0, P) :-
     desugar_expr(E, N, Ctx, Scope, P0-P, E1).
+test_where(Var, N, Ctx, Scope, in(col(C), domain(Table, Tests, Column)), Where, P0, P) :- !,
+    in_domain_where(column(Var, C), Table, Tests, Column, N, Ctx, Scope, Where, P0, P).
 test_where(Var, _, _, _, in(col(C), Set), in(column(Var, C), Set), P, P).
-test_where(Var, _, _, _, not(in(col(C), Set)), not(in(column(Var, C), Set)), P, P).
+test_where(Var, N, Ctx, Scope, not(in(col(C), Set)), not(Where), P0, P) :-
+    test_where(Var, N, Ctx, Scope, in(col(C), Set), Where, P0, P).
+
+% Cell IN DOMAIN(Table[Tests].Column), in brackets. The rows of Table are known here, so its values
+% are listed. A test with a value of a loop or a row (Region = r.Region) is known only when that
+% loop runs: each value its column has then gives a case, r.Region = 1 with the values listed for
+% 1, or r.Region = 2 with those for 2... The case's value is a key(V), as it need not be one of
+% r.Region's.
+in_domain_where(Cell, Table, Tests, Column, N, Ctx, Scope, Where, P0, P) :-
+    foldl(domain_test(N, Ctx, Scope), Tests, Tests1, P0, P),
+    partition(moving_test(Scope), Tests1, Moving, Fixed),
+    (   Moving == []
+    ->  domain_values(Table, Fixed, Column, N, Ctx, Scope, Values),
+        listed(Cell, Values, Where)
+    ;   domain_values(Table, [], Column, N, Ctx, Scope, _),        % its errors: no such table or column
+        table_columns(Table, Ctx, Columns),
+        (   memberchk(col(Column, given, _), Columns)
+        ->  true
+        ;   error(N, "DOMAIN(~w[...].~w): ~w is chosen by the solver, so the rows don't fix its values",
+                  [Table, Column, Column])
+        ),
+        forall(member(T, Fixed), known_name(T, Columns, N, Ctx)),
+        nb_getval(ir_rows, AllRows),
+        memberchk(Table-Rows, AllRows),
+        findall(C, member(col(C, _, _), Columns), Names),
+        findall(Keys-V,
+                (   member(Row, Rows),
+                    forall(member(T, Fixed), passes(T, Names, Row, N, Ctx, Scope)),
+                    maplist(moving_key(Names, Row, N), Moving, Keys),
+                    cell(Column, Names, Row, N, V)
+                ),
+                Pairs),
+        pairs_keys(Pairs, Keys0),
+        list_to_set(Keys0, KeySet),
+        maplist(domain_case(Cell, Moving, Pairs), KeySet, Cases),
+        any_of(Cases, Where)
+    ).
+
+domain_test(N, Ctx, Scope, compare(Op, C, E), compare(Op, C, E1), P0, P) :- !,
+    desugar_expr(E, N, Ctx, Scope, P0-P, E1).
+domain_test(_, _, _, Test, Test, P, P).
+
+moving_test(Scope, compare(_, _, E)) :-
+    E \= int(_),
+    \+ ( E = name(V), \+ memberchk(_-V, Scope) ).
+
+% A name written in DOMAIN's brackets that no table has is a typo.
+known_name(compare('=', col(C), name(V)), Columns, N, Ctx) :-
+    memberchk(col(C, _, Domain), Columns),
+    Ctx = ctx(Tables, _),
+    \+ value_somewhere(V, Tables),
+    !,
+    b_setval(ir_counting, false),
+    check_values([V], C, Domain, N, Ctx).
+known_name(_, _, _, _).
+
+moving_key(Names, Row, N, compare(Op, col(C), E), V) :-
+    cell(C, Names, Row, N, V),
+    (   ( memberchk(Op, ['=', '<>']), \+ ( E = op(_, _, _) ; E = neg(_) ; E = abs(_) ) ; integer(V) )
+    ->  true
+    ;   error(N, "~w is a column of names: compare it with = or <> and a name", [C])
+    ).
+
+domain_case(Cell, Moving, Pairs, Keys, Case) :-
+    findall(V, member(Keys-V, Pairs), Vs),
+    list_to_set(Vs, Values),
+    maplist([compare(Op, _, E), Key, compare(Op, key(Key), E)]>>true, Moving, Keys, Tests),
+    listed(Cell, Values, In),
+    append(Tests, [In], Cs),
+    conjunction_of(Cs, Case).
+
+listed(_, [], compare('=', int(0), int(1))) :- !.             % no value: never
+listed(Cell, Values, in(Cell, values(Values))).
+
+any_of([], Never) :- listed(_, [], Never).
+any_of([C], C) :- !.
+any_of([C|Cs], or(C, Rest)) :- any_of(Cs, Rest).
 
 desugar_statement(let(Name, sel(Table, Tests)), N, Ctx, Scope, [row-Name|Scope], Pre,
                   findone(Name, Table, Where, Shown)) :-
@@ -1343,7 +1423,12 @@ translate(Declarations, Clauses) :-
     nb_setval(ir_globals, Globals),
     findall(Result,
             (   member(block(BN, What, Statements), Declarations),
-                catch(( block_clause(What, BN, Statements, Ctx, Clause), Result = clause(Clause) ),
+                catch((   block_clause(What, BN, Statements, Ctx, Clause)
+                      *-> Result = clause(Clause)
+                      ;   % never leave a block out in silence: the model would be solved without it
+                          error(BN, "this block could not be translated: a fault of tablemate, not \c
+                                     necessarily of the model. Try writing it another way", [])
+                      ),
                       ir_error(Line, Message),
                       Result = error(Line, Message))
             ),
@@ -1448,6 +1533,8 @@ row_number(Names, Row, N, E, V) :-
 % A test in ROWS ... OF t[tests], on a source row.
 row_passes(not(T), Names, Row, N, Sets) :- !,
     \+ row_passes(T, Names, Row, N, Sets).
+row_passes(in(_, domain(_, _, _)), _, _, N, _) :- !,
+    error(N, "the brackets of ROWS ... OF t[...] take a list, a range or a GLOBAL after IN, not a DOMAIN", []).
 row_passes(in(col(C), Set), Names, Row, N, Sets) :- !,
     row_value(Names, Row, N, name(C), V),
     (   Set = range(L, H) -> integer(V), between(L, H, V)
@@ -2106,6 +2193,7 @@ closest(V, Atoms, Close) :-
 % given_value(+Expression, ..., -Term, -Values): Term computes a value given before the search
 % (with is/2 if it is arithmetic); Values lists the values it can take, or is any.
 given_value(int(I), _, _, _, I, [I]).
+given_value(key(V), _, _, _, V, any).           % a DOMAIN's value (in_domain_where/10)
 given_value(name(Name), N, _, Env, Term, Values) :-
     (   memberchk(loop(Name, Var, Kind), Env)
     ->  (   Kind = given(Values)
@@ -2238,6 +2326,9 @@ constraint(Condition, N, Ctx, _, Env, [Reify], Holds #= 1) :-
     test(Condition, N, Ctx, Env, Test),
     register(Holds, 'Holds'),
     Reify = (Test -> Holds = 1 ; Holds = 0).
+constraint(compare(_, key(_), _), N, _, _, _, _, _) :- !,
+    error(N, "the brackets of DOMAIN(t[...].Col) compare with a value the solver chooses: they take \c
+              known values only (a value, a loop variable, or a known column of a row)", []).
 constraint(compare(Op, A, B), N, Ctx, _, Env, Pre, C) :-
     ( names_column(A, Ctx, Env, _) ; names_column(B, Ctx, Env, _) ),
     !,

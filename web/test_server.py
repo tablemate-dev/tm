@@ -1,8 +1,12 @@
 """The web server: .venv/bin/python -m unittest web.test_server"""
+import http.client
 import json
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -85,6 +89,42 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((none["answer"]["status"], none["answer"]["conflict"]), ("unsat", ["x late"]))
         error = test('CONSTRAINT "z"\n  MUSTBE u.B = 1\n', "z")
         self.assertEqual((error["status"], error["line"]), ("error", 5))
+
+    # 12 rows with different values among 11: no plan, but it takes CLP(FD) far too long to say so.
+    ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT "different"\n  FOREACH x IN t\n' \
+              '  FOREACH y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE "low"\n  MINIMIZE SUM(t.B)\n'
+    # Plans are found at once, but not the best one (a knapsack of 40 things).
+    LONG = 'TABLE t\n  KNOWN (A, W, V) IN (' + ", ".join(f"({i}, {37 + i * 17 % 41}, {40 + i * 23 % 43})" for i in range(1, 41)) + \
+           ')\n  UNKNOWN B IN 0..1\nCONSTRAINT "weight"\n  MUSTBE SUM(t.W * t.B) <= 900\nOBJECTIVE "value"\n  MAXIMIZE SUM(t.V * t.B)\n'
+
+    def test_the_time_limit_holds_with_an_objective(self):
+        """labeling/2 swallows call_with_time_limit/2's exception: no endless search for a conflict,
+        and no plan passed off as the best one."""
+        for model in (self.ENDLESS, self.LONG):
+            start = time.monotonic()
+            result = S.run_service("solve", model, 2)
+            self.assertEqual((result["status"], result["answer"]), ("ok", {"status": "timeout"}))
+            self.assertLess(time.monotonic() - start, 8)
+        result = S.run_service("test", self.ENDLESS, 2, ["different"])
+        self.assertEqual((result["answer"], result["rules_out"]), ({"status": "timeout"}, None))
+
+    def test_a_dropped_request_stops_its_solver(self):
+        started = []
+        popen = subprocess.Popen
+        def spy(*args, **kwargs):
+            started.append(popen(*args, **kwargs))
+            return started[-1]
+        with unittest.mock.patch.object(S.subprocess, "Popen", spy):
+            for path in ("/api/solve", "/api/test"):
+                started.clear()
+                connection = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1])
+                connection.request("POST", path, json.dumps({"model": self.ENDLESS, "labels": ["different"]}))
+                while not started:
+                    time.sleep(0.05)
+                time.sleep(0.5)
+                self.assertIsNone(started[0].poll())            # solving, while the page waits
+                connection.close()
+                self.assertLess(started[0].wait(timeout=5), 0)     # killed
 
 
 if __name__ == "__main__":

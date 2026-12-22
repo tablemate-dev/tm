@@ -15,6 +15,7 @@ It serves web/static/, and an API that the page reaches only through web/static/
     POST /api/judge  {answer, domain, id}  the plan a model found, against its example problem's gold
     POST /api/test   {model, labels}    the model checked, solved, and whether the constraints labelled
                                         labels rule plans out (src/service.pl's test_model/3)
+                                        (a page that drops one of these requests stops its swipl)
     GET  /api/threads[?q=text]          the saved models (summaries), newest first
     GET|PUT|DELETE /api/threads/ID      one model (request, text, runs, chat), as JSON, in web/threads/ID.json
 
@@ -24,10 +25,13 @@ call Ollama directly (with OLLAMA_ORIGINS set) and keep threads in the browser.
 import argparse
 import json
 import re
+import select
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -74,28 +78,40 @@ def config():
             "prolog": PROLOG_VERSION, "version": (ROOT / "VERSION").read_text().split()[0]}
 
 
-def run_service(action, model, seconds=SOLVE_SECONDS, labels=None):
-    """service_main.pl's answer for a model's text (check, solve, or test with labels)."""
+def run_service(action, model, seconds=SOLVE_SECONDS, labels=None, gone=lambda: False):
+    """service_main.pl's answer for a model's text (check, solve, or test with labels); None, with
+    its swipl killed, once gone() says that nobody waits for it any more."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "model.tm"
         path.write_text(model)
         extra = [json.dumps(labels or [])] if action == "test" else []
-        try:
-            out = subprocess.run(["swipl", str(SERVICE), action, str(path), str(seconds)] + extra,
-                                 capture_output=True, text=True, timeout=seconds + 30)
-        except subprocess.TimeoutExpired:
-            return {"status": "error", "error": "the solver did not stop", "line": None}
+        deadline = time.monotonic() + seconds + 10         # swipl keeps the limit itself; this is in case it can't
+        with subprocess.Popen(["swipl", str(SERVICE), action, str(path), str(seconds)] + extra,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as swipl:
+            try:
+                while True:
+                    try:
+                        out, err = swipl.communicate(timeout=0.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if gone():
+                            return None
+                        if time.monotonic() > deadline:
+                            return {"status": "error", "error": "the solver did not stop", "line": None}
+            finally:
+                if swipl.poll() is None:
+                    swipl.kill()
     try:
-        return json.loads(out.stdout.strip().splitlines()[-1])
+        return json.loads(out.strip().splitlines()[-1])
     except (IndexError, json.JSONDecodeError):
-        return {"status": "error", "error": (out.stderr or out.stdout or "no output").strip()[-2000:], "line": None}
+        return {"status": "error", "error": (err or out or "no output").strip()[-2000:], "line": None}
 
 
-def test_model(request):
+def test_model(request, gone=lambda: False):
     """src/service.pl's test_model/3: the model checked and solved, and whether the constraints
     labelled labels rule out any plan the other blocks allow (shaped by static/testing.mjs)."""
     labels = [str(label) for label in request.get("labels") or []]
-    return run_service("test", request.get("model", ""), 30, labels)
+    return run_service("test", request.get("model", ""), 30, labels, gone)
 
 
 _capabilities = {}
@@ -195,6 +211,20 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def gone(self):
+        """Whether the page has closed the connection (it aborts a request to stop it)."""
+        try:
+            return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
+    def send_result(self, result):
+        """run_service's answer, unless the page is gone (None)."""
+        if result is None:
+            self.close_connection = True
+        else:
+            self.send_json(result)
+
     def do_GET(self):
         url = urlsplit(self.path)
         if url.path == "/api/config":
@@ -218,11 +248,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         if path in ("/api/check", "/api/solve"):
-            return self.send_json(run_service(path.rsplit("/", 1)[1], self.read_json().get("model", "")))
+            return self.send_result(run_service(path.rsplit("/", 1)[1], self.read_json().get("model", ""), gone=self.gone))
         if path == "/api/judge":
             return self.send_json(judge(self.read_json()))
         if path == "/api/test":
-            return self.send_json(test_model(self.read_json()))
+            return self.send_result(test_model(self.read_json(), self.gone))
         if path == "/api/chat":
             return self.chat(self.read_json())
         self.send_json({"error": "not found"}, 404)

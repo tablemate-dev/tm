@@ -56,7 +56,7 @@ export function showAbout({ solver, llm }) {
     logo.setAttribute("role", "img");
     logo.setAttribute("aria-label", "The tablemate armadillo");
     body.append(
-        logo,
+        /* logo, */
         title("About tablemate"),
         paragraph(link(WEBSITE, "tablemate"), " is a table-based modelling language, a bridge between a problem stated in words and a constraint solver. ",
                   "You state the problem as tables with blanks, and each requirement as a constraint; the solver fills in the blanks, ",

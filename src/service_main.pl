@@ -23,18 +23,25 @@ main :-
 run(check, File, _, _, Dict) :-
     check_model(File, Dict).
 run(test, File, Seconds, Labels, Dict) :-
-    catch(call_with_time_limit(Seconds, test_model(File, Labels, Dict)), time_limit_exceeded,
-          (   check_model(File, Dict0),
-              (   Dict0.status == ok
-              ->  Dict = Dict0.put(_{answer: _{status: timeout}, rules_out: null})
-              ;   Dict = Dict0
-              )
-          )).
+    catch(within(Seconds, test_model(File, Labels, Dict)), out_of_time,
+          timed_out(File, _{answer: _{status: timeout}, rules_out: null}, Dict)).
 run(solve, File, Seconds, _, Dict) :-
-    catch(call_with_time_limit(Seconds, solve_model(File, Dict)), time_limit_exceeded,
-          (   check_model(File, Dict0),
-              (   Dict0.status == ok
-              ->  Dict = Dict0.put(answer, _{status: timeout})
-              ;   Dict = Dict0
-              )
-          )).
+    catch(within(Seconds, solve_model(File, Dict)), out_of_time,
+          timed_out(File, _{answer: _{status: timeout}}, Dict)).
+
+% The model as checked, with Answer.
+timed_out(File, Answer, Dict) :-
+    check_model(File, Dict0),
+    (   Dict0.status == ok
+    ->  Dict = Dict0.put(Answer)
+    ;   Dict = Dict0
+    ).
+
+% Goal once, or out_of_time thrown after Seconds. Not call_with_time_limit/2: labeling/2 with
+% min/max catches its time_limit_exceeded, and then either fails (read as "no plan", so the search
+% for a conflict went on with no limit) or gives the best plan so far as if it were the best one.
+:- meta_predicate within(+, 0).
+within(Seconds, Goal) :-
+    setup_call_cleanup(alarm(Seconds, throw(out_of_time), Id, [remove(false)]),
+                       once(Goal),
+                       remove_alarm(Id)).

@@ -183,3 +183,34 @@ test("the About window's LLM line says which LLM the assistant runs on, or why t
     assert.match(llmLine({ isStatic: false, models: ["gemma4:12b"], model: "" }), /^none chosen/);
     assert.match(llmLine({ isStatic: false, models: ["gemma4:12b"], model: "gemma4:12b" }), /^gemma4:12b /);
 });
+
+// The static build's solver, with a stand-in for its worker: "slow" models never answer.
+test("the static build's solver stops on request, and later calls get a new worker", async () => {
+    const workers = [];
+    globalThis.Worker = class {
+        constructor() {
+            this.seen = [];
+            workers.push(this);
+            queueMicrotask(() => this.onmessage({ data: { id: 0, result: { ok: true } } }));
+        }
+        postMessage({ id, action, model }) {
+            this.seen.push(`${action} ${model}`);
+            if (model !== "slow") queueMicrotask(() => this.onmessage({ data: { id, result: { status: "ok", model } } }));
+        }
+        terminate() { this.terminated = true; }
+    };
+    const { solver } = await import("./static/api-wasm.mjs");
+    const stopper = new AbortController();
+    const solving = solver.solve("slow", stopper.signal);
+    const checking = solver.check("next");                  // waits for the solve
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(workers.map((w) => w.seen), [["solve slow"]]);
+    stopper.abort();
+    await assert.rejects(solving, { name: "AbortError" });
+    assert.equal((await checking).model, "next");
+    assert.equal(workers[0].terminated, true);
+    assert.deepEqual(workers[1].seen, ["check next"]);
+    await assert.rejects(solver.solve("next", AbortSignal.abort()), { name: "AbortError" });
+    assert.equal((await solver.solve("next", new AbortController().signal)).status, "ok");
+    delete globalThis.Worker;
+});

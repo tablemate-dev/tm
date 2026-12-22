@@ -40,6 +40,8 @@ button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+button.primary.stop { background: var(--danger); border-color: var(--danger); }
+button.primary.stop:hover { filter: brightness(1.08); background: var(--danger); border-color: var(--danger); }
 button.wide { width: 100%; }
 button.icon { border: none; background: none; padding: 4px; color: var(--muted); display: inline-flex; align-items: center; border-radius: 6px; }
 button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover); }
@@ -141,7 +143,8 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .editor .review-bar span { flex: 1; }
 .editor .review-bar button { font: 12px var(--sans); padding: 1px 10px; border-radius: 5px; border: 1px solid var(--border);
                              background: var(--panel); color: var(--text); cursor: pointer; }
-.editor .review-bar .review-keep { background: var(--ok); border-color: var(--ok); color: var(--accent-text); }
+.editor .review-bar .review-keep { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.editor .review-bar .review-keep:hover { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .editor .review-bar .review-discard:hover { color: var(--danger); border-color: var(--danger); }
 .editor .review-old { margin: 0; padding: 0 4px; font: inherit; white-space: pre-wrap; color: var(--muted);
                       background: color-mix(in srgb, var(--danger) 12%, transparent); }

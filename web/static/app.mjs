@@ -26,6 +26,7 @@ let assistant = false;            // whether a local LLM is reachable
 let llmModels = [];               // the local LLMs it can run on
 let controller = null;            // the reply being streamed, to stop it
 let solving = false;
+let solverRun = null;             // the run or block test under way, to stop it (an AbortController)
 let checkTimer, saveTimer, searchTimer, lastCheck = null;
 let checked = null;               // the last check: {draft, status, error}
 let blockTest = null;             // the last "Test block": {draft, key, test, testing}
@@ -254,6 +255,7 @@ async function deleteFile(t) {
 
 function show(f) {
     stop();
+    stopSolver();
     editor.dropReview();                // the review stays pending in the model it belongs to
     file = upgrade(f);
     blockTest = null;
@@ -345,7 +347,12 @@ function renderOutput() {
     const run = file.runs.at(-1);
     const card = shown === "test" && blockTest ? blockTestCard(blockTest) : shown === "run" && run ? resultCard(run) : null;
     if (card) {
-        const close = iconButton(CLOSE, "Close", () => { shown = null; blockTest = null; renderOutput(); });
+        const close = iconButton(CLOSE, "Close", () => {
+            if (blockTest?.testing) stopSolver();
+            shown = null;
+            blockTest = null;
+            renderOutput();
+        });
         close.classList.add("close");
         card.prepend(close);
     }
@@ -353,8 +360,14 @@ function renderOutput() {
     updateControls();
 }
 
+// Stops the run or the block test under way: its solver is killed, and nothing is recorded.
+function stopSolver() {
+    solverRun?.abort();
+}
+
 // The test of the block at the cursor (web/piece.py, as for the assistant's proposals).
 async function testBlock() {
+    if (solving || blockTest?.testing) return;
     const block = blockInfoAt(file.draft, editor.cursorLine());
     if (!block) return notice("Put the cursor in a block (TABLE, CONSTRAINT, OBJECTIVE...) to test it.");
     notice("");
@@ -362,11 +375,23 @@ async function testBlock() {
     shown = "test";
     renderOutput();
     const t = blockTest;
+    const run = solverRun = new AbortController();
+    updateControls();
     try {
-        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, holds: block.holds }]);
+        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, holds: block.holds }], run.signal);
     } catch (e) {
+        if (run.signal.aborted) {
+            if (solverRun === run) solverRun = null;
+            if (t === blockTest) {
+                blockTest = shown = null;
+                notice("Test stopped.");
+            }
+            renderOutput();
+            return;
+        }
         t.test = { status: "error", error: `the test could not run: ${e.message}` };
     }
+    if (solverRun === run) solverRun = null;
     delete t.testing;
     log("test-block", { block: block.key, status: t.test.status, plans: t.test.plans ?? null, rules_out: t.test.rules_out ?? null });
     if (t === blockTest) renderOutput();
@@ -424,7 +449,8 @@ function resultCard(run) {
             : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`);
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
-        card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>`;
+        card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>` +
+            '<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.</div>';
     }
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
@@ -462,21 +488,23 @@ function button(text, onclick) {
 
 // Whether the model in the editor is known not to read (its last check, of this very text).
 const hasError = () => checked?.draft === file.draft && checked.status === "error";
-const canSolve = () => !solving && hasCode(file.draft) && !hasError();
+const canSolve = () => !solving && !blockTest?.testing && hasCode(file.draft) && !hasError();
 
 function updateControls() {
     const replying = controller !== null;
     $("send").classList.toggle("stop", replying);
     $("send").title = replying ? "Stop the reply" : "Send (Enter)";
     $("send").setAttribute("aria-label", replying ? "Stop" : "Send");
-    $("solve").disabled = !canSolve();
-    $("solve").title = hasError() ? "Fix the model's error first (below the editor)"
+    const stoppable = solving && solverRun !== null;
+    $("solve").disabled = !stoppable && !canSolve();
+    $("solve").classList.toggle("stop", stoppable);
+    $("solve").title = stoppable ? "Stop the run (after a minute it stops by itself)" : hasError() ? "Fix the model's error first (below the editor)"
         : "Run the model: translated into Prolog and solved with CLP(FD) (Ctrl+Enter)";
     $("toggle-code").setAttribute("aria-pressed", String(hasCode(file.draft)));
     $("toggle-code").title = hasCode(file.draft) ? "Leave the request only (the code out)" : "Put the reference model under the request";
-    testButton.disabled = solving || !hasCode(file.draft) || !!blockTest?.testing;
-    testButton.textContent = blockTest?.testing ? "Testing…" : "Test block";
-    $("solve").textContent = solving ? "Running…" : "Run\u00a0\u00a0\u25b6";
+    testButton.disabled = solving || !hasCode(file.draft);
+    testButton.textContent = blockTest?.testing ? "Stop test" : "Test block";
+    $("solve").textContent = stoppable ? "Stop\u00a0\u00a0\u25a0" : solving ? "Checking…" : "Run\u00a0\u00a0\u25b6";
     $("clear-model").disabled = !!file.review;
     $("clear-model").title = file.review ? "Keep or discard the proposal first" : "Clear the model (Ctrl+Z undoes it)";
 }
@@ -836,14 +864,24 @@ async function solve() {
     solving = true;
     shown = "run";
     blockTest = null;
+    notice("");
+    const f = file, stopper = solverRun = new AbortController();
     renderOutput();
     const draft = file.draft;
     let result;
     try {
-        result = await solver.solve(draft);
+        result = await solver.solve(draft, stopper.signal);
     } catch (e) {
+        if (stopper.signal.aborted) {
+            solving = false;
+            solverRun = null;
+            if (f === file) notice("Run stopped.");
+            renderOutput();
+            return;
+        }
         result = { status: "error", error: `The solver is not reachable: ${e.message}`, line: null };
     }
+    solverRun = null;
     const run = { draft, result, time: now() };
     file.runs = [...file.runs.slice(-19), run];
     log("solve", { status: result.status, answer: result.answer?.status || null, error: result.error || null });
@@ -919,7 +957,7 @@ async function main() {
     testButton.className = "block-action";
     testButton.title = "Test the block at the cursor (the shaded one): does it read, does a plan still meet every block, and does a constraint rule out any plan the others allow";
     testButton.onmousedown = (e) => e.preventDefault();      // the cursor, and so the block, stays
-    testButton.onclick = testBlock;
+    testButton.onclick = () => (blockTest?.testing ? stopSolver() : testBlock());
     editor = createEditor($("draft"), {
         placeholder: "Describe the problem in # comments (or pick an example on the left), then write its TABLE blocks, a CONSTRAINT for each requirement, and an OBJECTIVE.",
         onChange: edited,
@@ -953,7 +991,7 @@ async function main() {
         llm: llmLine({ isStatic: !!config.static, models: llmModels, model: assistant ? currentModel() : "" }),
     });
     $("new-file").onclick = newFile;
-    $("solve").onclick = solve;
+    $("solve").onclick = () => (solving ? stopSolver() : solve());
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
     $("composer").onsubmit = (e) => {

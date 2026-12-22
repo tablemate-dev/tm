@@ -80,6 +80,8 @@ MUSTBE MAX(SUM(parcels[Truck = t].Kg) FOR t IN DOMAIN(parcels.Truck)) <= 60
 
 The third says it for the truck of each parcel, which comes to the same, since an empty truck carries nothing. `DOMAIN(parcels.Truck)` is the values the unknown column can take; for a known column, it is its different values, and `DOMAIN(t[...].Col)` those of the rows a lookup picks: `FOREACH d IN DOMAIN(roster[Meal = dinner].Day)` goes over the days that have a dinner.
 
+A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. A cell holds one value, so "area 1 can be covered from sites 1, 2 and 5" is three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
+
 With a table of pairs, the totals are over the 0/1 choice: `SUM(x.Kg * x.On FOR x IN loads[Truck = t])`, or, the same row by row, `SUM(loads[Truck = t].Kg * loads[Truck = t].On)`: columns of one lookup combine row by row inside an aggregate (of two different lookups, they need `FOR`). A `LOCAL` used only inside aggregates names the rows of its lookup: `LOCAL mine = loads[Truck = t]` then `SUM(mine.Kg * mine.On)`, `COUNT(mine)`; or a column, `LOCAL kg = parcels[Truck = t].Kg` then `SUM(kg)`. Used anywhere as one value, a `LOCAL` of a lookup names its one row, as before.
 
 ## One value, one row

@@ -42,24 +42,43 @@ function start() {
     };
 }
 
-// One call to the worker, stopped after SECONDS[action] (counted once the solver has loaded).
-async function call(action, model, labels) {
+// One call at a time to the worker, in order: a check typed during a solve waits for it, and its
+// own time starts when it runs.
+let last = Promise.resolve();
+
+function call(action, model, labels, signal) {
+    const result = last.then(() => run(action, model, labels, signal));
+    last = result.catch(() => {});
+    return result;
+}
+
+// One call, stopped after SECONDS[action] (counted once the solver has loaded), or by signal (an
+// AbortError then). Either way the worker is terminated, as nothing else interrupts Prolog in it.
+async function run(action, model, labels, signal) {
+    signal?.throwIfAborted();
     if (!worker) start();
     const loaded = await ready;
     if (!loaded.ok) {
         worker = null;
         return { status: "error", error: loaded.error, line: null };
     }
-    return new Promise((resolve) => {
+    signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
         const id = ++nextId;
-        const timer = setTimeout(() => {
+        const end = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", abort);
+        };
+        const kill = () => {
+            end();
+            pending.delete(id);
             worker?.terminate();
             worker = null;
-            for (const [k, other] of pending) if (k !== id) other.resolve({ status: "error", error: "the solver was stopped", line: null });
-            pending.clear();
-            resolve({ timeout: true });
-        }, SECONDS[action] * 1000);
-        pending.set(id, { resolve: (result) => { clearTimeout(timer); resolve(result); } });
+        };
+        const abort = () => { kill(); reject(signal.reason); };
+        const timer = setTimeout(() => { kill(); resolve({ timeout: true }); }, SECONDS[action] * 1000);
+        signal?.addEventListener("abort", abort);
+        pending.set(id, { resolve: (result) => { end(); resolve(result); } });
         worker.postMessage({ id, action, model, labels });
     });
 }
@@ -72,6 +91,7 @@ async function orTimeout(result, model) {
     return { ...checked, answer: { status: "timeout" }, rules_out: null };
 }
 
+// solve and test take an AbortSignal: aborted, they throw an AbortError and the solver stops.
 export const solver = {
     // Resolves when SWI-Prolog has loaded in its worker (the page waits for it under its loading cover).
     async ready() {
@@ -86,11 +106,11 @@ export const solver = {
         const result = await call("check", model);
         return result.timeout ? { status: "error", error: "reading the model took too long", line: null } : result;
     },
-    async solve(model) {
-        return orTimeout(await call("solve", model), model);
+    async solve(model, signal) {
+        return orTimeout(await call("solve", model, undefined, signal), model);
     },
-    async test(model, blocks) {
-        return shapeTest(await orTimeout(await call("test", model, testedLabels(blocks)), model), blocks);
+    async test(model, blocks, signal) {
+        return shapeTest(await orTimeout(await call("test", model, testedLabels(blocks), signal), model), blocks);
     },
 };
 

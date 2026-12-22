@@ -377,20 +377,150 @@ column_declaration(part(N, Lined), Column) :-
     (   Ts = [id('UNKNOWN'), id(Name)]
     ->  error(N, "UNKNOWN ~w needs a domain: write UNKNOWN ~w IN 0..1, or list its values", [Name, Name])
     ;   phrase(column(Column0), Ts)
-    ->  Column0 =.. [Kind, Names, Domain],
+    ->  Column0 =.. [Kind, Names, Domain0],
+        (   Domain0 = tuples(Raw) -> shaped_tuples(Raw, Names, N, Tuples), Domain = tuples(Tuples) ; Domain = Domain0 ),
         Column =.. [Kind, N, Names, Domain]
     ;   Ts = [id(K), id(Name), id('IN'), int(V)], memberchk(K, ['KNOWN', 'UNKNOWN'])
     ->  error(N, "a column's values are a list in parentheses, even one value: write ~w ~w IN (~w). \c
                   For numbers from one to another, write ~w ~w IN 1..~w", [K, Name, V, K, Name, V])
     ;   two_word_value(Ts, A, B)
-    ->  error(N, "a value is one word: write ~w~w or ~w_~w, not ~w ~w (names have no spaces)",
+    ->  error(N, "a value is one word: write ~w~w or ~w_~w, not ~w ~w (names have no spaces). \c
+                  If they are two values, a comma is missing between them",
               [A, B, A, B, A, B])
     ;   member(id('ROWS'), Ts)
     ->  error(N, "rows from another table are KNOWN (Col, Col, ...) IN ROWS (col, col, ...) OF t, \c
                   ROWS (...) OF t[tests], ...: one expression of t's columns per declared column", [])
+    ;   column_mistake(Ts, Format, Args)
+    ->  error(N, Format, Args)
     ;   error(N, "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...), \c
                   or UNKNOWN Name IN low..high", [])
     ).
+
+% column_mistake(+Tokens, -Format, -Args): what is wrong with a column that can't be read, for the
+% usual slips.
+column_mistake(Ts, "~w", [Text]) :-
+    unbalanced(Ts, Text),
+    !.
+column_mistake([id(K), id(A), p(',')|Rest], "several columns that go together have their names in parentheses: \c
+                                           ~w (~w, ...) IN ((value, ...), ...)", [K, A]) :-
+    memberchk(id('IN'), Rest),
+    !.
+column_mistake([id('UNKNOWN'), p('(')|_], "each UNKNOWN column has a line of its own, with its values: UNKNOWN Name IN \c
+                                           low..high, or UNKNOWN Name IN (value, value)", []) :- !.
+column_mistake([id(K), id(A)], "~w ~w needs its values: ~w ~w IN (value, value, ...)", [K, A, K, A]) :- !.
+column_mistake([id(K)|Ts], "the values of a column come after IN, not ~w: ~w ~w IN ...", [Found, K, Shown]) :-
+    (   Ts = [id(Shown), Next|_]
+    ->  true
+    ;   Ts = [p('(')|Ts1], phrase(names(Names), Ts1, [p(')'), Next|_]),
+        atomic_list_concat(Names, ', ', Inner), format(atom(Shown), "(~w)", [Inner])
+    ),
+    Next \= id('IN'),
+    !,
+    token_text(Next, Found).
+column_mistake(Ts, "names and values are written without quotes: ~w, not \"~w\"", [Text, Text]) :-
+    memberchk(quoted(Text), Ts),
+    !.
+column_mistake(Ts, "a comma is missing between ~w and ~w", [A, B]) :-
+    append(Before, [T1, T2|After], Ts),
+    memberchk(id('IN'), Before),
+    value_end(T1), value_start(T2),
+    !,
+    append(Before, [T1], Ts1),
+    unbalanced(Ts1, _),                         % inside the list's parentheses
+    last_item(Ts1, A),
+    first_item([T2|After], B).
+column_mistake([id(_), p('(')|Ts], "the tuples go in parentheses of their own: IN ((value, ...), (value, ...)), \c
+                                   with one more ( at the start and ) at the end", []) :-
+    append(_, [p(')'), id('IN'), p('(')|Values], Ts),
+    inside_parentheses(Values, 0, Inner),
+    append(Inner, [p(')'), p(',')|_], Values),
+    !.
+column_mistake([id(K), p('(')|Ts], "~w columns take tuples, one value for each of them: ~w (~w) IN ((value, ...), \c
+                                   (value, ...))", [L, K, Shown]) :-
+    phrase(names(Names), Ts, [p(')'), id('IN'), p('('), T|_]),
+    T \== p('('),
+    !,
+    length(Names, L),
+    atomic_list_concat(Names, ', ', Shown).
+column_mistake([id(K), id(A), id('IN'), p('('), p('(')|_], "~w is one column, but its values are tuples: name a column \c
+                  for each value, as in ~w (~w, Other) IN ((value, value), ...)", [A, K, A]) :- !.
+
+value_end(T) :- ( T = int(_) ; T = p(')') ; T = id(A), \+ keyword(A) ), !.
+value_start(T) :- ( T = int(_) ; T = p('(') ; T = id(A), \+ keyword(A) ), !.
+
+% The value or the tuple that ends (starts) a list of tokens, as text.
+last_item(Ts, Text) :-
+    (   last(Ts, p(')')), append(_, [p('(')|Inner], Ts), \+ memberchk(p('('), Inner)
+    ->  tokens_text([p('(')|Inner], Text0)
+    ;   last(Ts, T), token_text(T, Text0)
+    ),
+    tidy(Text0, Text).
+
+first_item([p('(')|Ts], Text) :- !,
+    ( inside_parentheses(Ts, 0, Inner) -> true ; Inner = [] ),
+    append([p('(')|Inner], [p(')')], Item),
+    tokens_text(Item, Text0),
+    tidy(Text0, Text).
+first_item([T|_], Text) :- token_text(T, Text).
+
+tidy(Text0, Text) :-
+    foldl([From-To, A, B]>>( atomic_list_concat(Parts, From, A), atomic_list_concat(Parts, To, B) ),
+          ['( '-'(', ' )'-')', ' ,'-','], Text0, Text).
+
+% Parentheses or brackets that don't match, as a message; fails if they do.
+unbalanced(Ts, Text) :-
+    unbalanced(Ts, [], Text).
+
+unbalanced([], [Open|_], Text) :-
+    close_of(Open, Close),
+    format(atom(Text), "a ~w is never closed: a ~w is missing", [Open, Close]).
+unbalanced([p(P)|Ts], Stack, Text) :-
+    close_of(P, _), !,
+    unbalanced(Ts, [P|Stack], Text).
+unbalanced([p(P)|Ts], Stack, Text) :-
+    close_of(Open, P), !,
+    (   Stack = [Open|Rest] -> unbalanced(Ts, Rest, Text)
+    ;   Stack = [Other|_]
+    ->  close_of(Other, Close),
+        format(atom(Text), "there is a ~w where a ~w is still open: a ~w is missing", [P, Other, Close])
+    ;   format(atom(Text), "there is a ~w too many: nothing is open there", [P])
+    ).
+unbalanced([_|Ts], Stack, Text) :- unbalanced(Ts, Stack, Text).
+
+close_of('(', ')').
+close_of('[', ']').
+
+% shaped_tuples(+Raw, +Names, +N, -Tuples): the tuples as read, where a value may be list(Values),
+% with one value per column. With as many values as columns, a list is the cell's (and a single
+% value in that column is a list of one); otherwise inner parentheses only group values:
+% ((Mon, am), 1) for three columns.
+shaped_tuples(Raw, Names, N, Tuples) :-
+    length(Names, W),
+    (   forall(member(T, Raw), length(T, W))
+    ->  findall(I, ( nth1(I, Names, _), once(( member(T, Raw), nth1(I, T, list(_)) )) ), Lists),
+        maplist(list_cells(Lists), Raw, Tuples)
+    ;   maplist(flat_values, Raw, Tuples),
+        (   nth1(I, Tuples, T), \+ length(T, W)
+        ->  nth1(I, Raw, T0), length(T0, L),
+            atomic_list_concat(Names, ', ', Columns),
+            maplist(shown_value, T0, Shown), atomic_list_concat(Shown, ', ', Text),
+            error(N, "every tuple must have ~w values, one for each of (~w): (~w) has ~w", [W, Columns, Text, L])
+        ;   true
+        )
+    ).
+
+list_cells(Lists, Raw, Tuple) :-
+    findall(V, ( nth1(I, Raw, V0), ( memberchk(I, Lists) -> flat_values([V0], V) ; V = V0 ) ), Tuple).
+
+flat_values([], []).
+flat_values([V|Vs], Flat) :-
+    ( V = list(Inner) -> flat_values(Inner, F) ; F = [V] ),
+    flat_values(Vs, Rest),
+    append(F, Rest, Flat).
+
+shown_value(list(Vs), Text) :- !,
+    maplist(shown_value, Vs, Ts), atomic_list_concat(Ts, ', ', Inner), format(atom(Text), "(~w)", [Inner]).
+shown_value(V, V).
 
 % A value of two words in a list, as in (Facility 1, Facility 2): the request's names with spaces.
 two_word_value(Ts, A, B) :-
@@ -412,7 +542,7 @@ column(chosen([Name], Domain)) -->
 known_names([Name]) --> [id('KNOWN'), id(Name)], { \+ keyword(Name) }.
 known_names(Names) --> [id('KNOWN'), p('(')], names(Names), [p(')')].
 
-% ROWS (e, e, ...) OF t[tests], ...: rows computed from tables of data declared before, one tuple
+% ROWS (e, e, ...) OF t[tests], ...: rows computed from other tables of data, one tuple
 % per row of t that passes the tests, of expressions of its columns, by position.
 rows_sources([S|Ss]) --> rows_source(S), ( [p(',')] -> rows_sources(Ss) ; { Ss = [] } ).
 
@@ -423,18 +553,22 @@ rows_source(rows(Es, Table, Tests)) -->
 domain(range(Low, High)) --> integer(Low), [p('..')], integer(High).
 domain(values(Values)) --> value_list(Values).
 domain(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
+domain(domain(Table, Tests, Column)) --> source(domain(Table, Tests, Column)).
 
 names([Name|Names]) --> [id(Name)], ( [p(',')] -> names(Names) ; { Names = [] } ).
 
-tuples([Tuple|Tuples]) --> tuple(Tuple), ( [p(',')] -> tuples(Tuples) ; { Tuples = [] } ).
+% Leniency: a comma before the closing parenthesis, as in Python's (2,).
+tuples([Tuple|Tuples]) --> tuple(Tuple), ( [p(',')], tuples(Tuples) -> [] ; optional_comma, { Tuples = [] } ).
 
+% A tuple's values, each a value or a list(Values): see shaped_tuples/4.
 tuple(Values) --> [p('(')], tuple_values(Values), [p(')')].
-tuple_values(Values) -->
-    tuple_value(First),
-    ( [p(',')] -> tuple_values(Rest) ; { Rest = [] } ),
-    { append(First, Rest, Values) }.
-tuple_value(Values) --> tuple(Values), !.
-tuple_value([Value]) --> value(Value).
+tuple_values([V|Vs]) --> tuple_value(V), ( [p(',')], tuple_values(Vs) -> [] ; optional_comma, { Vs = [] } ).
+tuple_value(list([])) --> [p('('), p(')')], !.
+tuple_value(list(Values)) --> tuple(Values), !.
+tuple_value(Value) --> value(Value).
+
+optional_comma --> [p(',')], !.
+optional_comma --> [].
 
 value_list(Values) --> [p('(')], values(Values), [p(')')].
 
@@ -461,7 +595,7 @@ integer(I) --> [p('-'), int(I0)], { I is -I0 }.
 % Column) for t[tests].Column, column(Name, Column) for r.Column (a row) or t.Column (a table),
 % comp(F, E, [Var-Source, ...]) for F(e FOR v IN source, ...), short(F, Args) for F(e, ...).
 % A test in brackets is compare(Op, col(Column), E), in(col(Column), Set) or its not(...), where
-% Set may also be a domain(Table, Tests, Column).
+% Set may also be a domain(Table, Tests, Column), or cell(E), the list that the cell E holds.
 % desugar/3 then turns them into the translation's statements (see below).
 
 surface_statements([], []).
@@ -476,7 +610,14 @@ surface_statements([part(N, Lined)|Ps], [N-Statement|Ss]) :-
 % The error for a statement that can't be read: the statement, and where reading stopped.
 unreadable(N, Ts) :-
     tokens_text(Ts, Text),
-    (   ( memberchk(id('IF'), Ts) ; memberchk(id('THEN'), Ts) )
+    (   unbalanced(Ts, Why)
+    ->  error(N, "cannot read `~w`: ~w", [Text, Why])
+    ;   append(_, [id(Loop), id(V), id('IN'), id(R), p('.'), id(C)|_], Ts), memberchk(Loop, ['FOR', 'FOREACH'])
+    ->  error(N, "cannot read `~w`: a loop goes over rows, or over the values of a DOMAIN, not over \c
+                  one cell. For the values of ~w.~w, loop over the rows that have them, ~w ~w IN \c
+                  t[Col IN ~w.~w]; for a whole column, ~w ~w IN DOMAIN(~w.~w)",
+              [Text, R, C, Loop, V, R, C, Loop, V, R, C])
+    ;   ( memberchk(id('IF'), Ts) ; memberchk(id('THEN'), Ts) )
     ->  error(N, "cannot read `~w`: there is no IF or THEN. To require something of some rows only, \c
                   pick them in brackets, as in FOREACH r IN t[Col = value]; for a condition on \c
                   chosen values, write MUSTBE requirement WHENEVER condition. For a value that \c
@@ -689,6 +830,10 @@ comparison_operator(Op) --> [p(Op)], { memberchk(Op, ['=', '<>', '<', '<=', '>',
 
 set(range(Low, High)) --> integer(Low), [p('..')], integer(High), !.
 set(values(Values)) --> value_list(Values), !.
+% A cell that holds a list: r.Options, or t[...].Options.
+set(cell(column(Alias, Column))) --> [id(Alias), p('.'), id(Column)], !.
+set(cell(get(sel(Table, Tests), Column))) -->
+    [id(Table), p('[')], { \+ keyword(Table) }, tests(Tests), [p(']'), p('.'), id(Column)], !.
 set(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 
 expression(E) --> term(E0), expression_rest(E0, E).
@@ -880,10 +1025,20 @@ domain_values(Table, Tests, Column, N, Ctx, Scope, Values) :-
     findall(V,
             (   member(Row, Rows0),
                 forall(member(T, Tests), passes(T, Names, Row, N, Ctx, Scope)),
-                nth1(I, Row, V)
+                nth1(I, Row, Cell),
+                cell_value(Cell, V)
             ),
             Vs),
     list_to_set(Vs, Values).
+
+% The value of a cell, or each value of the list it holds.
+cell_value(Cell, V) :-
+    ( is_list(Cell) -> member(V, Cell) ; V = Cell ).
+
+is_lists(lists(_)).
+
+holds_lists(N, Shown) :-
+    error(N, "~w holds lists: use it after IN, as in t[Col IN ~w] or x.Col IN ~w", [Shown, Shown, Shown]).
 
 % A GLOBAL expression, with the GLOBALs before it substituted in.
 resolved_global(Ctx, N-Name-E0, Globals0, Globals) :-
@@ -917,6 +1072,7 @@ passes(Test, Names, Row, N, Ctx, Scope) :-
     ;   Test = in(col(C), Set)
     ->  cell(C, Names, Row, N, V),
         (   Set = range(L, H) -> integer(V), between(L, H, V)
+        ;   Set = cell(_) -> error(N, "in DOMAIN's brackets, IN takes a list, a range, a GLOBAL or a DOMAIN, not a cell", [])
         ;   Set = domain(T, Ts, D) -> domain_values(T, Ts, D, N, Ctx, Scope, Vs), memberchk(V, Vs)
         ;   set_values(Set, N, Ctx, Vs), memberchk(V, Vs)
         )
@@ -934,7 +1090,9 @@ passes(Test, Names, Row, N, Ctx, Scope) :-
 cell(C, Names, Row, N, V) :-
     (   nth1(I, Names, C)
     ->  nth1(I, Row, V),
-        (   var(V)
+        (   is_list(V)
+        ->  holds_lists(N, C)
+        ;   var(V)
         ->  error(N, "DOMAIN(t[...].Col) tests known columns only; ~w is chosen by the solver", [C])
         ;   true
         )
@@ -957,6 +1115,7 @@ domain_values(Table, Column, N, Ctx, Values) :-
     ->  (   Domain = range(L, H) -> numlist(L, H, Values)
         ;   Domain = values(Values) -> true
         ;   Domain = names(Values)
+        ;   Domain = lists(Values)
         )
     ;   findall(C, member(col(C, _, _), Columns), Cs),
         atomic_list_concat(Cs, ', ', Text),
@@ -972,6 +1131,8 @@ test_where(Var, N, Ctx, Scope, compare(Op, col(C), E), compare(Op, column(Var, C
     desugar_expr(E, N, Ctx, Scope, P0-P, E1).
 test_where(Var, N, Ctx, Scope, in(col(C), domain(Table, Tests, Column)), Where, P0, P) :- !,
     in_domain_where(column(Var, C), Table, Tests, Column, N, Ctx, Scope, Where, P0, P).
+test_where(Var, N, Ctx, Scope, in(col(C), cell(E)), in(column(Var, C), cell(E1)), P0, P) :- !,
+    desugar_cell(E, N, Ctx, Scope, P0-P, E1).
 test_where(Var, _, _, _, in(col(C), Set), in(column(Var, C), Set), P, P).
 test_where(Var, N, Ctx, Scope, not(in(col(C), Set)), not(Where), P0, P) :-
     test_where(Var, N, Ctx, Scope, in(col(C), Set), Where, P0, P).
@@ -1002,7 +1163,8 @@ in_domain_where(Cell, Table, Tests, Column, N, Ctx, Scope, Where, P0, P) :-
                 (   member(Row, Rows),
                     forall(member(T, Fixed), passes(T, Names, Row, N, Ctx, Scope)),
                     maplist(moving_key(Names, Row, N), Moving, Keys),
-                    cell(Column, Names, Row, N, V)
+                    nth1(I, Names, Column), nth1(I, Row, Cell0),
+                    cell_value(Cell0, V)
                 ),
                 Pairs),
         pairs_keys(Pairs, Keys0),
@@ -1098,7 +1260,21 @@ desugar_cond(alldifferent(Target), N, Ctx, Scope, P0-P, alldifferent(Col, Alias,
     append(P0, TP, P).
 desugar_cond(compare(Op, A, B), N, Ctx, Scope, P0-P, compare(Op, A1, B1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P0-P1, A1), desugar_expr(B, N, Ctx, Scope, P1-P, B1).
+desugar_cond(in(E, cell(Cell)), N, Ctx, Scope, P0-P, in(E1, cell(Cell1))) :- !,
+    desugar_expr(E, N, Ctx, Scope, P0-P1, E1),
+    desugar_cell(Cell, N, Ctx, Scope, P1-P, Cell1).
 desugar_cond(in(E, Set), N, Ctx, Scope, P, in(E1, Set)) :-
+    desugar_expr(E, N, Ctx, Scope, P, E1).
+
+% The cell of one row, after IN; t.Col, a whole column, is not one.
+desugar_cell(column(Table, Column), N, Ctx, Scope, _, _) :-
+    \+ memberchk(_-Table, Scope),
+    table_columns(Table, Ctx, _),
+    !,
+    error(N, "~w.~w is the whole column: after IN, write DOMAIN(~w.~w) for all its values (in a \c
+              lookup's brackets), or take the cell of one row, r.~w or ~w[...].~w",
+          [Table, Column, Table, Column, Column, Table, Column]).
+desugar_cell(E, N, Ctx, Scope, P, E1) :-
     desugar_expr(E, N, Ctx, Scope, P, E1).
 
 % desugar_expr(+E, ..., Pre0-Pre, -E1): lookups used as values become findone nodes, added to Pre.
@@ -1395,7 +1571,9 @@ translate(Declarations, Clauses) :-
                   them, GLOBAL ~w = (value, value, ...)", [Name, Name])
     ;   true
     ),
-    foldl(built_table(Listed, Tagged), TableDecls, Built, [], _),
+    build_order(TableDecls, Ordered),
+    foldl(built_table(Listed, Tagged), Ordered, Built0, [], _),
+    findall(B, ( member(_-Name-_, TableDecls), B = table(table(Name, _, _, _), _, _), memberchk(B, Built0) ), Built),
     maplist(built_parts, Built, Tables, RowClauses, ColumnClauses),
     % each table's rows, with its given values, for DOMAIN(t[tests].Col)
     findall(Name-TableRows,
@@ -1467,6 +1645,20 @@ answer_clauses(Declarations, Ctx, Clauses) :-
         Clauses = [clause(answer_tables(Tables), true, [])]
     ).
 
+% build_order(+Decls, -Ordered): each table after those it takes its values from (DOMAIN,
+% ROWS), wherever they are written, and otherwise in the order written. Tables that need each other,
+% or one that isn't there, stay as they are: built_table/5 says what is missing.
+build_order([], []) :- !.
+build_order(Decls, [Decl|Ordered]) :-
+    findall(Name, member(_-Name-_, Decls), Names),
+    (   select(Decl, Decls, Rest),
+        Decl = _-_-Cs,
+        \+ ( sub_term(S, Cs), ( S = domain(T, _, _) ; S = rows(_, T, _) ), memberchk(T, Names) )
+    ->  true
+    ;   Decls = [Decl|Rest]
+    ),
+    build_order(Rest, Ordered).
+
 built_parts(table(Table, RowClause, ColumnClause), Table, RowClause, ColumnClause).
 
 % built_table(+Sets, +Tagged, +Decl, -Built, +Before, -After): a TABLE, after its ROWS columns
@@ -1484,13 +1676,47 @@ rows_column(Sets, Before, given(N, Names, rows(Sources)), given(N, Names, tuples
     length(Names, Width),
     foldl(source_tuples(Sets, Before, Width, N), Sources, Tuples0, []),
     list_to_set(Tuples0, Tuples).
+rows_column(Sets, Before, Decl0, Decl) :-
+    Decl0 =.. [Kind, N, [Name], domain(Table, Tests, Column)],
+    !,
+    earlier_values(Table, Tests, Column, N, Sets, Before, Values),
+    (   Values == []
+    ->  error(N, "~w has no values: no row of ~w passes the tests of its DOMAIN", [Name, Table])
+    ;   true
+    ),
+    Decl =.. [Kind, N, [Name], values(Values)].
 rows_column(_, _, Decl, Decl).
+
+% KNOWN or UNKNOWN Name IN DOMAIN(t[tests].Col): the values of a known column of a table before.
+earlier_values(Table, Tests, Column, N, Sets, Before, Values) :-
+    (   memberchk(Table-table(Columns, Rows), Before)
+    ->  true
+    ;   error(N, "DOMAIN(~w.~w): there is no other table ~w to take values from (or it takes its \c
+                  own from this one)", [Table, Column, Table])
+    ),
+    findall(C, member(col(C, _, _), Columns), Names),
+    (   memberchk(col(Column, chosen, _), Columns)
+    ->  error(N, "DOMAIN(~w.~w): ~w is UNKNOWN there; a column takes its values from a KNOWN one",
+              [Table, Column, Column])
+    ;   nth1(I, Names, Column)
+    ->  true
+    ;   atomic_list_concat(Names, ', ', Text),
+        error(N, "the table ~w has no column ~w; its columns are ~w", [Table, Column, Text])
+    ),
+    findall(V,
+            (   member(Row, Rows),
+                forall(member(Test, Tests), row_passes(Test, Names, Row, N, Sets)),
+                nth1(I, Row, Cell),
+                cell_value(Cell, V)
+            ),
+            Vs),
+    list_to_set(Vs, Values).
 
 source_tuples(Sets, Before, Width, N, rows(Es, Table, Tests), Tuples, Tail) :-
     (   memberchk(Table-table(Columns, Rows), Before)
     ->  true
-    ;   error(N, "ROWS ... OF ~w: there is no table ~w before this one (a table built from \c
-                  others comes after them)", [Table, Table])
+    ;   error(N, "ROWS ... OF ~w: there is no table ~w to take rows from (or it takes its own \c
+                  from this one)", [Table, Table])
     ),
     (   member(col(C, chosen, _), Columns)
     ->  error(N, "ROWS ... OF ~w: ~w.~w is UNKNOWN; rows come from tables of data only", [Table, Table, C])
@@ -1533,8 +1759,10 @@ row_number(Names, Row, N, E, V) :-
 % A test in ROWS ... OF t[tests], on a source row.
 row_passes(not(T), Names, Row, N, Sets) :- !,
     \+ row_passes(T, Names, Row, N, Sets).
-row_passes(in(_, domain(_, _, _)), _, _, N, _) :- !,
-    error(N, "the brackets of ROWS ... OF t[...] take a list, a range or a GLOBAL after IN, not a DOMAIN", []).
+row_passes(in(_, Set), _, _, N, _) :-
+    ( Set = domain(_, _, _) ; Set = cell(_) ),
+    !,
+    error(N, "in a TABLE, brackets take a list, a range or a GLOBAL after IN, not another table's values", []).
 row_passes(in(col(C), Set), Names, Row, N, Sets) :- !,
     row_value(Names, Row, N, name(C), V),
     (   Set = range(L, H) -> integer(V), between(L, H, V)
@@ -1546,6 +1774,7 @@ row_passes(compare(Op, col(C), E), Names, Row, N, _) :-
         error(N, "the table has no column ~w; its columns are ~w", [C, Text])
     ),
     row_value(Names, Row, N, name(C), V),
+    ( is_list(V) -> holds_lists(N, C) ; true ),
     row_value(Names, Row, N, E, W),
     (   Op == '=' -> V == W
     ;   Op == '<>' -> V \== W
@@ -1707,10 +1936,14 @@ column_cols(given(N, Names, tuples(Tuples)), Columns, Tail) :-
     ->  error(N, "every tuple must have ~w values, one for each of ~w", [Width, Names])
     ;   true
     ),
-    findall(col(Name, given, values(Values)),
+    findall(col(Name, given, Domain),
             (   nth1(I, Names, Name),
                 findall(V, (member(T, Tuples), nth1(I, T, V)), Vs),
-                list_to_set(Vs, Values)
+                (   member(L, Vs), is_list(L)               % lists in the cells: all their values
+                ->  append(Vs, Vs1), Domain = lists(Values)
+                ;   Vs1 = Vs, Domain = values(Values)
+                ),
+                list_to_set(Vs1, Values)
             ),
             Cols),
     append(Cols, Tail, Columns).
@@ -1739,7 +1972,6 @@ row_goal(NameVars, given(_, [Name], values(Vs)), [member(V, Vs)|T], T) :-
 row_goal(NameVars, given(_, [Name], range(L, H)), [between(L, H, V)|T], T) :-
     memberchk(Name-V, NameVars).
 row_goal(NameVars, given(_, Names, tuples(Tuples)), [member(Vs, Tuples)|T], T) :-
-    Names = [_, _|_],
     maplist(column_var(NameVars), Names, Vs).
 
 row_goal(NameVars, chosen(_, [Name], Domain), [V in Dom|T], T) :-
@@ -2120,7 +2352,8 @@ where_part(N, Alias, Table, Map, Ctx, Env, Env1, C, Pre0-Tests0, Pre-Tests) :-
         table_columns(Table, Ctx, Columns),
         memberchk(col(Column, given, Domain), Columns),
         \+ mentions(E, Alias)
-    ->  given_value(E, N, Ctx, Env, Term, Values),
+    ->  ( is_lists(Domain) -> holds_lists(N, Column) ; true ),
+        given_value(E, N, Ctx, Env, Term, Values),
         check_values(Values, Column, Domain, N, Ctx),
         (   (atomic(Term) ; var(Term))
         ->  V = Term,
@@ -2175,6 +2408,7 @@ value_somewhere(V, Tables) :-
 in_domain(V, values(Vs)) :- memberchk(V, Vs).
 in_domain(V, range(L, H)) :- integer(V), between(L, H, V).
 in_domain(V, names(Vs)) :- memberchk(V, Vs).
+in_domain(V, lists(Vs)) :- memberchk(V, Vs).
 
 domain_text(values(Vs), Text) :- atomic_list_concat(Vs, ', ', Text).
 domain_text(range(L, H), Text) :- format(atom(Text), "~w..~w", [L, H]).
@@ -2249,6 +2483,10 @@ alias_column(Alias, Column, N, Ctx, Env, Term, Kind) :-
         ->  (   memberchk(looked_up(Alias), Env)
             ->  Kind = chosen
             ;   memberchk(col(Column, Kind, _), Columns)
+            ),
+            (   memberchk(col(Column, _, lists(_)), Columns)
+            ->  format(atom(Shown), "~w.~w", [Alias, Column]), holds_lists(N, Shown)
+            ;   true
             )
         ;   findall(C, member(col(C, _, _), Columns), Cs),
             atomic_list_concat(Cs, ', ', Text),
@@ -2280,6 +2518,14 @@ test(compare(Op, A, B), N, Ctx, Env, Test) :- !,
     ;   memberchk(Op-POp, ['='-(==), '<>'-(\==)])
     ),
     Test =.. [POp, TA, TB].
+test(in(E, cell(Cell)), N, Ctx, Env, Test) :- !,
+    given_value(E, N, Ctx, Env, TE, _),
+    list_cell(Cell, N, Ctx, Env, List, Values),
+    check_against_column(E, Values, N, Ctx, Env),
+    (   compound(TE)
+    ->  register(V, 'Value'), Test = (V is TE, memberchk(V, List))
+    ;   Test = memberchk(TE, List)
+    ).
 test(in(E, Set), N, Ctx, Env, Test) :-
     given_value(E, N, Ctx, Env, TE, _),
     (   Set = range(L, H)
@@ -2287,6 +2533,30 @@ test(in(E, Set), N, Ctx, Env, Test) :-
     ;   set_values(Set, N, Ctx, Values),
         check_against_column(E, Values, N, Ctx, Env),
         Test = memberchk(TE, Values)
+    ).
+
+% The list a cell holds, known once its row is, and all the values of its column.
+list_cell(column(Alias, Column), N, Ctx, Env, List, Values) :-
+    (   memberchk(alias(Alias, _, Table, Map), Env)
+    ->  true
+    ;   error(N, "after IN, ~w.~w is not a column of a row in scope", [Alias, Column])
+    ),
+    table_columns(Table, Ctx, Columns),
+    (   memberchk(col(Column, _, Domain), Columns)
+    ->  true
+    ;   findall(C, member(col(C, _, _), Columns), Cs),
+        atomic_list_concat(Cs, ', ', Text),
+        error(N, "the table has no column ~w; its columns are ~w", [Column, Text])
+    ),
+    (   Domain = lists(Values)
+    ->  true
+    ;   error(N, "~w holds one value, not a list: compare it with =; or, for the values of several \c
+                  rows, t[Col IN DOMAIN(~w[...].~w)]", [Column, Table, Column])
+    ),
+    (   memberchk(looked_up(Alias), Env)
+    ->  error(N, "the list ~w is of a row that the solver chooses, which is not supported: put the \c
+                  pairs in a table, one row for each value of the list, and count those chosen", [Column])
+    ;   memberchk(Column-List, Map)
     ).
 
 check_against_column(column(Alias, Column), Values, N, Ctx, Env) :-
@@ -2354,6 +2624,20 @@ constraint(compare(Op, A, B), N, Ctx, Rows, Env, Pre, C) :- !,
     append(PA, PB, Pre),
     memberchk(Op-FOp, ['='-(#=), '<>'-(#\=), '<'-(#<), '<='-(#=<), '>'-(#>), '>='-(#>=)]),
     C =.. [FOp, TA, TB].
+constraint(in(E, cell(Cell)), N, Ctx, Rows, Env, Pre, Holds #= 1) :- !,
+    list_cell(Cell, N, Ctx, Env, List, Values),
+    (   names_column(E, Ctx, Env, Names)
+    ->  name_index(E, Names, N, Ctx, Env, Pre0, TE),
+        check_against_column(E, Values, N, Ctx, Env)
+    ;   Names = none,
+        fd_expression(E, N, Ctx, Rows, Env, Pre0, TE),
+        (   maplist(integer, Values)
+        ->  true
+        ;   error(N, "the list holds names, and what is before IN is a number", [])
+        )
+    ),
+    register(Holds, 'Holds'),
+    append(Pre0, [in_list(TE, List, Names, Holds)], Pre).
 constraint(in(E, Set), N, Ctx, _, Env, Pre, TE in Dom) :-
     names_column(E, Ctx, Env, Names),
     !,

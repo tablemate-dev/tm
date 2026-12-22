@@ -31,12 +31,14 @@ TABLE parcels
 | `KNOWN Col IN (a, b, c)`, `KNOWN Col IN 1..5` | a given column; the rows are every combination of the given columns |
 | `KNOWN (C1, C2) IN ((a, 1), (b, 2))` | given columns that go together, one tuple per row |
 | `KNOWN (C1, C2, C3) IN (((a, b), 1))` | nested tuples are flattened to match the declared columns |
+| `KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B)))` | with one item per column already, an inner tuple is a **list** in its cell (`()` is an empty one, a single value a list of one). A list is used after `IN` or `NOT IN` only: `sites[Site IN a.Sites, Open = 1]`, `p.Car IN p.Likes`, `t[...].Sites`; `DOMAIN(areas.Sites)` is all the values in the lists. Not supported: a loop over a cell (loop over the rows it picks, `FOREACH s IN sites[Site IN a.Sites]`), and the list of a row found through a chosen value |
 | `KNOWN (Key, A) IN ((a, 1), (b, 2))` and `KNOWN (Key, B) IN ((b, 3), (a, 4))` | join tuple lists on their single shared column; each key must occur exactly once in each list and their key sets must match |
 | `KNOWN Col IN name` | the values of `GLOBAL name = (...)` |
 | `UNKNOWN Col IN 0..1`, `UNKNOWN Col IN 1..10`, `UNKNOWN Col IN (1, 3, 5)` | a chosen number |
 | `UNKNOWN Col IN (Small, Big)`, `UNKNOWN Col IN name` | a chosen name: compared with `=`, `<>`, `IN`, never ordered or added |
 | several `TABLE` blocks | one per kind of thing; a table may hold data only (no `UNKNOWN`), as long as another has one |
-| `KNOWN (A, B, C) IN ROWS (a, b, c) OF t, ROWS (b, a, c) OF t[...]` | tuples from the rows of a table of data declared before: expressions of its columns by position (`c * 1000`), rows picked by the brackets, duplicates once |
+| `KNOWN (A, B, C) IN ROWS (a, b, c) OF t, ROWS (b, a, c) OF t[...]` | tuples from the rows of a table of data: expressions of its columns by position (`c * 1000`), rows picked by the brackets, duplicates once |
+| `KNOWN Col IN DOMAIN(t.Col2)`, `UNKNOWN Col IN DOMAIN(t[...].Col2)` | the values of a known column of another table |
 | `GLOBAL name = (a, b)`, `GLOBAL name = a` | a named list |
 | `GLOBAL name = DOMAIN(t[...].Col)` | the values of a known column in the rows a lookup picks, computed once the tables are built (so a `TABLE`'s columns can't use it) |
 | `GLOBAL name = e` | a value or an expression for every block (`GLOBAL cap = 35`, `GLOBAL hired = COUNT(...)`): each use reads as `e`, and no loop or `LOCAL` may take the name |
@@ -80,7 +82,7 @@ MUSTBE MAX(SUM(parcels[Truck = t].Kg) FOR t IN DOMAIN(parcels.Truck)) <= 60
 
 The third says it for the truck of each parcel, which comes to the same, since an empty truck carries nothing. `DOMAIN(parcels.Truck)` is the values the unknown column can take; for a known column, it is its different values, and `DOMAIN(t[...].Col)` those of the rows a lookup picks: `FOREACH d IN DOMAIN(roster[Meal = dinner].Day)` goes over the days that have a dinner.
 
-A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. A cell holds one value, so "area 1 can be covered from sites 1, 2 and 5" is three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
+A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. "Area 1 can be covered from sites 1, 2 and 5" is a list in a cell (above), or three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
 
 With a table of pairs, the totals are over the 0/1 choice: `SUM(x.Kg * x.On FOR x IN loads[Truck = t])`, or, the same row by row, `SUM(loads[Truck = t].Kg * loads[Truck = t].On)`: columns of one lookup combine row by row inside an aggregate (of two different lookups, they need `FOR`). A `LOCAL` used only inside aggregates names the rows of its lookup: `LOCAL mine = loads[Truck = t]` then `SUM(mine.Kg * mine.On)`, `COUNT(mine)`; or a column, `LOCAL kg = parcels[Truck = t].Kg` then `SUM(kg)`. Used anywhere as one value, a `LOCAL` of a lookup names its one row, as before.
 

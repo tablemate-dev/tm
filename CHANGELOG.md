@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## Unreleased
+
+- New: lists in the cells of a `KNOWN` column, `KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B)))`, used after `IN` or `NOT IN`: `COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need`, `MUSTBE p.Car IN p.Likes`. An inner tuple is a list when the tuple has one item per column; otherwise it only groups values, as before.
+- New: `KNOWN` or `UNKNOWN Col IN DOMAIN(t[...].Col2)`, the values of a known column of another table. That table, or the one that `ROWS ... OF t` reads, may now come after.
+- Fixed: a table with one column from another's rows, `KNOWN (From) IN ROWS (From) OF legs`, failed without an error.
+- A comma before a closing parenthesis is read, in tuples and their lists: `(2,)`.
+- Errors in a `TABLE`'s columns say what is wrong: a missing comma and where, an unmatched parenthesis, `=` for `IN`, names or tuples without their parentheses, quotes, a tuple with too few or too many values (shown). An unmatched parenthesis or bracket in a statement is named too.
+- `docs/language.md` (the LLM's prompt): a new idiom, "The same sentence for many things".
+- Playground: a button in the assistant's empty chat asks for the model of the problem in the editor.
+
 ## 0.3.0 (2026-12-22)
 
 - Fixed: in the brackets of a `SUM` or `COUNT`, a loop's value with no row in the table counts as nothing, where it was an error ("0 is not a value of Participant"): `MUSTBE ... WHENEVER COUNT(interest[Participant = p, Car = c]) = 0` works for a participant with no interests. A name that no table has, a value written in the brackets, and a loop none of whose values is in the column are still errors.

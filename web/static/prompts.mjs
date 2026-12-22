@@ -13,6 +13,9 @@ When the model is solved you see the result, and for an example problem whether 
 
 export const FIX = "Please propose a fix. I'll decide whether to keep it.";
 
+// The usual first message, sent by the button of an empty chat.
+export const WRITE = "Please write the tablemate model for this problem.";
+
 // what: whose test it is, "The proposal" (the assistant's) or "The model" (a block of the editor).
 export function testText(t, what = "The proposal") {
     if (!t) return "";
@@ -36,9 +39,12 @@ export function systemPrompt(language) {
     return `You help a user write a model in tablemate. This is its language:\n\n${language.trim()}\n\n${GUIDANCE}`;
 }
 
+// A cell as in the language: a list as (1, 2, 5).
+export const cellText = (v) => (Array.isArray(v) ? `(${v.join(", ")})` : String(v));
+
 function tableText(table) {
     const head = table.name ? `TABLE ${table.name}` : "TABLE";
-    const rows = table.rows.map((r) => "  " + r.join(", "));
+    const rows = table.rows.map((r) => "  " + r.map(cellText).join(", "));
     return [head + ` (${table.columns.join(", ")})`, ...rows].join("\n");
 }
 

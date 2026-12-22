@@ -47,10 +47,12 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN (v1, v2, ...)` | a known column; the rows are every combination of the known columns; one value is a list too: `IN (100)` |
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
+| `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
-| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data declared before: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
+| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
 | `    UNKNOWN Col IN (Van1, Van2, Van3)` | a name the solver determines; compare it with `=`, `<>` or `IN` |
+| `    UNKNOWN Col IN DOMAIN(t.Col2)` | one of the values of a known column of another table (also for `KNOWN`; also `DOMAIN(t[...].Col2)`) |
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
@@ -64,7 +66,7 @@ Every requirement needs a `CONSTRAINT` block with its exact text, without its nu
 
 ## Lookups
 
-A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
+A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists) or `Col IN r.Col2` (the list in a cell of the row `r`), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
 
 | form | value |
 |---|---|
@@ -160,6 +162,22 @@ MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 FOREACH s IN DOMAIN(rota.Shift)
 MUSTBE COUNT(rota[Shift = s, Person IN (Vera, Zed), Works = 1]) >= 1
 ```
+
+**The same sentence for many things.** When the request repeats a sentence with other names and numbers ("Area 1 needs 2 of the sites A, B and C. Area 2 needs 1 of the sites B and D. ..."), those are data: give them a table of their own, with no `UNKNOWN` column, and write the requirement once, in a loop over its rows.
+```
+TABLE sites
+    KNOWN   (Site, Cost) IN ((A, 4), (B, 2), (C, 3), (D, 5))
+    UNKNOWN Open         IN 0..1
+
+# One row per area: how many sites it needs, and which ones can serve it.
+TABLE areas
+    KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B, D)))
+
+# Each area is served by as many of its sites as it needs.
+FOREACH a IN areas
+MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
+```
+The same for a choice that each thing makes from a list of its own: `FOREACH p IN people`, `MUSTBE p.Car IN p.Likes`.
 
 **Different numbers for different groups.** Loop over the groups that share a number.
 ```

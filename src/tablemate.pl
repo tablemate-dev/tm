@@ -41,6 +41,7 @@
         chosen_row/6,
         item_terms/3,
         all_different_when/2,
+        in_list/4,
         sum_of/2,
         max_of/2,
         min_of/2,
@@ -492,6 +493,22 @@ all_different_when(Values, Holds) :-
 different_step(Values, I-J, Condition, Condition #/\ (A #\= B)) :-
     nth1(I, Values, A),
     nth1(J, Values, B).
+
+%!  in_list(+Expression, +List, +Names, -Holds) is det.
+%
+%   Holds is 1 if the value of Expression is in List, a list of numbers (Names is none) or of the
+%   Names that number the values of a chosen column of names; else 0.
+in_list(Expression, List, Names, Holds) :-
+    (   Names == none
+    ->  Values = List
+    ;   findall(I, ( member(Name, List), nth1(I, Names, Name) ), Values)
+    ),
+    (   Values = [V|Vs]
+    ->  foldl([X, D, D \/ X]>>true, Vs, V, Domain),
+        Value #= Expression,
+        Holds #<==> (Value in Domain)
+    ;   Holds = 0
+    ).
 
 %!  sum_of(+Expressions, -Sum) is det.
 %

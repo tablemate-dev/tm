@@ -198,6 +198,7 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .messages > * { flex-shrink: 0; }   /* a long message keeps its height, and the list scrolls */
 .welcome { color: var(--muted); font-size: 14px; }
+.welcome button { color: var(--text); }
 .msg { width: 100%; }
 .msg.user .bubble { background: var(--unknown); border-radius: 12px; padding: 8px 12px; white-space: pre-wrap; margin-left: 12%; }
 .msg.assistant .bubble { padding: 0 2px; }

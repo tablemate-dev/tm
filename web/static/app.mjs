@@ -7,7 +7,7 @@ import { llm, solver, judge, store, loadConfig } from "./api.mjs";
 import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode } from "./draft.mjs";
 import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
-import { llmMessages, answerTables, FIX, testText } from "./prompts.mjs";
+import { llmMessages, answerTables, FIX, WRITE, testText, cellText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
 import { showAbout, llmLine } from "./about.mjs";
@@ -475,7 +475,7 @@ function tableHtml(t) {
     const unknown = new Set(t.unknown);
     const cls = (c) => (unknown.has(c) ? ' class="unknown"' : "");
     const head = t.columns.map((c) => `<th${cls(c)}>${escape(c)}</th>`).join("");
-    const rows = t.rows.map((r) => `<tr>${r.map((v, i) => `<td${cls(t.columns[i])}>${escape(String(v))}</td>`).join("")}</tr>`).join("");
+    const rows = t.rows.map((r) => `<tr>${r.map((v, i) => `<td${cls(t.columns[i])}>${escape(cellText(v))}</td>`).join("")}</tr>`).join("");
     return `${t.name ? `<div class="muted">${escape(t.name)}</div>` : ""}<table><tr>${head}</tr>${rows}</table>`;
 }
 
@@ -500,6 +500,8 @@ function updateControls() {
     $("solve").classList.toggle("stop", stoppable);
     $("solve").title = stoppable ? "Stop the run (after a minute it stops by itself)" : hasError() ? "Fix the model's error first (below the editor)"
         : "Run the model: translated into Prolog and solved with CLP(FD) (Ctrl+Enter)";
+    $("write-model").disabled = busy() || !!file.review || !file.draft.trim();
+    $("write-model").title = file.draft.trim() ? `Sends: ${WRITE}` : "Write the problem in the editor first, in comments (# ...), or open an example";
     $("toggle-code").setAttribute("aria-pressed", String(hasCode(file.draft)));
     $("toggle-code").title = hasCode(file.draft) ? "Leave the request only (the code out)" : "Put the reference model under the request";
     testButton.disabled = solving || !hasCode(file.draft);
@@ -994,6 +996,7 @@ async function main() {
     $("solve").onclick = () => (solving ? stopSolver() : solve());
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
+    $("write-model").onclick = () => ask(WRITE);
     $("composer").onsubmit = (e) => {
         e.preventDefault();
         if (controller) stop();

@@ -449,8 +449,9 @@ test(nested_given_tuples_are_flattened) :-
     string_concat(Trips, "CONSTRAINT \"requirement 1\"\n  FOREACH t IN trips[Km = 30]\n  MUSTBE t.Used = 1\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 2,
-    ir_error("TABLE trips\n  KNOWN (From, To, Km) IN (((Dock, Lab), 30, 40))\n  UNKNOWN Used IN 0..1\n", Message),
-    contains(Message, "every tuple must have 3 values").
+    ir_error("TABLE trips\n  KNOWN (From, To, Km) IN (((Dock, Lab), 30), (Lab, Dock))\n  UNKNOWN Used IN 0..1\n", Message),
+    contains(Message, "every tuple must have 3 values"),
+    contains(Message, "(Lab, Dock) has 2").
 
 test(choose_without_domain_has_a_specific_error) :-
     ir_error("TABLE t\n  KNOWN Item IN (a)\n  UNKNOWN Selected\n", Message),
@@ -649,6 +650,98 @@ test(in_domain_in_brackets_errors) :-
            (   in_domain_model(S, Text),
                ir_error(Text, Message),
                assertion(( Message \== none, contains(Message, E) -> true ; format("~w: ~w~n", [S, Message]), fail ))
+           )).
+
+% Lists in the cells of a KNOWN column, used after IN. f has 8 plans and z 9; 1 needs a or b, 2
+% needs c (a single value is a list of one), 3 has an empty list.
+lists_model(Block, Text) :-
+    format(string(Text), "TABLE f\n  KNOWN ID IN (a, b, c)\n  UNKNOWN X IN 0..1\n\c
+                          TABLE l\n  KNOWN (K, Need, Opts, Nums) IN ((1, 1, (a, b), (1, 2)), (2, 1, c, (3,)), (3, 0, (), ()))\n\c
+                          TABLE z\n  KNOWN Z IN 1..1\n  UNKNOWN By IN DOMAIN(f.ID)\n  UNKNOWN Num IN 1..3\n\c
+                          CONSTRAINT \"r\"\n  ~w\n", [Block]).
+
+test(lists_in_cells) :-
+    forall(member(S-N,
+                  ["FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.Opts, X = 1]) >= r.Need"-27,
+                   "FOREACH k IN DOMAIN(l.K)\n  MUSTBE COUNT(f[ID IN l[K = k].Opts, X = 1]) >= l[K = k].Need"-27,
+                   "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN DOMAIN(l[K = r.K].Opts), X = 1]) >= r.Need"-27,
+                   "FOREACH r IN l[K = 1]\n  MUSTBE COUNT(f[ID NOT IN r.Opts, X = 1]) = 0"-36,
+                   "FOREACH r IN l[K = 1]\n  FOREACH x IN f[ID IN r.Opts]\n  MUSTBE x.X = 1"-18,
+                   "LOCAL r = l[K = 1]\n  MUSTBE SUM(f[ID IN r.Opts].X) = 2"-18,
+                   "FOREACH o IN DOMAIN(l[K = 1].Opts)\n  MUSTBE f[ID = o].X = 1"-18,
+                   "MUSTBE COUNT(f[ID IN DOMAIN(l.Opts), X = 1]) = 3"-9,
+                   "MUSTBE SUM(COUNT(f[ID IN r.Opts, X = 1]) FOR r IN l) = 3"-9,
+                   "FOREACH x IN f\n  MUSTBE COUNT(x.ID IN r.Opts FOR r IN l) * x.X = 0"-9,
+                   % a chosen value in the list: a name, a number, an expression
+                   "FOREACH r IN l[K = 1]\n  FOREACH q IN z\n  MUSTBE q.By IN r.Opts"-48,
+                   "FOREACH r IN l[K = 1]\n  FOREACH q IN z\n  MUSTBE q.By NOT IN r.Opts"-24,
+                   "FOREACH q IN z\n  MUSTBE q.By IN l[K = 3].Opts WHENEVER f[ID = a].X = 1"-36,
+                   "MUSTBE COUNT(z[By IN l[K = 1].Opts]) = 1"-48,
+                   "FOREACH q IN z\n  MUSTBE q.Num IN l[K = 1].Nums"-48,
+                   "FOREACH q IN z\n  MUSTBE q.Num + 1 IN l[K = 1].Nums"-24]),
+           (   lists_model(S, Text),
+               ir_error(Text, Message),
+               assertion(S-Message == S-none),
+               ir_plans(Text, Plans),
+               assertion(S-Plans == S-N)
+           )).
+
+test(lists_in_cells_errors) :-
+    forall(member(S-E,
+                  ["FOREACH r IN l\n  MUSTBE COUNT(f[ID = r.Opts, X = 1]) = 1"-"r.Opts holds lists",
+                   "FOREACH r IN l[Opts = a]\n  MUSTBE COUNT(f[X = 1]) = 1"-"Opts holds lists",
+                   "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.K, X = 1]) = 1"-"K holds one value",
+                   "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.Optz, X = 1]) = 1"-"no column Optz",
+                   "MUSTBE COUNT(f[ID IN l.Opts, X = 1]) = 1"-"DOMAIN(l.Opts)",
+                   "FOREACH r IN l\n  FOREACH o IN r.Opts\n  MUSTBE f[ID = o].X = 1"-"a loop goes over rows",
+                   "FOREACH q IN z\n  MUSTBE q.By IN l[K = q.Num].Opts"-"a row that the solver chooses",
+                   "FOREACH q IN z\n  MUSTBE q.Num IN l[K = 1].Opts"-"the list holds names",
+                   "MUSTBE COUNT(f[ID = a, X = 1) = 1"-"a ] is missing"]),
+           (   lists_model(S, Text),
+               ir_error(Text, Message),
+               assertion(S-Message \== S-none),
+               ( contains(Message, E) -> true ; format("~w: ~w~n", [S, Message]) ),
+               assertion(contains(Message, E))
+           )).
+
+% KNOWN and UNKNOWN Name IN DOMAIN(...): the values of a table above.
+test(domain_in_a_column) :-
+    Model = "TABLE u\n  KNOWN (A, B, L) IN ((1, x, (5, 6)), (2, y, 7), (2, x, 5))\nTABLE t\n  ~w\n",
+    forall(member(S-N, ["KNOWN P IN DOMAIN(u.A)\n  UNKNOWN X IN DOMAIN(u.B)"-4,
+                        "KNOWN P IN DOMAIN(u[A = 2].B)\n  UNKNOWN X IN DOMAIN(u[B = x].A)"-4,
+                        "KNOWN P IN (a)\n  UNKNOWN X IN DOMAIN(u.L)"-3,
+                        "KNOWN P IN DOMAIN(u[B = z].A)\n  UNKNOWN X IN 0..1"-"no row of u",
+                        "KNOWN P IN DOMAIN(w.A)\n  UNKNOWN X IN 0..1"-"no other table w",
+                        "KNOWN P IN DOMAIN(u.C)\n  UNKNOWN X IN 0..1"-"no column C",
+                        "KNOWN P IN (a)\n  UNKNOWN X IN 0..1\nTABLE v\n  KNOWN Q IN DOMAIN(t.X)"-"X is UNKNOWN there",
+                        % the other table may come after
+                        "KNOWN P IN DOMAIN(w.K)\n  UNKNOWN X IN DOMAIN(w[K = 1].V)\nTABLE w\n  KNOWN (K, V) IN ROWS (A, B) OF u"-1,
+                        "KNOWN P IN DOMAIN(w.K)\n  UNKNOWN X IN 0..1\nTABLE w\n  KNOWN K IN DOMAIN(t.P)"-"takes its own from this one"]),
+           (   format(string(Text), Model, [S]),
+               ir_error(Text, Message),
+               (   integer(N)
+               ->  assertion(S-Message == S-none), ir_plans(Text, Plans), assertion(S-Plans == S-N)
+               ;   assertion(contains(Message, N))
+               )
+           )).
+
+test(mistakes_in_a_column_are_named) :-
+    forall(member(S-E, ["KNOWN (P, C) IN ((0, 0) (1, 2))"-"a comma is missing between (0, 0) and (1, 2)",
+                        "KNOWN P IN (1 2)"-"a comma is missing between 1 and 2",
+                        "KNOWN (P, C) IN ((0, 0), (1, 2)"-"a ) is missing",
+                        "KNOWN (P, C) IN ((0, 0), (1, 2)))"-"a ) too many",
+                        "KNOWN (P, C) IN (0, 0), (1, 2)"-"parentheses of their own",
+                        "KNOWN (P, C) IN (1, 2)"-"2 columns take tuples",
+                        "KNOWN (P, C) = ((0, 0), (1, 2))"-"come after IN, not =",
+                        "KNOWN P, C IN ((1, 2))"-"names in parentheses",
+                        "KNOWN P IN ((1, 2), 3)"-"P is one column",
+                        "KNOWN P IN (\"a\", \"b\")"-"without quotes",
+                        "KNOWN P"-"needs its values",
+                        "KNOWN (P, C) IN ((1, 2), (1, 2, 3))"-"(1, 2, 3) has 3",
+                        "UNKNOWN (P, C) IN ((1, 2))"-"a line of its own"]),
+           (   format(string(Text), "TABLE t\n  ~w\n  UNKNOWN X IN 0..1\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
            )).
 
 test(abs_is_the_absolute_value) :-
@@ -870,7 +963,7 @@ test(lookups_of_an_aggregate_s_own_values) :-
     Plans =:= 2.                                % A B C and C B A
 
 % A table of data built from another: both directions, a computed column, a filter; duplicates
-% dropped. Then a table built later can't be a source, nor one with UNKNOWN columns.
+% dropped. The source may be written after; it must exist, with no UNKNOWN columns.
 test(rows_of_another_table) :-
     Legs = "TABLE legs\n  KNOWN (From, To, Km) IN ((a, b, 2), (a, c, 5), (b, c, 3))\n",
     atomic_list_concat([Legs, "TABLE both\n  KNOWN (From, To, M) IN ROWS (From, To, Km * 10) OF legs[Km <= 3],\c
@@ -881,8 +974,9 @@ test(rows_of_another_table) :-
     Plans =:= 2,                                % b-a 20 and b-c 30; Leg free
     atomic_list_concat(["TABLE d\n  KNOWN (From) IN ROWS (From) OF legs\n", Legs,
                         "TABLE p\n  KNOWN I IN (x)\n  UNKNOWN U IN 0..1\n"], Later),
-    ir_error(Later, M1),
-    contains(M1, "there is no table legs before this one"),
+    ir_plans(Later, 2),
+    ir_error("TABLE d\n  KNOWN (From) IN ROWS (From) OF legs\n", M1),
+    contains(M1, "there is no table legs to take rows from"),
     atomic_list_concat(["TABLE p\n  KNOWN I IN (x)\n  UNKNOWN U IN 0..1\nTABLE d\n  KNOWN (I) IN ROWS (I) OF p\n"], Chosen),
     ir_error(Chosen, M2),
     contains(M2, "p.U is UNKNOWN"),

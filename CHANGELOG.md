@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
-## Unreleased
+## 0.4.1 (2026-12-22)
 
 - New, playground: a second solver, chosen by **Run**: HiGHS, a mixed-integer solver, through MiniZinc, in the browser. It suits problems that are mostly sums and costs, which CLP(FD) can be too slow for: facility/complexor-facility-location, with no answer in 60 s before, takes about 2 s. CLP(FD) stays the default, and **Test block** and the assistant use it. The plan is checked against every constraint in Prolog. It needs `npm install --prefix web` (`make deps`); the static build has it, and grows from about 5 to 27 MB (the solver is fetched only when used).
 - New: `node src/answer_minizinc.mjs MODEL.tm...`, the command line of that solver: the best plan or a minimal conflict, as `src/answer.pl` prints it, or as JSON (`--json`), within a time limit (`--seconds`). MiniZinc itself needn't be installed.

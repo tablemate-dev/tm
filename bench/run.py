@@ -4,6 +4,7 @@
     python -m bench.run --task full --trials 10           the LLM also designs the table
     python -m bench.run --models reference                the references: checks the harness
     python -m bench.run --solver minizinc ...             the models solved by HiGHS, not CLP(FD)
+    python -m bench.run --language minizinc ...           the LLM writes MiniZinc instead: the rival
     python -m bench.run --report bench/results/RUN        the summary table of a run
 
 The protocol: gemma4:12b through Ollama, thinking off; a prompt with the language (the same text
@@ -11,10 +12,12 @@ for every domain), a worked example of the same domain where there is one, and t
 errors that stop the model from running are fed back, up to 3 replies in all. The request is
 read as prose: the model labels its constraints in the request's words, and is judged by its
 plan and answer only (judge.py, plan_only), or for the collections' problems by its optimal
-value. The last usable model is judged, and the first one too, to see what the feedback changed.
+value. In MiniZinc, only the collections' problems can be judged, and the prompt has a guide to it
+(bench/minizinc/guide.md) in the place of tablemate's. The last usable model is judged, and the first one too, to see what the feedback changed.
 
 A run records statistics only: results.csv (one row per attempt), summary.md (the table, by
-domain) and config.txt. Replies are not kept; failures are looked at in the web UI.
+domain) and config.txt. With --keep, also the replies and the errors sent back, in replies/, for the
+dev problems only: the held-out ones are seen through their scores.
 """
 import argparse
 import csv
@@ -36,8 +39,12 @@ RESULTS = Path(__file__).resolve().parent / "results"
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 
 
-def language():
-    return "Write the request as a model in tablemate. This is its language:\n\n" + (DOCS / "language.md").read_text().strip()
+LANGUAGES = {"tablemate": ("tablemate", DOCS / "language.md"), "minizinc": ("MiniZinc", J.MZN_MODELS / "guide.md")}
+
+
+def guide(language="tablemate"):
+    name, path = LANGUAGES[language]
+    return f"Write the request as a model in {name}. This is its language:\n\n" + path.read_text().strip()
 
 
 LABELS = "a CONSTRAINT block for each of its requirements, labelled with the requirement in quotes, in the request's words"
@@ -46,12 +53,17 @@ TASKS = {
     "full": f"Write its TABLE (keep the names the request uses for things), {LABELS}, any GLOBAL you need, "
             "and its OBJECTIVE, labelled with the goal in quotes, if the request has one.",
 }
+MZN_TASK = ("Write its data (keep the names the request uses for things), its decision variables, a constraint for each of its "
+            "requirements, with the requirement in a comment, in the request's words, and its solve item, with the goal if the "
+            "request has one.")
 
 
 # --- references, tables and prompts -------------------------------------------------------
 
-def reference_path(problem):
+def reference_path(problem, language="tablemate"):
     name = "library_desk" if problem.id == "library" else problem.id.replace("-", "_")
+    if language == "minizinc":
+        return J.MZN_MODELS / problem.domain / f"{name}.mzn"
     return J.MODELS / problem.domain / f"{name}.tm"
 
 
@@ -72,20 +84,21 @@ def split_reference(problem):
     return table, "\n".join(rest).strip()
 
 
-def prompt(problem, task):
+def prompt(problem, task, language="tablemate"):
     if isinstance(problem, G.AnswerProblem):
         assert task == "full", "the collections' problems have the full task only"
-        return "\n\n".join([language(), "--- Request ---\n" + problem.text(),
-                             TASKS["full"] + " Reply with only the model, in one ``` code block."])
+        return "\n\n".join([guide(language), "--- Request ---\n" + problem.text(),
+                             (MZN_TASK if language == "minizinc" else TASKS["full"]) + " Reply with only the model, in one ``` code block."])
+    assert language == "tablemate", "only the collections' problems can be judged in MiniZinc"
     if problem.domain not in G.EXAMPLES:
         # the new domains: no worked example of their own, only the language's
         assert task == "full", "the new domains have the full task only"
-        return "\n\n".join([language(), "--- Request ---\n" + problem.text(),
+        return "\n\n".join([guide(), "--- Request ---\n" + problem.text(),
                              TASKS[task] + " Reply with only the model, in one ``` code block."])
     example = G.load(problem.domain, G.EXAMPLES[problem.domain])
     ex_table, ex_rest = split_reference(example)
     table, _ = split_reference(problem)
-    parts = [language(), "--- Example request ---\n" + example.text()]
+    parts = [guide(), "--- Example request ---\n" + example.text()]
     if task == "constraints":
         parts += ["Its table:\n```\n" + ex_table + "\n```", "Its model:\n```\n" + ex_rest + "\n```"]
     else:
@@ -120,16 +133,18 @@ def assemble(problem, task, code):
     return "\n".join(kept) + "\n\n" + table + "\n"
 
 
-def reference_reply(problem, task):
+def reference_reply(problem, task, language="tablemate"):
+    if language == "minizinc":
+        return f"```\n{reference_path(problem, language).read_text().strip()}\n```"
     table, rest = split_reference(problem)
     return f"```\n{rest if task == 'constraints' else table + chr(10) + chr(10) + rest}\n```"
 
 
 # --- attempts ----------------------------------------------------------------------------
 
-def evaluate(problem, text, solver="clpfd"):
+def evaluate(problem, text, solver="clpfd", language="tablemate"):
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / problem.domain / f"{problem.id.replace('-', '_')}.tm"
+        path = Path(tmp) / problem.domain / f"{problem.id.replace('-', '_')}{'.mzn' if language == 'minizinc' else '.tm'}"
         path.parent.mkdir()
         path.write_text(text)
         return J.export(path, solver=solver)
@@ -145,8 +160,8 @@ def feedback(problem, exported):
 _SCORES = ("answer_ok", "plan_ok", "optimal", "objective_ok", "unjudgeable")
 
 
-def attempt(client, problem, task, rounds, solver="clpfd"):
-    messages = [{"role": "user", "content": prompt(problem, task)}]
+def attempt(client, problem, task, rounds, solver="clpfd", language="tablemate", keep=None):
+    messages = [{"role": "user", "content": prompt(problem, task, language)}]
     usage = {"prompt_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0}
     first, final = None, None
     start = time.time()
@@ -160,7 +175,7 @@ def attempt(client, problem, task, rounds, solver="clpfd"):
         if code is None:
             message = "I found no code block in your reply. Reply with only the model, in one ``` code block."
         else:
-            exported = evaluate(problem, assemble(problem, task, code), solver)
+            exported = evaluate(problem, assemble(problem, task, code), solver, language)
             message = feedback(problem, exported)
             if exported.get("status") == "ok":
                 if round_ == 0:
@@ -178,6 +193,12 @@ def attempt(client, problem, task, rounds, solver="clpfd"):
               "judged": "answer" if isinstance(problem, G.AnswerProblem) else "plan",
               **{k: score.get(k) for k in _SCORES},
               "first_answer_ok": bool(first and first_score["answer_ok"])}
+    if keep:
+        keep.parent.mkdir(exist_ok=True)
+        answer = (final or {}).get("answer")
+        keep.write_text("\n\n".join([f"# {problem.domain}/{problem.id}: {'correct' if correct(record) else 'not correct'}",
+                                     *(f"## {'Reply' if m['role'] == 'assistant' else 'Sent back'}\n\n{m['content']}" for m in messages[1:]),
+                                     f"## Judged\n\n{json.dumps({'answer': answer, 'gold': getattr(problem, 'objective', None), **score}, default=str)}"]) + "\n")
     return record
 
 
@@ -213,14 +234,17 @@ def read_results(out):
         return [{k: _value(k, row[k]) for k in FIELDS} for row in csv.DictReader(f)]
 
 
-def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None, solver="clpfd"):
+def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None, solver="clpfd",
+        language="tablemate", keep=False):
     out.mkdir(parents=True, exist_ok=True)
     problems = [p for d in domains for p in G.load_all(d, ids)]
     if split:
         problems = [p for p in problems if split_of(p.domain, p.id) == split]
     if task == "constraints":                       # it gives the reference's table: collections' problems have none
         problems = [p for p in problems if not isinstance(p, G.AnswerProblem)]
-    config = (f"models {' '.join(models)}; task {task}; domains {' '.join(domains)}; problems {' '.join(ids or ['all'])}; "
+    if language == "minizinc":                         # judged by the optimal value only
+        problems = [p for p in problems if isinstance(p, G.AnswerProblem)]
+    config = (f"models {' '.join(models)}; language {language}; task {task}; domains {' '.join(domains)}; problems {' '.join(ids or ['all'])}; "
               f"split {split or 'both'}; trials {trials}; rounds {rounds}; solver {solver}; thinking {'on' if think else 'off'}; "
               f"started {datetime.now().isoformat(timespec='seconds')}")
     (out / "config.txt").write_text(config + "\n")
@@ -228,7 +252,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
     if not results.exists():
         with results.open("w", newline="") as f:
             csv.writer(f).writerow(FIELDS)
-    referenced = [p for p in problems if reference_path(p).exists()]
+    referenced = [p for p in problems if reference_path(p, language).exists()]
     total = sum(len(referenced if m == "reference" else problems) for m in models) * trials
     done = 0
     for model in models:
@@ -237,10 +261,12 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
         for trial in range(1, trials + 1):
             for p in referenced if model == "reference" else problems:
                 if model == "reference":
-                    client = LLM.Scripted(lambda messages, p=p: reference_reply(p, task), model="reference")
+                    client = LLM.Scripted(lambda messages, p=p: reference_reply(p, task, language), model="reference")
                 else:
                     client = LLM.Ollama(model, seed=trial, think=think)
-                record = attempt(client, p, task, rounds, solver)
+                kept = keep and split_of(p.domain, p.id) == "dev"
+                record = attempt(client, p, task, rounds, solver, language,
+                                 out / "replies" / f"{model.replace(':', '-').replace('/', '-')}-{p.domain}-{p.id}-{trial}.md" if kept else None)
                 record = {"model": model, "task": task, "domain": p.domain, "problem": p.id, "trial": trial, **record}
                 with results.open("a", newline="") as f:
                     csv.writer(f).writerow([_cell(record.get(k)) for k in FIELDS])
@@ -283,26 +309,32 @@ def report(out):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models", nargs="+", default=["gemma4:12b"])
-    ap.add_argument("--task", choices=list(TASKS), default="constraints")
+    ap.add_argument("--task", choices=list(TASKS), help="constraints by default; in MiniZinc, full only")
+    ap.add_argument("--language", choices=list(LANGUAGES), default="tablemate", help="the language the LLM writes")
     ap.add_argument("--domains", nargs="+", default=["scheduling", "rostering"])
     ap.add_argument("--problems", nargs="+")
     ap.add_argument("--split", choices=["dev", "heldout"], help="only the problems of this half (bench/split.json)")
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--think", choices=["on", "off"], default="off")
-    ap.add_argument("--solver", choices=J.SOLVERS, default="clpfd",
-                    help="what answers the models: CLP(FD), or HiGHS through MiniZinc")
+    ap.add_argument("--solver", choices=J.SOLVERS,
+                    help="what answers the models: CLP(FD), the default, or HiGHS through MiniZinc, the only one for --language minizinc")
+    ap.add_argument("--keep", action="store_true", help="keep the replies and the errors sent back, for the dev problems")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--report", type=Path)
     args = ap.parse_args(argv)
     if args.report:
         print(report(args.report))
         return 0
-    if J.missing(args.solver):
-        ap.error(J.missing(args.solver))
+    if args.language == "minizinc" and (args.task == "constraints" or args.solver == "clpfd"):
+        ap.error("--language minizinc has the full task and the minizinc solver only")
+    task = args.task or ("full" if args.language == "minizinc" else "constraints")
+    solver = args.solver or ("minizinc" if args.language == "minizinc" else "clpfd")
+    if J.missing(solver):
+        ap.error(J.missing(solver))
     out = args.out or RESULTS / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
-    run(args.models, args.task, args.domains, args.problems, args.trials, args.rounds, out, think=args.think == "on",
-        split=args.split, solver=args.solver)
+    run(args.models, task, args.domains, args.problems, args.trials, args.rounds, out, think=args.think == "on",
+        split=args.split, solver=solver, language=args.language, keep=args.keep)
     print(f"results in {out}")
     return 0
 

@@ -30,6 +30,7 @@ TABLE parcels
 |---|---|
 | `KNOWN Col IN (a, b, c)`, `KNOWN Col IN 1..5` | a given column; the rows are every combination of the given columns |
 | `KNOWN (C1, C2) IN ((a, 1), (b, 2))` | given columns that go together, one tuple per row |
+| `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a **matrix**: one row of `C3` per value of `C1`, in order, with one value per value of `C2`. It makes the same rows as the tuples `(1, x, 5), (1, y, 7), ...`; a pair with `_` has no row. The values of `C1` and `C2` may also be a `GLOBAL` or a `DOMAIN(t.Col)` |
 | `KNOWN (C1, C2, C3) IN (((a, b), 1))` | nested tuples are flattened to match the declared columns |
 | `KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B)))` | with one item per column already, an inner tuple is a **list** in its cell (`()` is an empty one, a single value a list of one). A list is used after `IN` or `NOT IN` only: `sites[Site IN a.Sites, Open = 1]`, `p.Car IN p.Likes`, `t[...].Sites`; `DOMAIN(areas.Sites)` is all the values in the lists. Not supported: a loop over a cell (loop over the rows it picks, `FOREACH s IN sites[Site IN a.Sites]`), and the list of a row found through a chosen value |
 | `KNOWN (Key, A) IN ((a, 1), (b, 2))` and `KNOWN (Key, B) IN ((b, 3), (a, 4))` | join tuple lists on their single shared column; each key must occur exactly once in each list and their key sets must match |
@@ -38,6 +39,7 @@ TABLE parcels
 | `UNKNOWN Col IN (Small, Big)`, `UNKNOWN Col IN name` | a chosen name: compared with `=`, `<>`, `IN`, never ordered or added |
 | several `TABLE` blocks | one per kind of thing; a table may hold data only (no `UNKNOWN`), as long as another has one |
 | `KNOWN (A, B, C) IN ROWS (a, b, c) OF t, ROWS (b, a, c) OF t[...]` | tuples from the rows of a table of data: expressions of its columns by position (`c * 1000`), rows picked by the brackets, duplicates once |
+| `KNOWN (C1, C2) IN FILE("data.csv")`, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN FILE("costs.csv")` | the same tuples, or the same matrix, from a file: see "Values from a file" |
 | `KNOWN Col IN DOMAIN(t.Col2)`, `UNKNOWN Col IN DOMAIN(t[...].Col2)` | the values of a known column of another table |
 | `GLOBAL name = (a, b)`, `GLOBAL name = a` | a named list |
 | `GLOBAL name = DOMAIN(t[...].Col)` | the values of a known column in the rows a lookup picks, computed once the tables are built (so a `TABLE`'s columns can't use it) |
@@ -55,6 +57,22 @@ TABLE loads
 Then "every parcel on exactly one truck" is a requirement of its own (`FOREACH p IN DOMAIN(loads.Parcel) MUSTBE COUNT(loads[Parcel = p, On = 1]) = 1`), where with a chosen name it holds by the table's design.
 
 **Not the same:** `KNOWN Parcel IN (Desk, Chair, Shelf)` and `KNOWN Kg IN (30, 8, 20)` as two columns are a cross product: 9 rows, the Desk at every weight.
+
+### Values from a file
+
+```
+TABLE facilities
+    KNOWN (ID, FixedCost, Capacity) IN FILE("facilities.csv")
+
+TABLE transport
+    KNOWN (Facility IN 1..10, Zone IN 1..20, Cost) IN FILE("costs.csv")
+```
+
+The file is a CSV or, with the extension `.tsv`, has tabs between its values. A CSV may have semicolons instead of commas, as spreadsheets write it in some countries. Its path is relative to the model's directory. For now files work on the command line only, not in the playground.
+
+- **Tuples**: the first line has the columns' names, and each line after it is a tuple. The columns are found by name, in any order, and others in the file are left out. Two lines with the same values are an error.
+- **A matrix**: one line per value of the first column and one value per value of the second, and nothing else; or the same with a first line and a first column of labels, which must be the values in the header, in the same order. An empty cell is a pair with no row, as `_`.
+- Values are as in a model: whole numbers, and names of one word (letters, digits and `_`). Anything else is an error with the file's line.
 
 ## Lookups
 
@@ -248,6 +266,22 @@ MUSTBE p.Truck <> Small
 
 **A trap.** `MUSTBE load > 0 WHENEVER load <= 60` is accepted, and says nothing when every load is positive: the capacity is lost. Write the requirement itself (`MUSTBE load <= 60`), and use `WHENEVER` only for a real condition.
 
+## A number that depends on a condition
+
+```
+MINIMIZE SUM(x.Hours * (IF x.Group = X THEN 2 ELSE 3) FOR x IN sessions)
+
+MUSTBE r.Stock = (IF r.Period = 1 THEN 0 ELSE stock[Period = r.Period - 1].Stock) + r.Made - r.Sold
+```
+
+`(IF c THEN a ELSE b)` is `a` when `c` holds and `b` otherwise.
+
+- It is always in parentheses, its own or a function's (`SUM(IF ... FOR x IN t)`, `MAX(0, IF ...)`), so that it is clear where `b` ends. `ELSE` is required: `ELSE 0` adds nothing.
+- Several cases: `(IF c1 THEN a ELSE IF c2 THEN b ELSE d)`.
+- `a` and `b` are numbers. For names or requirements, write a `MUSTBE ... WHENEVER c` for each case.
+- When `c` is known before the solver starts, as `r.Period = 1` is, only the branch it picks is read: there is no period 0 to look up. When the solver decides it, a lookup by a chosen value needs its row only if its branch is taken: `(IF p.Van <> None THEN vans[Van = p.Van].Cost ELSE 0)`.
+- For the amount past a limit, `MAX(0, x - limit)` is simpler. `(c)` alone is still 1 or 0.
+
 ## Loops
 
 A `FOREACH` line has one loop. For several, write a `FOREACH` line for each, together, before the statements they repeat; they nest, and each may use the names before it:
@@ -258,7 +292,16 @@ FOREACH p IN parcels[Kg > t.Size]
 MUSTBE p.Truck <> t.Truck
 ```
 
-A `FOREACH` after another statement is an error, since it would silently repeat what follows it inside the first loop; for independent loops, write two blocks with the same requirement text. Inside an aggregate, pairs repeat `FOR` in the same way: `SUM(e FOR x IN a FOR y IN b[...])`.
+A `FOREACH` may also come after a statement. It goes inside the loops before it, once for each of their rows, except those that have ended: a loop ends when a new one takes its name, or when nothing from there on uses its row (or a `LOCAL` written in it).
+
+```
+CONSTRAINT "At least 2 people on every shift, and nobody on more than 3."
+    FOREACH s IN DOMAIN(rota.Shift)
+    MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 2
+    FOREACH p IN DOMAIN(rota.Person)                # s is not used any more: a loop of its own
+    MUSTBE COUNT(rota[Person = p, Works = 1]) <= 3
+```
+ Inside an aggregate, pairs repeat `FOR` in the same way: `SUM(e FOR x IN a FOR y IN b[...])`.
 
 ## The goal
 

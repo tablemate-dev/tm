@@ -16,7 +16,8 @@ main :-
     findall(Path-Module,
             (   current_module(Module),
                 current_predicate(Module:row/1),
-                current_predicate(Module:constraint/2),
+                once(( current_predicate(Module:constraint/2) ; current_predicate(Module:objective/2)
+                     ; sub_atom(Module, _, _, 0, '_tm') )),        % a .tm with neither
                 module_property(Module, file(Path))
             ),
             Models0),

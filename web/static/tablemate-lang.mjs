@@ -7,13 +7,13 @@ import { StreamLanguage, ViewPlugin, Decoration, RangeSetBuilder } from "./vendo
 
 const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE"]);
 const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "HOLDS", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
-const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS"]);
-const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT"]);
+const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS", "IF", "THEN", "ELSE"]);
+const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT", "FILE"]);
 
 // A keyword in another case where the keyword belongs, as the translator reads it (src/ir.pl's
 // mistyped_keyword): connectives anywhere, block and statement keywords first on their line,
 // functions before a parenthesis. The keyword, or null: elsewhere such a word is a name (a column Count, a guard Max).
-const ANYWHERE = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF"]);
+const ANYWHERE = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "IF", "THEN", "ELSE"]);
 export function mistyped(word, atLineStart, rest) {
     const k = word.toUpperCase();
     if (k === word) return null;
@@ -93,7 +93,12 @@ export function scan(text) {
         if (t.text === "TABLE") declare(i + 1, "table", global);
         else if (t.text === "GLOBAL") declare(i + 1, "define", global);
         else if ((t.text === "KNOWN" || t.text === "UNKNOWN") && is(i + 1, "(")) {
-            for (let j = i + 2; tokens[j] && !is(j, ")"); j++) declare(j, "column", global);
+            // names only, not the values in a matrix's header: KNOWN (A IN (x, y), B IN 1..2, C)
+            for (let j = i + 1, depth = 0; tokens[j]; j++) {
+                if (is(j, "(")) depth++;
+                else if (is(j, ")") && --depth === 0) break;
+                if (depth === 1 && (j === i + 1 || is(j, ","))) declare(j + 1, "column", global);
+            }
         } else if (t.text === "KNOWN" || t.text === "UNKNOWN") declare(i + 1, "column", global);
         else if ((t.text === "FOREACH" || t.text === "FOR") && is(i + 2, "IN")) declare(i + 1, "variable", t.block.names);
         else if (t.text === "LOCAL" && is(i + 2, "=")) declare(i + 1, "variable", t.block.names);

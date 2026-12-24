@@ -40,6 +40,7 @@ Earlier experiments are in `experiments/`, which is not versioned.
 | `bench/split.json` |          the dev and held-out halves of the problems |
 |  `bench/gold/` |               each problem's gold model (JSON from experiment-2; a CPMpy module for the new domains; for the collections' problems, a JSON with the optimal value) |
 |  `bench/collect.py` |          the collections' problems: chosen from `collections/` (downloaded, not versioned), written to `problems/` and `bench/gold/` |
+|  `bench/minizinc/` |            the rival: MiniZinc's guide for the LLM, five references in MiniZinc, and the script that solves a model |
 |  `bench/meaning.py` |          the judge for the new domains: plans compared by meaning, whatever the table |
 |  `bench/gold.py` |             the gold engine (CPMpy and OR-Tools) |
 |  `bench/export.pl` |           a model as JSON: its rows, each constraint's CLP(FD) goals, its answer |
@@ -87,7 +88,7 @@ The benchmark also needs Ollama and Python (`make deps`, or `uv sync`):
 .venv/bin/python -m bench.run --task constraints --trials 10    # an LLM run (gemma4:12b by default)
 ```
 
-CLP(FD) answers the models; `--solver minizinc` has HiGHS do it, in `bench.judge` and `bench.run` ([how](docs/benchmark.md#the-judge)).
+CLP(FD) answers the models; `--solver minizinc` has HiGHS do it, in `bench.judge` and `bench.run` ([how](docs/benchmark.md#the-judge)). With `--language minizinc`, the LLM writes MiniZinc instead, for comparison ([how](docs/benchmark.md#the-rival-the-same-problems-in-minizinc)).
 
 Several LLMs have been tried on a consumer 10GB GPU: `gwen3.5:9b`, `bonsai-2:9b`, `ornith-1.5:9b`, and `gemma4:12b`. Only the latter gave acceptable results, so we set a 12B LLM as the bare minimum. 
 

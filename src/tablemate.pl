@@ -43,6 +43,7 @@
         item_terms/3,
         all_different_when/2,
         in_list/4,
+        if_value/4,
         sum_of/2,
         max_of/2,
         min_of/2,
@@ -568,6 +569,28 @@ in_list(Expression, List, Names, Holds) :-
         Holds #<==> (Value in Domain)
     ;   Holds = 0
     ).
+
+%!  if_value(?Holds, +Then, +Else, -Value) is det.
+%
+%   Value is that of the expression Then if Holds is 1, and that of Else if it is 0. By implications,
+%   not Holds * Then + (1 - Holds) * Else, which propagates much less.
+if_value(Holds, Then, Else, Value) :-
+    A #= Then,
+    B #= Else,
+    domain_if(Holds, 1, A, DomainsA),
+    domain_if(Holds, 0, B, DomainsB),
+    (   DomainsB == [] -> Holds = 1, Value = A
+    ;   DomainsA == [] -> Holds = 0, Value = B
+    ;   DomainsA = [DomainA], DomainsB = [DomainB],
+        Value in DomainA \/ DomainB,
+        Holds #==> Value #= A,
+        #\ Holds #==> Value #= B
+    ).
+
+% The domain a variable has when Holds is Case, [] if it can't be: 2 * (5 - Day) when Day <= 5 is not
+% negative. It bounds the value from the start, and with it a total to minimize.
+domain_if(Holds, Case, Variable, Domains) :-
+    findall(Domain, ( Holds = Case, fd_dom(Variable, Domain) ), Domains).
 
 %!  sum_of(+Expressions, -Sum) is det.
 %

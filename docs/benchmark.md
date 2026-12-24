@@ -25,7 +25,47 @@ That is the full judge, used for the references (`python -m bench.judge --refere
 - **constraints**: the reference `TABLE` is given, and the LLM writes the `CONSTRAINT` and `OBJECTIVE` blocks;
 - **full**: the LLM also designs the table.
 
-When a model can't be used (an error from the translator or while it runs), the message goes back to the LLM, for up to 3 rounds; constraint numbers are no longer checked. In the constraints task the given table is appended after the reply, so line numbers in messages are the reply's own. The report gives, per model, task, domain, how it is judged (plan, or answer for the collections' problems) and half: correct, usable, unjudgeable, rounds, correct before any feedback, output tokens and seconds. On the references, both tasks score 100%. A run records statistics only: `results.csv`, one row per attempt, and `summary.md`, the table with the run's settings. Replies are not kept: why models fail is looked at in the playground. Runs before December 16, with their transcripts and the older scores (correct models, equivalent requirements, minimal conflicts), are in `experiments/experiment-5/results/`.
+When a model can't be used (an error from the translator or while it runs), the message goes back to the LLM, for up to 3 rounds; constraint numbers are no longer checked. In the constraints task the given table is appended after the reply, so line numbers in messages are the reply's own. The report gives, per model, task, domain, how it is judged (plan, or answer for the collections' problems) and half: correct, usable, unjudgeable, rounds, correct before any feedback, output tokens and seconds. On the references, both tasks score 100%. A run records statistics only: `results.csv`, one row per attempt, and `summary.md`, the table with the run's settings. Replies are not kept, unless with `--keep`: then each dev problem's replies, the errors sent back and the judgement are in `replies/`, one file per attempt (never for held-out problems). Runs before December 16, with their transcripts and the older scores (correct models, equivalent requirements, minimal conflicts), are in `experiments/experiment-5/results/`.
+
+### The rival: the same problems in MiniZinc
+
+The project's assumption is that a local LLM writes tablemate models better than MiniZinc. `--language minizinc` tests it: the LLM writes MiniZinc for the same requests, with the same number of replies, errors fed back the same way, and the same judge. To compare:
+
+```
+python -m bench.run --task full --solver minizinc --split dev --domains assignment facility inventory jobshop packing production puzzles rostering routing scheduling
+python -m bench.run --language minizinc           --split dev --domains assignment facility inventory jobshop packing production puzzles rostering routing scheduling
+```
+
+- **The collections' problems only.** They are judged by their optimal value, whatever the language. Our own problems need the plan mapped onto gold's names, so they are left out of the MiniZinc run: compare it with the "answer" rows of tablemate's.
+- **The solver is HiGHS for both**, within 60 s, so only the language differs.
+- **A guide for both.** The prompt has [bench/minizinc/guide.md](../bench/minizinc/guide.md) in the place of [language.md](language.md): the same invented examples and the same idioms, translated, plus MiniZinc's common mistakes. It is about as long (the prompt is about a fifth shorter). The tests solve every example in it.
+- **References**: five dev problems in `bench/minizinc/<domain>/`, with the names of the `.tm` ones (`--models reference`, or `bench.judge FILE.mzn`).
+- **Keep in mind**: 32 of the 80 problems come from text2zinc, whose MiniZinc models are public, so an LLM may have seen them: report them apart from OptMATH's 48. The errors fed back are each language's own; "correct before feedback" shows what the language does without them. A lookup with no row is an error in tablemate; an index outside its array only makes a MiniZinc model have no plan, with a warning that isn't fed back. The dev half was used to tune tablemate: only the held-out half is a fair test.
+
+#### Pilot (December 22, gemma4:12b, 41 dev problems, 1 trial)
+
+| | MiniZinc | tablemate |
+|---|---|---|
+| correct | **25/41** | **17/41** |
+| usable (the model runs) | 35/41 | 24/41 |
+| correct before feedback | 13/41 | 10/41 |
+| correct when usable | 25/35 | 17/24 |
+| OptMATH, correct | 15/23 | 10/23 |
+| text2zinc, correct | 10/18 | 7/18 |
+| output tokens (median) | 971 | 1308 |
+
+Both are right on 15 problems, only MiniZinc on 10, only tablemate on 2 (sign test: p = 0.04, one trial). MiniZinc's lead is no larger on text2zinc's problems, whose models are public. **The difference is in models that don't run**: once a model runs, it is right about 7 times in 10 in either language. MiniZinc also recovers more from its errors (12 problems against 7).
+
+What stopped tablemate's models (a problem may have several):
+
+- **Forms that gemma expects and tablemate lacks**: a choice between two numbers, `c ? a : b` (3 problems); a remainder, `%` (2); bounds that are names or columns, `1..m`, `EarlyLimit..LateLimit` (2); decimals (2).
+- **Conditions on another table inside brackets** (3): `consultants[COUNT(projects[...]) > 0]`, `dispersion[NodeA IN locations[Selected = 1], ...]`. The product `x.Value * sites[Node = x.From].Selected * sites[Node = x.To].Selected` works, but neither the guide nor the error says so.
+- **Rules stricter than they need to be**: `in` for `IN` (3 problems, each a lost reply), a `FOREACH` after a statement (2), `HOLDS` with statements, a trailing comma.
+- **Errors that don't say what is wrong**: "cannot read ...: a statement is FOREACH ..., MUSTBE ..." or "a column is KNOWN ...", three times in a row for the same line in several problems.
+- **Long tables**: complexor-facility-location's 200 tuples, and optmath-127326, filled the context (`NUM_CTX`, 16384 tokens), so their last reply was cut off. MiniZinc wrote complexor's matrix in a fifth of the tokens, in one reply.
+- **A bug**: `ROWS (p, c) OF t`, where `t` has no columns `p` and `c`, silently makes one row of the names `p` and `c` (optmath-64449 ran, and was wrong).
+
+MiniZinc's own errors: lists for an index that starts at 0 (`array1d`), `->` on 0..1 variables, and syntax. Neither language solved any of the 4 routing problems.
 
 ## First runs (smoke tests)
 

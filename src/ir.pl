@@ -20,6 +20,7 @@
 
 :- module(ir, [ir_load/2, ir_load/3, ir_prolog/2, ir_prolog/3, ir_error_message/2]).
 
+:- use_module(library(aggregate), [aggregate_all/3]).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(library(readutil)).
@@ -87,6 +88,8 @@ normal_label(Label, Normal) :-
 
 ir_prolog_(File, Text) :-
     absolute_file_name(File, Path, [access(read)]),
+    file_directory_name(Path, Directory),
+    nb_setval(ir_directory, Directory),                 % the FILEs are relative to it
     read_file_to_string(Path, String, []),
     split_string(String, "\n", "", Lines),
     file_tokens(Lines, 1, Tokens),
@@ -172,11 +175,20 @@ tokens([C|Cs], N, [t(N, p(P))|Ts0], Ts) :-
     memberchk(P, ['.', ',', '(', ')', '[', ']', '+', '-', '*', '/', '=', '<', '>']),
     !,
     tokens(Cs, N, Ts0, Ts).
-tokens([0'?|_], N, _, _) :-
+% c ? a : b, for the error that shows the IF to write (ternary_mistake/2): its : is no character of
+% the language elsewhere, so it is read (as the code 1) only after a ?.
+tokens([0'?|Cs0], N, [t(N, p(?))|Ts0], Ts) :-
     !,
-    error(N, "there is no ? : . A condition in parentheses is a number, 1 if it holds and 0 if not: \c
-              a * (c) + b * (NOT c) is a when c holds, b otherwise, and MAX(0, x - limit) is the \c
-              amount past a limit; for a requirement, MUSTBE requirement WHENEVER condition", []).
+    ( append(Before, [0':|After], Cs0), \+ memberchk(0'", Before) -> append(Before, [1|After], Cs) ; Cs = Cs0 ),
+    tokens(Cs, N, Ts0, Ts).
+tokens([1|Cs], N, [t(N, p(:))|Ts0], Ts) :-
+    !,
+    tokens(Cs, N, Ts0, Ts).
+tokens([0'%|_], N, _, _) :-
+    !,
+    error(N, "there is no remainder, %, and comments start with #. For the next place in a circle, write the \c
+              step from the last to the first on its own; for an even number n, add an UNKNOWN Half to the \c
+              table and write MUSTBE n = 2 * r.Half", []).
 tokens([C|_], N, _, _) :-
     error(N, "unexpected character '~c'", [C]).
 
@@ -204,12 +216,12 @@ keyword_case(Line, N) :-
     ).
 
 mistyped_keyword(K, _, _) :-
-    memberchk(K, ['IN', 'FOR', 'AND', 'OR', 'NOT', 'WHENEVER', 'OF']).
+    memberchk(K, ['IN', 'FOR', 'AND', 'OR', 'NOT', 'WHENEVER', 'OF', 'IF', 'THEN', 'ELSE']).
 mistyped_keyword(K, [], _) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'KNOWN', 'UNKNOWN',
                   'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE', 'HOLDS']).
 mistyped_keyword(K, _, [t(_, p('('))|_]) :-
-    memberchk(K, ['SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'DOMAIN', 'ALLDIFFERENT']).
+    memberchk(K, ['SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'DOMAIN', 'ALLDIFFERENT', 'FILE']).
 
 two_char('..', '..').
 two_char('<=', '<=').
@@ -227,7 +239,7 @@ keyword(K) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'KNOWN', 'UNKNOWN', 'CONSTRAINT', 'OBJECTIVE', 'ANSWER',
                   'HOLDS', 'IN', 'NOT',
                   'AND', 'OR', 'WHENEVER', 'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE',
-                  'SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'FOR', 'DOMAIN', 'ALLDIFFERENT', 'OF', 'ROWS']).
+                  'SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'FOR', 'DOMAIN', 'ALLDIFFERENT', 'OF', 'ROWS', 'FILE', 'IF', 'THEN', 'ELSE']).
 
 block_keyword(id(K)) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE']).
@@ -347,7 +359,11 @@ constraint_part(Rest, Rest).
 
 statements(Lined, Statements) :-
     (   Lined = [t(N, T)|_], \+ statement_keyword(T)
-    ->  error(N, "expected a statement: FOREACH, LOCAL, MUSTBE, MINIMIZE or MAXIMIZE", [])
+    ->  (   column_keyword(T), T = id(K)
+        ->  error(N, "~w declares a column, and goes in a TABLE: put the column in a table of its own or with \c
+                      others, before the CONSTRAINTs", [K])
+        ;   error(N, "expected a statement: FOREACH, LOCAL, MUSTBE, MINIMIZE or MAXIMIZE", [])
+        )
     ;   true
     ),
     split(statement_keyword, Lined, Statements).
@@ -387,13 +403,18 @@ column_declaration(part(N, Lined), Column) :-
     ->  error(N, "a value is one word: write ~w~w or ~w_~w, not ~w ~w (names have no spaces). \c
                   If they are two values, a comma is missing between them",
               [A, B, A, B, A, B])
+    ;   append(_, [id('ROWS'), p('(')|Ts1], Ts), inside_parentheses(Ts1, 0, Inner),
+        append(Inner, [p(')'), Next|_], Ts1), Next \== id('OF')
+    ->  error(N, "ROWS is for rows of another table, ROWS (Col, Col) OF t. Values written here need no ROWS: \c
+                  IN ((value, value), (value, value), ...)", [])
     ;   member(id('ROWS'), Ts)
     ->  error(N, "rows from another table are KNOWN (Col, Col, ...) IN ROWS (col, col, ...) OF t, \c
                   ROWS (...) OF t[tests], ...: one expression of t's columns per declared column", [])
     ;   column_mistake(Ts, Format, Args)
     ->  error(N, Format, Args)
-    ;   error(N, "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...), \c
-                  or UNKNOWN Name IN low..high", [])
+    ;   stopped_at(column(_), Ts, Where),
+        error(N, "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...), \c
+                  KNOWN (Name IN ..., Name IN ..., Name) IN ((...), ...) or UNKNOWN Name IN low..high; this one can't be read ~w", [Where])
     ).
 
 % column_mistake(+Tokens, -Format, -Args): what is wrong with a column that can't be read, for the
@@ -408,6 +429,37 @@ column_mistake(Ts, "there is a comma with no value after it: write ~w), not ~w,)
     (   append(_, [p('('), T], Before) -> token_text(T, V), format(atom(Text), "(~w", [V])
     ;   token_text(T, Text)
     ).
+column_mistake(Ts, Format, []) :-
+    (   memberchk(id('FILE'), Ts) -> true ; append(_, [id('IN'), quoted(_)|_], Ts) ),
+    (   Ts = [id('UNKNOWN')|_]
+    ->  Format = "FILE is for KNOWN columns: read the file into a table of its own, and take the values of an \c
+                  UNKNOWN column from it, UNKNOWN Name IN DOMAIN(t.Col)"
+    ;   \+ append(_, [id('IN'), id('FILE'), p('('), quoted(_), p(')')], Ts),
+        Format = "values from a file are IN FILE(\"name.csv\"), with the file's name in quotes and nothing else: \c
+                  KNOWN (Name, Name) IN FILE(\"name.csv\")"
+    ),
+    !.
+column_mistake([id(K), id(A), id('IN')|Ts], Format, [End|More]) :-
+    append(Low, [p('..')|High], Ts),
+    \+ ( member(T, [id('IN'), p('('), p(',')]), ( memberchk(T, Low) ; memberchk(T, High) ) ),
+    (   Low = [_|_], \+ phrase(integer(_), Low) -> Side = Low
+    ;   High = [_|_], \+ phrase(integer(_), High), Side = High
+    ),
+    !,
+    joined_text(Side, End),
+    Format0 = "a range goes from one number to another, and ~w is not a number: write the number",
+    (   K == 'UNKNOWN'
+    ->  atom_concat(Format0, ". For limits that differ from row to row, make them KNOWN columns, give ~w the widest \c
+                              range, UNKNOWN ~w IN 0..100, and require MUSTBE r.~w >= r.Low AND r.~w <= r.High", Format),
+        More = [A, A, A, A]
+    ;   Format = Format0, More = []
+    ).
+column_mistake([id(K), id(A), id('IN'), id(T), p('.'), id(C)|_], "the values of another table's column are \c
+                                   DOMAIN(t.Col): write ~w ~w IN DOMAIN(~w.~w)", [K, A, T, C]) :- !.
+column_mistake([id(_), id(_), id('IN'), id('DOMAIN')|Ts], "DOMAIN takes one KNOWN column of a table, DOMAIN(t.Col) or \c
+                                   DOMAIN(t[Col2 = value].Col), not ~w", [Shown]) :-
+    !,
+    joined_text(Ts, Shown).
 column_mistake([id(K), id(A), p(',')|Rest], "several columns that go together have their names in parentheses: \c
                                            ~w (~w, ...) IN ((value, ...), ...)", [K, A]) :-
     memberchk(id('IN'), Rest),
@@ -426,6 +478,7 @@ column_mistake([id(K)|Ts], "the values of a column come after IN, not ~w: ~w ~w 
     token_text(Next, Found).
 column_mistake(Ts, "names and values are written without quotes: ~w, not \"~w\"", [Text, Text]) :-
     memberchk(quoted(Text), Ts),
+    \+ memberchk(id('FILE'), Ts),
     !.
 column_mistake(Ts, "a comma is missing between ~w and ~w", [A, B]) :-
     append(Before, [T1, T2|After], Ts),
@@ -436,6 +489,22 @@ column_mistake(Ts, "a comma is missing between ~w and ~w", [A, B]) :-
     unbalanced(Ts1, _),                         % inside the list's parentheses
     last_item(Ts1, A),
     first_item([T2|After], B).
+column_mistake([id('KNOWN'), p('(')|Ts], Format, Args) :-
+    phrase(header(Items), Ts, [p(')')|Rest]),
+    member(_-Domain, Items), Domain \== none,
+    (   Items = [A-As, B-Bs, C-none], As \== none, Bs \== none
+    ->  Rest = [id('IN'), p('('), T|_], T \== p('('),
+        Format = "the values of ~w go by rows, each in its own parentheses: one row per value of ~w, with one \c
+                  value per value of ~w, as in IN ((1, 2, 3), (4, 5, 6))",
+        Args = [C, A, B]
+    ;   Format = "a matrix has two columns with their values, then one that the rows of numbers fill: KNOWN \c
+                  (Row IN 1..2, Col IN 1..3, Value) IN ((1, 2, 3), (4, 5, 6)). For other columns that go \c
+                  together, write only their names, and a tuple for each row: KNOWN (~w) IN ((value, ...), ...)",
+        pairs_keys(Items, Names),
+        atomic_list_concat(Names, ', ', Shown),
+        Args = [Shown]
+    ),
+    !.
 column_mistake([id(_), p('(')|Ts], "the tuples go in parentheses of their own: IN ((value, ...), (value, ...)), \c
                                    with one more ( at the start and ) at the end", []) :-
     append(_, [p(')'), id('IN'), p('(')|Values], Ts),
@@ -543,6 +612,16 @@ column(given(Names, rows(Sources))) -->
     known_names(Names), [id('IN')], rows_sources(Sources).
 column(given(Names, tuples(Tuples))) -->
     [id('KNOWN'), p('(')], names(Names), [p(')'), id('IN'), p('(')], tuples(Tuples), [p(')')].
+% A matrix: KNOWN (A IN 1..2, B IN (x, y), C) IN ((1, 2), (3, 4)), one row of values of C per value
+% of A, with one value per value of B; matrix_tuples/6 makes the tuples of it.
+column(given([A, B, C], matrix(As, Bs, Rows))) -->
+    [id('KNOWN'), p('(')], header([A-As, B-Bs, C-none]), { As \== none, Bs \== none },
+    [p(')'), id('IN'), p('(')], tuples(Rows), [p(')')].
+column(given(Names, file(File))) -->
+    known_names(Names), [id('IN')], file(File).
+column(given([A, B, C], matrix(As, Bs, file(File)))) -->
+    [id('KNOWN'), p('(')], header([A-As, B-Bs, C-none]), { As \== none, Bs \== none },
+    [p(')'), id('IN')], file(File).
 column(chosen([Name], Domain)) -->
     [id('UNKNOWN'), id(Name), id('IN')], domain(Domain).
 
@@ -561,6 +640,15 @@ domain(range(Low, High)) --> integer(Low), [p('..')], integer(High).
 domain(values(Values)) --> value_list(Values).
 domain(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 domain(domain(Table, Tests, Column)) --> source(domain(Table, Tests, Column)).
+
+% FILE("name.csv"): see "values from files".
+file(File) --> [id('FILE'), p('('), quoted(File), p(')')].
+
+% The columns in the parentheses of a matrix, each Name-Domain, or Name-none without values.
+header([Name-Domain|Items]) -->
+    [id(Name)], { \+ keyword(Name) },
+    ( [id('IN')] -> domain(Domain) ; { Domain = none } ),
+    ( [p(',')] -> header(Items) ; { Items = [] } ).
 
 names([Name|Names]) --> [id(Name)], ( [p(',')] -> names(Names) ; { Names = [] } ).
 
@@ -613,7 +701,7 @@ surface_statements([part(N, Lined)|Ps], [N-Statement|Ss]) :-
 
 % The error for a statement that can't be read: the statement, and where reading stopped.
 unreadable(N, Ts) :-
-    tokens_text(Ts, Text),
+    joined_text(Ts, Text),
     (   unbalanced(Ts, Why)
     ->  error(N, "cannot read `~w`: ~w", [Text, Why])
     ;   append(_, [id(Loop), id(V), id('IN'), id(R), p('.'), id(C)|_], Ts), memberchk(Loop, ['FOR', 'FOREACH'])
@@ -621,18 +709,18 @@ unreadable(N, Ts) :-
                   one cell. For the values of ~w.~w, loop over the rows that have them, ~w ~w IN \c
                   t[Col IN ~w.~w]; for a whole column, ~w ~w IN DOMAIN(~w.~w)",
               [Text, R, C, Loop, V, R, C, Loop, V, R, C])
-    ;   ( memberchk(id('IF'), Ts) ; memberchk(id('THEN'), Ts) )
-    ->  error(N, "cannot read `~w`: there is no IF or THEN. To require something of some rows only, \c
-                  pick them in brackets, as in FOREACH r IN t[Col = value]; for a condition on \c
-                  chosen values, write MUSTBE requirement WHENEVER condition. For a value that \c
-                  depends on a condition, a condition in parentheses is 1 or 0: a * (c) + b * (NOT c); \c
-                  the amount past a limit is MAX(0, x - limit)", [Text])
+    ;   ( ternary_mistake(Ts, Format, Args) ; if_mistake(Ts, Format, Args) )
+    ->  atom_concat('cannot read `~w`: ', Format, Format1),
+        error(N, Format1, [Text|Args])
+    ;   statement_mistake(Ts, Format, Args)
+    ->  atom_concat('cannot read `~w`: ', Format, Format1),
+        error(N, Format1, [Text|Args])
     ;   memberchk(p('/'), Ts)
     ->  error(N, "cannot read `~w`: there is no division, numbers are whole. Multiply instead, \c
                   on both sides of the comparison: x / 2 <= 20 is x <= 2 * 20", [Text])
     ;   Ts = [id('LOCAL')|_], memberchk(id('WHENEVER'), Ts)
     ->  error(N, "cannot read `~w`: WHENEVER ends a MUSTBE, not a LOCAL. For a value that depends \c
-                  on a condition, a condition in parentheses is 1 or 0: LOCAL v = a * (c) + b * (NOT c)",
+                  on a condition, LOCAL v = (IF c THEN a ELSE b)",
               [Text])
     ;   in_domain_of(Ts, Shown, Count)
     ->  error(N, "cannot read `~w`: in a condition, IN takes a list, a range or a GLOBAL, not a \c
@@ -661,9 +749,217 @@ unreadable(N, Ts) :-
         ;   Hint = ""
         ),
         error(N, "cannot read `~w`: unexpected `~w`~w", [Text, NextText, Hint])
-    ;   error(N, "cannot read `~w`: a statement is FOREACH v IN source, LOCAL name = e, \c
-                  MUSTBE condition, MINIMIZE e or MAXIMIZE e", [Text])
+    ;   stopped_at(statement(_), Ts, Where),
+        error(N, "cannot read `~w` ~w", [Text, Where])
     ).
+
+% if_mistake(+Tokens, -Format, -Args): what is wrong with a statement that can't be read and has an IF.
+if_mistake(Ts, "an IF is a value, not a statement. To require something of some rows only, pick them in brackets, \c
+                as in FOREACH r IN t[Col = value]; for a condition on chosen values, write MUSTBE \c
+                requirement WHENEVER condition", []) :-
+    ( memberchk(id('IF'), Ts) ; memberchk(id('THEN'), Ts) ),
+    (   Ts = [id('FOREACH')|_]
+    ;   last(Ts, id('THEN'))
+    ;   append(_, [id('IF')|_], Ts), \+ memberchk(id('THEN'), Ts)
+    ),
+    !.
+if_mistake(Ts, "an IF is in parentheses, so that it is clear where it ends: (IF ~w THEN ...)", [Shown]) :-
+    append(Before, [id('IF')|After], Ts),
+    \+ ( last(Before, T), memberchk(T, [p('('), p(','), id('ELSE')]) ),
+    !,
+    ( append(C, [id('THEN')|_], After) -> true ; C = After ),
+    joined_text(C, Shown).
+if_mistake(Ts, "an IF is a number in every case, so it needs its ELSE: (IF c THEN a ELSE b), with ELSE 0 to add \c
+                nothing. For a requirement that holds only when c does, write MUSTBE requirement WHENEVER c", []) :-
+    aggregate_all(count, member(id('IF'), Ts), Ifs), aggregate_all(count, member(id('ELSE'), Ts), Elses),
+    Ifs > Elses,
+    !.
+if_mistake(Ts, "THEN and ELSE give numbers, and ~w is a condition. For requirements, write MUSTBE requirement \c
+                WHENEVER c, and another MUSTBE for the other case, WHENEVER NOT (c)", [Shown]) :-
+    (   append(_, [id('THEN')|After], Ts), append(Part, [id('ELSE')|_], After)
+    ;   append(_, [id('ELSE')|After], Ts), inside_parentheses(After, 0, Part)
+    ),
+    \+ phrase(argument(_), Part),
+    phrase(condition(_), Part),
+    !,
+    joined_text(Part, Shown).
+
+% c ? a : b, with the IF that says it.
+ternary_mistake(Ts, Format, Args) :-
+    memberchk(p(?), Ts),
+    (   as_if(Ts, If)
+    ->  joined_text(If, Shown),
+        Format = "there is no ? : , write (~w)", Args = [Shown]
+    ;   Format = "there is no ? : , write (IF c THEN a ELSE b)", Args = []
+    ).
+
+% as_if(+Tokens, +Outer, -If): the first c ? a : b in Tokens, as an IF: c starts after the parenthesis it is
+% in (or with Tokens, if they are the b of another: Outer is false), and b ends with it, or at a comma
+% or a FOR.
+as_if(Ts, If) :- as_if(Ts, true, If).
+
+as_if(Ts, Outer, If) :-
+    append(Before, [p(?)|After], Ts), !,
+    ( append(_, [p('(')|C0], Before), \+ unbalanced(C0, _) -> true ; Outer == false, C0 = Before ),
+    split_ternary(After, 0, A, Rest),
+    value_tokens(Rest, 0, B0),
+    ( memberchk(p(?), B0) -> as_if(B0, false, B) ; B = B0 ),
+    \+ memberchk(p(?), A), A \== [], B \== [],
+    one_equals(C0, C),
+    append([[id('IF')|C], [id('THEN')|A], [id('ELSE')|B]], If).
+
+split_ternary([p(:)|Rest], 0, [], Rest) :- !.
+split_ternary([T|Ts], D, [T|A], Rest) :-
+    ( T == p('(') -> D1 is D + 1 ; T == p(')') -> D > 0, D1 is D - 1 ; D1 = D ),
+    split_ternary(Ts, D1, A, Rest).
+
+value_tokens([], _, []).
+value_tokens([T|_], 0, []) :- memberchk(T, [p(')'), p(','), id('FOR')]), !.
+value_tokens([T|Ts], D, [T|B]) :-
+    (   memberchk(T, [p('('), p('[')]) -> D1 is D + 1
+    ;   memberchk(T, [p(')'), p(']')]) -> D1 is D - 1
+    ;   D1 = D
+    ),
+    value_tokens(Ts, D1, B).
+
+one_equals([p('='), p('=')|Ts], [p('=')|Es]) :- !, one_equals(Ts, Es).
+one_equals([T|Ts], [T|Es]) :- !, one_equals(Ts, Es).
+one_equals([], []).
+
+% statement_mistake(+Tokens, -Format, -Args): what is wrong with a statement that can't be read, for
+% the usual slips.
+statement_mistake(Ts, "there is no IMPLIES: write MUSTBE requirement WHENEVER condition, with the condition last", []) :-
+    member(id(W), Ts), upcase_atom(W, 'IMPLIES'),
+    !.
+statement_mistake(Ts, "equality is one =, not ==", []) :-
+    append(_, [p('='), p('=')|_], Ts),
+    !.
+statement_mistake(Ts, "a range has no parentheses: ~w, not (~w)", [Shown, Shown]) :-
+    append(_, [id('IN'), p('(')|After], Ts),
+    inside_parentheses(After, 0, Range),
+    append(Low, [p('..')|High], Range),
+    phrase(integer(_), Low), phrase(integer(_), High),
+    !,
+    joined_text(Range, Shown).
+statement_mistake(Ts, "a range goes from one number to another, and ~w is not a number. For limits that change, \c
+                       compare with each: x >= low AND x <= high (in brackets, Col >= low, Col <= high)", [Shown]) :-
+    append(Before, [p('..')|After], Ts),
+    (   last(Before, T), T \= int(_) -> Shown0 = Before, ending(Shown0, Side)
+    ;   \+ ( After = [int(_)|More], \+ ( More = [p(Op)|_], memberchk(Op, ['+', '-', '*']) )
+           ; After = [p('-'), int(_)|_] ),
+        starting(After, Side)
+    ),
+    !,
+    joined_text(Side, Shown).
+% A table's rows after IN: the choice of a row by what the solver decides about another.
+statement_mistake(Ts, "after IN goes a list, a range, a GLOBAL or DOMAIN(~w[...].Col), not rows of ~w. If which rows \c
+                       count depends on the solver, take them all, and multiply by the 0..1 column that says so, \c
+                       looked up for each: SUM(x.Value * ~w[Col = x.Col2].Chosen FOR x IN t)", [Table, Table, Table]) :-
+    append(Before, [id('IN')|After0], Ts),
+    \+ ( append(_, [id(Loop), id(_)], Before), memberchk(Loop, ['FOR', 'FOREACH']) ),
+    ( After0 = [p('(')|After] -> true ; After = After0 ),
+    After = [id(Table), p('[')|Rest],
+    \+ keyword(Table),
+    ( After0 = [p('(')|_] -> true ; after_bracket(Rest, Next), \+ Next = [p('.')|_] ),
+    !.
+statement_mistake(Ts, "in brackets, each test names the column it tests: write ~w[Col = ~w], not ~w[~w]", [Table, Value, Table, Value]) :-
+    append(Before, [p('[')|After], Ts),
+    After = [id(Inner), p('[')|_], \+ keyword(Inner),
+    phrase(factor(_), After, [p(End)|_]),
+    memberchk(End, [']', ',']),
+    !,
+    last_table(Before, Table),
+    append(ValueTs, [p(End)|_], After), phrase(factor(_), ValueTs), !,
+    joined_text(ValueTs, Value).
+statement_mistake(Ts, "in brackets, a test starts with a column of ~w: Col = value, not ~w... To pick by a condition on \c
+                       anything else, put it in the expression, where a condition in parentheses is 1 or 0: \c
+                       SUM(x.Col * (condition) FOR x IN ~w), or COUNT(condition FOR x IN ~w)", [Table, Shown, Table, Table]) :-
+    append(Before, [p(S)|After], Ts),
+    (   S == '[' -> true ; S == ',', inside_brackets(Before), \+ open_parenthesis(Before) ),
+    After = [T|_],
+    (   T = p('(') ; T = id(F), memberchk(F, ['COUNT', 'SUM', 'MAX', 'MIN', 'ABS', 'NOT']) ; After = [id(_), p('[')|_] ),
+    !,
+    last_table(Before, Table),
+    length(Start, 4), ( append(Start, _, After) -> true ; Start = After ),
+    joined_text(Start, Shown).
+statement_mistake(Ts, "each source has a FOR of its own: write FOR ~w IN, not , ~w IN", [Var, Var]) :-
+    append(Before, [p(','), id(Var), id('IN')|_], Ts),
+    \+ inside_brackets(Before),
+    memberchk(id('FOR'), Before),
+    !.
+statement_mistake(Ts, "~w adds up or compares numbers, and this is a condition: put it in parentheses, where it is 1 or \c
+                       0, ~w((~w) FOR ...); to count the rows that meet it, COUNT(~w FOR ...)", [F, F, Shown, Shown]) :-
+    member(F, ['SUM', 'MAX', 'MIN']),
+    append(_, [id(F), p('(')|After], Ts),
+    append(Condition, [id('FOR')|_], After),
+    \+ phrase(expression(_), Condition),
+    phrase(condition(_), Condition),
+    !,
+    joined_text(Condition, Shown).
+statement_mistake([id('MUSTBE')|Ts], "a MUSTBE needs a condition, and this is only a value: compare it, as in MUSTBE \c
+                                      e = 1, e <= 4 or e <> v", []) :-
+    phrase(expression(_), Ts),
+    !.
+
+% The end (start) of a list of tokens that is one operand of a range: r.Col, a name, a number, with + or -.
+ending(Ts, Side) :-
+    append(_, Side, Ts), Side \== [], phrase(expression(_), Side), !.
+ending(Ts, [T]) :- last(Ts, T).
+
+starting(Ts, Side) :-
+    findall(L-S, ( append(S, _, Ts), S \== [], phrase(expression(_), S), length(S, L) ), Sides),
+    last(Sides, _-Side), !.
+starting([T|_], [T]).
+
+% What follows the bracket that closes the one already open.
+after_bracket(Ts, Next) :- after_bracket(Ts, 0, Next).
+after_bracket([p(']')|Ts], 0, Ts) :- !.
+after_bracket([T|Ts], D, Next) :-
+    ( T == p('[') -> D1 is D + 1 ; T == p(']') -> D1 is D - 1 ; D1 = D ),
+    after_bracket(Ts, D1, Next).
+
+% A parenthesis is still open in the innermost bracket: a comma there separates values.
+open_parenthesis(Before) :-
+    append(_, [p('[')|Inner], Before), \+ memberchk(p('['), Inner),
+    !,
+    unbalanced(Inner, _).
+
+% stopped_at(:Body, +Tokens, -Where): where the reading of Tokens stopped, in words. The tokens are
+% given to the grammar as it asks for them, to know the last one it looked at.
+stopped_at(Body, Ts, Where) :-
+    nb_setval(ir_reached, 0),
+    asked_tokens(Ts, 1, Asked),
+    ( phrase(Body, Asked, _), fail ; true ),
+    nb_getval(ir_reached, I),
+    (   nth1(I, Ts, T)
+    ->  token_text(T, Found),
+        I0 is I - 1, length(Before0, I0), append(Before0, _, Ts),
+        ( length(Near, 4), append(_, Near, Before0) -> true ; Near = Before0 ),
+        joined_text(Near, After),
+        format(atom(Where), "at `~w`, after `~w`", [Found, After])
+    ;   Where = "to its end: something is missing there"
+    ).
+
+asked_tokens(Ts, I, Asked) :-
+    freeze(Asked, asked(Ts, I, Asked)).
+
+asked(Ts, I, Asked) :-
+    nb_getval(ir_reached, Max),
+    ( I > Max -> nb_setval(ir_reached, I) ; true ),
+    (   Ts = [T|Rest]
+    ->  Asked = [T|More], I1 is I + 1,
+        asked_tokens(Rest, I1, More)
+    ;   Asked = []
+    ).
+
+% Tokens as text, as they would be written: r.Col, t[Col = 1], (a, b).
+joined_text(Ts, Text) :-
+    tokens_text(Ts, Text0),
+    foldl([From-To, A, B]>>( atomic_list_concat(Parts, From, A), atomic_list_concat(Parts, To, B) ),
+          ['( '-'(', ' )'-')', ' ,'-',', ' ['-'[', '[ '-'[', ' ]'-']', ' .. '-'..'], Text0, Text1),
+    foldl([F, A, B]>>( atom_concat(F, ' (', From), atom_concat(F, '(', To),
+                       atomic_list_concat(Parts, From, A), atomic_list_concat(Parts, To, B) ),
+          ['SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'DOMAIN', 'ALLDIFFERENT', 'FILE'], Text1, Text).
 
 % COUNT(x IN t ...): the old way of counting rows.
 % A test in brackets that is only a value, t[x.Source] or t[A = 1, Grinder]: it names no column.
@@ -799,7 +1095,7 @@ aggregate(comp(count, C, Bindings)) -->
     [id('COUNT'), p('(')], condition(C), [id('FOR')], !, bindings(Bindings, first), [p(')')].
 aggregate(comp(F, E, Bindings)) -->
     [id(K), p('(')], { aggregate_function(K, F), F \== count },
-    expression(E), [id('FOR')], !, bindings(Bindings, first), [p(')')].
+    argument(E), [id('FOR')], !, bindings(Bindings, first), [p(')')].
 aggregate(short(F, Es)) -->
     [id(K), p('(')], { aggregate_function(K, F) }, expressions(Es), [p(')')].
 
@@ -853,8 +1149,9 @@ term_rest(E, E) --> [].
 
 factor(int(I)) --> [int(I)], !.
 factor(neg(E)) --> [p('-')], !, factor(E).
-factor(abs(E)) --> [id('ABS')], !, [p('(')], expression(E), [p(')')].
+factor(abs(E)) --> [id('ABS')], !, [p('(')], argument(E), [p(')')].
 factor(A) --> aggregate(A), !.
+factor(E) --> [p('(')], choice(E), !, [p(')')].
 factor(E) --> [p('(')], expression(E), [p(')')], !.
 factor(truth(C)) --> [p('(')], condition(C), [p(')')], !.       % a condition as a number, 1 or 0
 factor(E) --> [id(Table), p('[')], { \+ keyword(Table) }, !, tests(Tests), [p(']')],
@@ -862,7 +1159,15 @@ factor(E) --> [id(Table), p('[')], { \+ keyword(Table) }, !, tests(Tests), [p(']
 factor(column(Alias, Column)) --> [id(Alias), p('.'), id(Column)], !.
 factor(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 
-expressions([E|Es]) --> expression(E), ( [p(',')] -> expressions(Es) ; { Es = [] } ).
+% IF c THEN a ELSE b: a when c holds, else b. Always in parentheses, its own or a function's, so that
+% it is clear where b ends.
+choice(choice(C, A, B)) -->
+    [id('IF')], condition(C), [id('THEN')], expression(A), [id('ELSE')], argument(B).
+
+argument(E) --> choice(E), !.
+argument(E) --> expression(E).
+
+expressions([E|Es]) --> argument(E), ( [p(',')] -> expressions(Es) ; { Es = [] } ).
 
 
 % --- from the surface forms to the translation's statements ---------------------------------
@@ -876,8 +1181,8 @@ expressions([E|Es]) --> expression(E), ( [p(',')] -> expressions(Es) ; { Es = []
 %
 % in which a lookup used as a value is the column of a findone row placed just before its
 % statement (Alias.Column), and an aggregate is aggregate(F, E, Alias, Source, Where, []).
-% FOREACH lines come together, one loop each, and nest: the statements after the last one are the
-% children of the innermost loop. The scope is a list of Kind-Name, Kind row or value.
+% FOREACH lines have one loop each, and nest: the statements after one are its children, to the end of
+% the block (see loop_runs/3 for a FOREACH after a statement). The scope is a list of Kind-Name, Kind row or value.
 
 desugar(Statements, Ctx, Tree) :-
     nb_setval(ir_fresh, 0),
@@ -886,14 +1191,77 @@ desugar(Statements, Ctx, Tree) :-
     (   member(N1-foreach([_, _|_]), Statements)
     ->  error(N1, "a FOREACH has one loop: put each on its own line, FOREACH a IN ... then \c
                   FOREACH b IN ...; the statements after the last one repeat for every combination", [])
-    ;   append(_, [_-foreach(_), _-S|After], Statements), S \= foreach(_), member(N2-foreach(_), After)
-    ->  error(N2, "a block's FOREACH lines come together, before the statements they repeat: \c
-                  each applies to every statement after it, to the end of the block. For a loop \c
-                  of its own, write another CONSTRAINT block with the same requirement text", [])
     ;   true
     ),
+    loop_runs(Statements, [], Runs0),
+    ( Runs0 = [_] -> Runs = Runs0 ; maplist(without_unused_lets, Runs0, Runs) ),
+    maplist(desugar_run(Ctx), Runs, Trees),
+    append(Trees, Tree).
+
+desugar_run(Ctx, Statements, Tree) :-
     let_aliases(Statements, Ctx, Statements1),
     desugar_statements(Statements1, Ctx, [], Tree).
+
+% --- a FOREACH after a statement -----------------------------------------------------------
+%
+% loop_runs(+Statements, +Before, -Runs): the block as lists of statements in which every loop goes
+% on to the end. A FOREACH after a statement goes inside the loops before it, for whose rows it
+% repeats, except those that have ended: a loop ends, once it has had its statement, at a FOREACH
+% that takes its name again, or when no later statement uses its row or the LOCALs in it (such a
+% loop would only repeat the rest, or drop it if it had no rows). The rest is then a list of its own,
+% that starts with the loops and LOCALs still open. Before: the statements so far, last one first.
+loop_runs([], Before, [Run]) :-
+    reverse(Before, Run).
+loop_runs([S|Rest], Before, Runs) :-
+    (   S = _-foreach([_-(Var-_)]),
+        ended_loop(Before, Var, [S|Rest], Open)
+    ->  reverse(Before, Run),
+        Runs = [Run|Runs1],
+        exclude(required, Open, Open1),
+        loop_runs(Rest, [S|Open1], Runs1)
+    ;   loop_runs(Rest, [S|Before], Runs)
+    ).
+
+required(_-mustbe(_)).
+required(_-optimize(_, _)).
+
+% ended_loop(+Before, +Var, +Rest, -Open): what is open before the outermost loop that ends here.
+ended_loop(Before, Var, Rest, Open) :-
+    append(Inner, [_-foreach([_-(Name-_)])|Outer], Before),        % the innermost loop first
+    include(required, Inner, [_|_]),
+    (   Name == Var
+    ->  true
+    ;   \+ memberchk(_-foreach([_-(Var-_)]), Outer),
+        findall(X, ( X = Name ; member(_-let(X, _), Inner) ; member(_-foreach([_-(X-_)]), Inner) ), Names),
+        \+ ( member(X, Names), used_later(X, Rest) )
+    ),
+    !,
+    ( ended_loop_outside(Outer, Var, Rest, Open0) -> Open = Open0 ; Open = Outer ).
+
+% The loop outside one that ended ends too, on the same terms (its statements are those inside it).
+ended_loop_outside(Before, Var, Rest, Open) :-
+    append(Inner, [_-foreach([_-(Name-_)])|Outer], Before),
+    !,
+    findall(X, ( X = Name ; member(_-let(X, _), Inner) ; member(_-foreach([_-(X-_)]), Inner) ), Names),
+    (   Name == Var
+    ->  true
+    ;   \+ ( member(X, Names), used_later(X, Rest) )
+    ),
+    ( ended_loop_outside(Outer, Var, Rest, Open0) -> Open = Open0 ; Open = Outer ).
+
+% Name is used in the statements, before a loop or LOCAL that takes it again.
+used_later(Name, [_-S|Rest]) :-
+    (   S = foreach([_-(Var-Source)]) -> ( inside_use(Name, Source) -> true ; Var \== Name, used_later(Name, Rest) )
+    ;   S = let(Var, E) -> ( inside_use(Name, E) -> true ; Var \== Name, used_later(Name, Rest) )
+    ;   inside_use(Name, S) -> true
+    ;   used_later(Name, Rest)
+    ).
+
+% A list without the LOCALs that only another one uses.
+without_unused_lets([], []).
+without_unused_lets([S|Rest0], Run) :-
+    without_unused_lets(Rest0, Rest),
+    ( S = _-let(Name, _), \+ used_later(Name, Rest) -> Run = Rest ; Run = [S|Rest] ).
 
 % --- LOCAL as a name for rows or columns -------------------------------------------------
 %
@@ -1042,7 +1410,10 @@ cell_value(Cell, V) :-
 is_lists(lists(_)).
 
 holds_lists(N, Shown) :-
-    error(N, "~w holds lists: use it after IN, as in t[Col IN ~w] or x.Col IN ~w", [Shown, Shown, Shown]).
+    (   atomic_list_concat([_, C], '.', Shown) -> true ; C = Shown ),
+    error(N, "~w holds lists: it goes after IN, as in t[Col IN r.~w] or v IN r.~w. For the rows whose list \c
+              holds v, write v first, in a condition: COUNT(v IN x.~w FOR x IN t), with AND for any other test",
+          [Shown, C, C, C]).
 
 % A GLOBAL expression, with the GLOBALs before it substituted in.
 resolved_global(Ctx, N-Name-E0, Globals0, Globals) :-
@@ -1297,6 +1668,11 @@ desugar_expr(op(Op, A, B), N, Ctx, Scope, P0-P, op(Op, A1, B1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P0-P1, A1), desugar_expr(B, N, Ctx, Scope, P1-P, B1).
 desugar_expr(truth(C), N, Ctx, Scope, P, truth(C1)) :- !,
     desugar_cond(C, N, Ctx, Scope, P, C1).
+% The lookups of a branch stay in it, so that they are done only when it is taken.
+desugar_expr(choice(C, A, B), N, Ctx, Scope, P, choice(C1, A1, B1)) :- !,
+    desugar_cond(C, N, Ctx, Scope, P, C1),
+    desugar_branch(A, N, Ctx, Scope, A1),
+    desugar_branch(B, N, Ctx, Scope, B1).
 desugar_expr(column(Name, Column), N, Ctx, Scope, P0-P, E) :- !,
     (   \+ memberchk(_-Name, Scope), table_columns(Name, Ctx, _)
     ->  desugar_expr(get(sel(Name, []), Column), N, Ctx, Scope, P0-P, E)
@@ -1316,6 +1692,10 @@ desugar_expr(short(F, Args), N, Ctx, Scope, P, E) :- !,
     desugar_short(F, Args, N, Ctx, Scope, P, E).
 desugar_expr(comp(F, E, Bindings), N, Ctx, Scope, P, A) :-
     desugar_comp(F, E, Bindings, N, Ctx, Scope, P, A).
+
+desugar_branch(E, N, Ctx, Scope, E1) :-
+    desugar_expr(E, N, Ctx, Scope, []-Nodes, E0),
+    ( Nodes == [] -> E1 = E0 ; E1 = within(Nodes, E0) ).
 
 % A lookup's row: a fresh alias, named after its table. It must not be a name the model uses
 % (rows called aircraft_1 in a table aircraft), in any case, as it also names Prolog variables.
@@ -1361,7 +1741,7 @@ desugar_short(F, [Column], N, Ctx, Scope, P, E) :-
 % F(e FOR x IN t[...]) with x.Col for each of them. Columns of two lookups have no row in common.
 desugar_short(F, [E], N, Ctx, Scope, P, A) :-
     memberchk(F, [sum, max, min]),
-    ( E = op(_, _, _) ; E = neg(_) ; E = abs(_) ),
+    ( E = op(_, _, _) ; E = neg(_) ; E = abs(_) ; E = choice(_, _, _) ),
     findall(T-Ts, ( sub_term(Leaf, E), column_of_rows(Leaf, Ctx, Scope, T, Ts, _) ), Lookups0),
     Lookups0 \== [],
     !,
@@ -1436,8 +1816,8 @@ column_of_rows(column(Table, Col), Ctx, Scope, Table, [], Col) :-
 % the statement, once; one that does (with the lookups that use it) is done for each row or value,
 % within(Lookups, e), and a COUNT of a condition then becomes the SUM of (condition).
 desugar_comp(F0, E, Bindings0, N, Ctx, Scope, P0-P, aggregate(F, Term, Var, Source, Where, [])) :-
-    (   memberchk(comma-_, Bindings0)
-    ->  error(N, "an aggregate over two sources repeats FOR: F(e FOR x IN a[...] FOR y IN b[...])", [])
+    (   memberchk(comma-(Second-_), Bindings0)
+    ->  error(N, "each source of an aggregate has a FOR of its own: write FOR ~w IN, not , ~w IN", [Second, Second])
     ;   pairs_values(Bindings0, Bindings)
     ),
     (   Bindings = [Var-S1]
@@ -1544,6 +1924,7 @@ expr_text(column(A, C), T) :- !, format(atom(T), "~w.~w", [A, C]).
 expr_text(op(Op, A, B), T) :- !, expr_text(A, TA), expr_text(B, TB), format(atom(T), "~w ~w ~w", [TA, Op, TB]).
 expr_text(abs(A), T) :- !, expr_text(A, TA), format(atom(T), "ABS(~w)", [TA]).
 expr_text(get(sel(Table, Tests), C), T) :- !, lookup_text(Table, Tests, L), format(atom(T), "~w.~w", [L, C]).
+expr_text(choice(_, _, _), '(IF ...)') :- !.
 expr_text(_, '...').
 
 
@@ -1680,6 +2061,16 @@ rows_column(Sets, Before, given(N, Names, rows(Sources)), given(N, Names, tuples
     length(Names, Width),
     foldl(source_tuples(Sets, Before, Width, N), Sources, Tuples0, []),
     list_to_set(Tuples0, Tuples).
+rows_column(_, _, given(N, Names, file(File)), given(N, Names, tuples(Tuples))) :-
+    !,
+    file_tuples(File, Names, N, Tuples).
+rows_column(Sets, Before, given(N, Names, matrix(As0, Bs0, Rows0)), given(N, Names, tuples(Tuples))) :-
+    !,
+    Names = [A, B, _],
+    matrix_side(As0, A, N, Sets, Before, As),
+    matrix_side(Bs0, B, N, Sets, Before, Bs),
+    ( Rows0 = file(File) -> file_matrix(File, Names, As, Bs, N, Rows) ; Rows = Rows0 ),
+    matrix_tuples(Names, As, Bs, Rows, N, Tuples).
 rows_column(Sets, Before, Decl0, Decl) :-
     Decl0 =.. [Kind, N, [Name], domain(Table, Tests, Column)],
     !,
@@ -1690,6 +2081,258 @@ rows_column(Sets, Before, Decl0, Decl) :-
     ),
     Decl =.. [Kind, N, [Name], values(Values)].
 rows_column(_, _, Decl, Decl).
+
+% matrix_side(+Domain, +Name, +N, +Sets, +Before, -Values): the values of one of a matrix's two
+% columns, in order.
+matrix_side(Domain, Name, N, Sets, Before, Values) :-
+    (   Domain = range(L, H)
+    ->  findall(V, between(L, H, V), Values)
+    ;   Domain = domain(Table, Tests, Column)
+    ->  earlier_values(Table, Tests, Column, N, Sets, Before, Values)
+    ;   named_domain(Sets, given(N, [Name], Domain), given(_, _, values(Values)))
+    ),
+    (   Values == []
+    ->  error(N, "~w has no values, so the matrix has no rows or no columns", [Name])
+    ;   append(_, [V|Rest], Values), memberchk(V, Rest)
+    ->  error(N, "~w is twice among the values of ~w: a matrix has one row or column for each", [V, Name])
+    ;   true
+    ).
+
+% matrix_tuples(+Names, +As, +Bs, +Rows, +N, -Tuples): (A, B, value) for each value of the matrix,
+% but for _, which leaves its pair out.
+matrix_tuples([A, B, C], As, Bs, Rows, N, Tuples) :-
+    length(As, NA), length(Bs, NB), length(Rows, NRows),
+    (   nth1(I, Rows, Row), member(list(_), Row)
+    ->  error(N, "row ~w of ~w has parentheses inside it: a matrix has one value for each ~w and ~w. For more \c
+                  values, write tuples: KNOWN (~w, ~w, Name, Name) IN ((value, value, value, value), ...)",
+              [I, C, A, B, A, B])
+    ;   NA =\= NB, NRows =:= NB, forall(member(Row, Rows), length(Row, NA))
+    ->  error(N, "the rows go by ~w: there are ~w rows of ~w values, so the first column is ~w. Write \c
+                  KNOWN (~w IN ..., ~w IN ..., ~w)", [A, NRows, NA, B, B, A, C])
+    ;   NRows =\= NA
+    ->  error(N, "~w has ~w values, and there are ~w rows of ~w: write one row per value of ~w, in order",
+              [A, NA, NRows, C, A])
+    ;   findall(X-L, ( nth1(I, Rows, Row), length(Row, L), L =\= NB, nth1(I, As, X) ), Wrong),
+        Wrong = [X-L|More]
+    ->  ( More == [] -> Others = "" ; length(More, M), format(string(Others), " (other rows with a wrong number of values: ~w)", [M]) ),
+        error(N, "the row for ~w = ~w has ~w values, and ~w has ~w: write one per value of ~w, in order, \c
+                  with _ where there is none~w", [A, X, L, B, NB, B, Others])
+    ;   true
+    ),
+    findall([X, Y, V], ( nth1(I, As, X), nth1(I, Rows, Row), nth1(J, Row, V), V \== '_', nth1(J, Bs, Y) ), Tuples),
+    (   Tuples == []
+    ->  error(N, "every value of ~w is _, so the table has no rows", [C])
+    ;   true
+    ).
+
+% --- values from files ---
+%
+% KNOWN ... IN FILE("name.csv"), relative to the model's directory: values separated by commas (or
+% semicolons, as spreadsheets write them where the comma is for decimals), or by tabs in a .tsv. A
+% file is read into Line-Cells for each of its lines that isn't blank, Cells atoms without the
+% spaces around them. The Prolog flag tablemate_files, false, forbids files: the playground sets it.
+
+% file_tuples(+File, +Names, +N, -Tuples): a tuple per line after the first, which has the columns'
+% names; Names picks the columns, and the others may hold anything.
+file_tuples(File, Names, N, Tuples) :-
+    file_lines(File, N, Lines0),
+    exclude([_-Cells]>>forall(member(C, Cells), C == ''), Lines0, Lines),
+    (   Lines = [L-Header|Records]
+    ->  true
+    ;   file_error(N, File, "the file is empty", [])
+    ),
+    atomic_list_concat(Header, ', ', Shown),
+    (   member(Name, Names), \+ memberchk(Name, Header)
+    ->  atomic_list_concat(Names, ', ', Wanted),
+        file_error(N, File-L, "the first line has the names of the columns, and there is no ~w in it: ~w. The names \c
+                               are those of KNOWN (~w), in any order, and other columns are left out",
+                   [Name, Shown, Wanted])
+    ;   member(Name, Names), append(_, [Name|After], Header), memberchk(Name, After)
+    ->  file_error(N, File-L, "there are two columns ~w", [Name])
+    ;   Records == []
+    ->  file_error(N, File, "there are no lines after the columns' names", [])
+    ;   true
+    ),
+    length(Header, W),
+    findall(I, ( member(Name, Names), nth1(I, Header, Name) ), Is),
+    maplist(file_tuple(File, N, W, Header, Is), Records, Tuples),
+    % two equal lines would be two rows that nothing tells apart
+    pairs_keys(Records, Ls),
+    pairs_keys_values(Pairs, Tuples, Ls),
+    keysort(Pairs, Sorted),
+    (   append(_, [T-L1, T-L2|_], Sorted)
+    ->  atomic_list_concat(Names, ', ', Columns),
+        (   Names = [_]
+        ->  Hint = "For the different values of a column, read the whole file into a table t, and use DOMAIN(t.Col)"
+        ;   Hint = "Take one out, or add a column that tells them apart"
+        ),
+        file_error(N, File-L2, "the same ~w as in line ~w. ~w", [Columns, L1, Hint])
+    ;   true
+    ).
+
+file_tuple(File, N, W, Header, Is, L-Cells, Tuple) :-
+    length(Cells, W0),
+    (   W0 =:= W
+    ->  true
+    ;   file_error(N, File-L, "there are ~w values for ~w columns", [W0, W])
+    ),
+    findall(V, ( member(I, Is), nth1(I, Cells, C), nth1(I, Header, Name), record_value(C, Name, File-L, N, V) ), Tuple).
+
+record_value(C, Name, Place, N, _) :-
+    memberchk(C, ['', '_']),
+    !,
+    file_error(N, Place, "~w has no value", [Name]).
+record_value(C, _, Place, N, V) :-
+    file_value(C, Place, N, V).
+
+% file_matrix(+File, +Names, +As, +Bs, +N, -Rows): the rows of a matrix. The file has just them, or a
+% line and a column of labels before them, which must be As and Bs.
+file_matrix(File, [A, B, C], As, Bs, N, Rows) :-
+    file_lines(File, N, Lines),
+    (   Lines = [L1-Cells1|_] -> true ; file_error(N, File, "the file is empty", []) ),
+    length(Cells1, W), length(Lines, H), length(As, NA), length(Bs, NB),
+    (   member(L-Cells, Lines), length(Cells, W0), W0 =\= W
+    ->  file_error(N, File-L, "there are ~w values, and ~w in line ~w", [W0, W, L1])
+    ;   H =:= NA, W =:= NB
+    ->  Numbers = Lines
+    ;   H =:= NA + 1, W =:= NB + 1
+    ->  Lines = [_-[_|Top]|Labelled],
+        maplist(file_label(File-L1, N, B), Top, Bs),
+        maplist(line_label(File, N, A), Labelled, As),
+        findall(L-Row, member(L-[_|Row], Labelled), Numbers)
+    ;   H1 is NA + 1, W1 is NB + 1,
+        (   ( H =:= NB, W =:= NA ; H =:= W1, W =:= H1 )
+        ->  format(string(Hint), ". Its lines seem to go by ~w: write KNOWN (~w IN ..., ~w IN ..., ~w)", [B, B, A, C])
+        ;   Hint = ""
+        ),
+        file_error(N, File, "there are ~w lines of ~w values, and ~w has ~w values and ~w has ~w: that takes ~w lines of \c
+                             ~w values, or ~w of ~w with a first line and a first column of labels~w",
+                   [H, W, A, NA, B, NB, NA, NB, H1, W1, Hint])
+    ),
+    findall(Row, ( member(L-Cells, Numbers), maplist(matrix_value(File-L, N), Cells, Row) ), Rows).
+
+line_label(File, N, Name, L-[Label|_], Value) :-
+    file_label(File-L, N, Name, Label, Value).
+
+file_label(Place, N, Name, Label, Value) :-
+    (   plain_value(Label, Value)
+    ->  true
+    ;   file_error(N, Place, "the label ~w is where ~w is ~w: the labels are the values of ~w, in the same order",
+                   [Label, Name, Value, Name])
+    ).
+
+matrix_value(Place, N, C, V) :-
+    ( memberchk(C, ['', '_']) -> V = '_' ; file_value(C, Place, N, V) ).
+
+% file_value(+Cell, +Place, +N, -Value): a whole number or a name, as in a model.
+file_value(C, Place, N, V) :-
+    (   plain_value(C, V)
+    ->  true
+    ;   atom_codes(C, Codes),
+        exclude([X]>>memberchk(X, `0123456789`), Codes, Others),
+        member(Others, [`.`, `,`, `-.`, `-,`])
+    ->  file_error(N, Place, "numbers are whole, and there is ~w: multiply all the numbers of its kind by 10 or 100", [C])
+    ;   sub_atom(C, _, _, _, ' '),
+        split_string(C, " ", " ", Words), atomic_list_concat(Words, '_', Name), plain_value(Name, _)
+    ->  file_error(N, Place, "a name is one word: write ~w, not ~w", [Name, C])
+    ;   file_error(N, Place, "~w is neither a whole number nor a name (letters, digits and _)", [C])
+    ).
+
+plain_value(C, V) :-
+    atom_codes(C, Codes),
+    (   ( Codes = [0'-|Digits] ; Codes = Digits ), Digits = [D|_], code_type(D, digit)
+    ->  forall(member(X, Digits), code_type(X, digit)),
+        number_codes(V0, Digits),
+        ( Codes = [0'-|_] -> V is -V0 ; V = V0 )
+    ;   Codes = [F|Rest], code_type(F, csymf),
+        forall(member(X, Rest), code_type(X, csym)),
+        V = C
+    ).
+
+% file_lines(+File, +N, -Lines): the file as Line-Cells, without its blank lines.
+file_lines(File, N, Lines) :-
+    (   current_prolog_flag(tablemate_files, false)
+    ->  error(N, "FILE(\"~w\"): the playground can't read files yet. Write the values here, or run the model from \c
+                  the command line", [File])
+    ;   true
+    ),
+    file_name_extension(_, Extension0, File),
+    downcase_atom(Extension0, Extension),
+    (   memberchk(Extension, [csv, tsv])
+    ->  true
+    ;   error(N, "FILE(\"~w\"): a file of values is a .csv or a .tsv. Save a spreadsheet's sheet as CSV", [File])
+    ),
+    nb_getval(ir_directory, Directory),
+    absolute_file_name(File, Path, [relative_to(Directory)]),
+    (   exists_file(Path)
+    ->  true
+    ;   error(N, "FILE(\"~w\"): there is no such file; the name is relative to the model's directory, and this is ~w",
+              [File, Path])
+    ),
+    (   catch(read_file_to_string(Path, Text, [encoding(utf8), bom(true)]), error(_, _), fail)
+    ->  true
+    ;   error(N, "FILE(\"~w\"): the file can't be read (~w)", [File, Path])
+    ),
+    split_string(Text, "\n", "\r", Ends),
+    atomic_list_concat(Ends, '\n', Text1),
+    atom_codes(Text1, Codes),
+    (   Extension == tsv
+    ->  Separator = 0'\t
+    ;   Ends = [First|_], split_string(First, "\"", "", Parts),       % outside quotes: every other part
+        nth0(I, Parts, Part), I mod 2 =:= 0, sub_string(Part, _, _, _, ";")
+    ->  Separator = 0';
+    ;   Separator = 0',
+    ),
+    cells(Codes, Separator, 1, 1, [], File, N, Lines0),
+    exclude([_-Cells]>>(Cells == ['']), Lines0, Lines).
+
+% cells(+Codes, +Separator, +Line, +Start, +Cells, +File, +N, -Lines): the lines from here on; Cells
+% are those of this one so far, the last first, and Start is where it starts (a quoted cell may
+% have line ends in it).
+cells(Codes0, S, L0, Start, Cells, File, N, Lines) :-
+    blanks(Codes0, S, Codes),
+    (   Codes = [0'"|Codes1]
+    ->  (   quoted_cell(Codes1, L0, L, Cell0, Rest0)
+        ->  true
+        ;   file_error(N, File-L0, "a \" is never closed", [])
+        ),
+        blanks(Rest0, S, Rest),
+        (   ( Rest == [] ; Rest = [E|_], memberchk(E, [S, 0'\n]) )
+        ->  true
+        ;   file_error(N, File-L, "there is text after a closing \"", [])
+        )
+    ;   plain_cell(Codes, S, Cell0, Rest), L = L0
+    ),
+    atom_codes(Cell1, Cell0),
+    normalize_space(atom(Cell), Cell1),
+    (   Rest = [S|Rest1]
+    ->  cells(Rest1, S, L, Start, [Cell|Cells], File, N, Lines)
+    ;   reverse([Cell|Cells], Row),
+        Lines = [Start-Row|Lines1],
+        (   Rest = [_|Rest1]
+        ->  L1 is L + 1,
+            cells(Rest1, S, L1, L1, [], File, N, Lines1)
+        ;   Lines1 = []
+        )
+    ).
+
+blanks([C|Cs], S, Rest) :- C =\= S, memberchk(C, ` \t`), !, blanks(Cs, S, Rest).
+blanks(Cs, _, Cs).
+
+plain_cell([C|Cs], S, [C|Cell], Rest) :- C =\= S, C =\= 0'\n, !, plain_cell(Cs, S, Cell, Rest).
+plain_cell(Rest, _, [], Rest).
+
+% A quoted cell, after its first quote; "" in it is a quote.
+quoted_cell([0'", 0'"|Cs], L0, L, [0'"|Cell], Rest) :- !, quoted_cell(Cs, L0, L, Cell, Rest).
+quoted_cell([0'"|Rest], L, L, [], Rest) :- !.
+quoted_cell([C|Cs], L0, L, [C|Cell], Rest) :-
+    ( C =:= 0'\n -> L1 is L0 + 1 ; L1 = L0 ),
+    quoted_cell(Cs, L1, L, Cell, Rest).
+
+file_error(N, Place, Format, Args) :-
+    ( Place = File-L -> format(string(Where), "~w, line ~w", [File, L]) ; Where = Place ),
+    format(string(Message), Format, Args),
+    error(N, "~w: ~w", [Where, Message]).
 
 % KNOWN or UNKNOWN Name IN DOMAIN(t[tests].Col): the values of a known column of a table before.
 earlier_values(Table, Tests, Column, N, Sets, Before, Values) :-
@@ -1732,12 +2375,22 @@ source_tuples(Sets, Before, Width, N, rows(Es, Table, Tests), Tuples, Tail) :-
     ;   error(N, "ROWS (...) OF ~w gives ~w values for ~w declared columns", [Table, L, Width])
     ),
     findall(C, member(col(C, _, _), Columns), Names),
+    (   member(E, Es), sub_term(name(X), E), \+ memberchk(X, Names)
+    ->  atomic_list_concat(Names, ', ', Text),
+        error(N, "ROWS (...) OF ~w: ~w has no column ~w; its columns are ~w. ROWS takes expressions of \c
+                  columns, not names of your own", [Table, Table, X, Text])
+    ;   true
+    ),
     findall(T,
             (   member(Row, Rows),
                 forall(member(Test, Tests), row_passes(Test, Names, Row, N, Sets)),
                 maplist(row_value(Names, Row, N), Es, T)
             ),
             Found),
+    (   Found == []
+    ->  error(N, "ROWS (...) OF ~w[...]: no row of ~w passes the tests in the brackets", [Table, Table])
+    ;   true
+    ),
     append(Found, Tail, Tuples).
 
 % An expression of a source row's columns: a column's name, a value, or + - * of numbers.
@@ -1745,7 +2398,7 @@ row_value(Names, Row, N, E, V) :-
     (   E = int(V)
     ->  true
     ;   E = name(X)
-    ->  ( nth1(I, Names, X) -> nth1(I, Row, V) ; V = X )
+    ->  ( nth1(I, Names, X) -> nth1(I, Row, V) ; V = X )           % a value, in a test
     ;   E = neg(A)
     ->  row_number(Names, Row, N, A, VA), V is -VA
     ;   E = op(Op, A, B)
@@ -2115,7 +2768,7 @@ statement(mustbe(Condition), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     append(Pre, [Constraint|Tail], Goals).
 % LOCAL names a value for the statements after it: chosen (a SUM) or given (d.Day + 1).
 statement(let(Name, E), N, Children, Ctx, Rows, Env, [founds(Name, Founds), loop(Name, Var, Kind)|Env1], Goals, Tail) :-
-    founds(E, Env, Founds),
+    founds(E, Env, Founds0),
     no_children(Children, N, 'LOCAL'),
     (   ( memberchk(loop(Name, _, _), Env) ; memberchk(alias(Name, _, _, _), Env) )
     ->  error(N, "~w is already a name here: LOCAL needs a new one", [Name])
@@ -2129,17 +2782,20 @@ statement(let(Name, E), N, Children, Ctx, Rows, Env, [founds(Name, Founds), loop
     ->  given_value(E, N, Ctx, Env, Term, Values),
         Kind = given(Values),
         (   compound(Term) -> Goal = (Var is Term) ; Goal = (Var = Term) ),
+        Founds = Founds0,
         Goals = [Goal|Tail0]
-    ;   fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    ;   with_own_rows(fd_expression(E, N, Ctx, Rows, Env, Pre, Term), Founds1),
+        append(Founds0, Founds1, Founds),
         Kind = chosen,
         append(Pre, [Var #= Term|Tail0], Goals)
     ),
     Tail0 = Tail.
 statement(optimize(Sense, E), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     no_children(Children, N, Sense),
-    fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    with_own_rows(fd_expression(E, N, Ctx, Rows, Env, Pre, Term), Founds1),
     not_fixed(E, N, Ctx, Env),
-    founds(E, Env, Founds),
+    founds(E, Env, Founds0),
+    append(Founds0, Founds1, Founds),
     must_have_rows(Founds, N),
     register(Value, 'Objective'),
     Goal =.. [Sense, Value],
@@ -2226,6 +2882,7 @@ founds(Term, Env, Founds) :-
 
 founds_(Term, _, Fs, Fs) :- \+ compound(Term), !.
 founds_(truth(_), _, Fs, Fs) :- !.
+founds_(choice(_, _, _), _, Fs, Fs) :- !.               % its own: see fd_expression/7
 founds_(aggregate(F, E, _, _, _, _), Env, Fs0, Fs) :- !,
     ( F == count -> Fs = Fs0 ; founds_(E, Env, Fs0, Fs) ).
 founds_(within(_, E), Env, Fs0, Fs) :- !,
@@ -2269,10 +2926,12 @@ strict_rows(Founds) :-
 % a value that the column can take, that value would be left out without a word.
 must_have_rows(Founds, N) :-
     (   member(found(_, _, [V|Vs], Shown), Founds)
-    ->  atomic_list_concat([V|Vs], ', ', Text),
-        error(N, "~w has no row for ~w, a value the solver can choose, so there is no number to \c
-                  use here then: give the table a row for it, with the number that counts \c
-                  (0, say), or leave the value out: FOR x IN t[Col <> ~w]", [Shown, Text, V])
+    ->  sort(0, @<, [V|Vs], Values),
+        atomic_list_concat(Values, ', ', Text),
+        error(N, "~w has no row for ~w, a value that the solver can choose, so there is no number to \c
+                  use here then. If ~w should not be chosen, take it out of the values of the UNKNOWN \c
+                  column; if it is a real one, give the table a row for it; if it means none, give it a row \c
+                  with 0, or leave it out: FOR x IN t[Col <> ~w]", [Shown, Text, V, V])
     ;   strict_rows(Founds)
     ).
 
@@ -2282,6 +2941,14 @@ item_expression(E, N, Ctx, Rows, Env, Pre, Term, Founds) :-
     b_getval(ir_item_rows, Founds0),
     b_setval(ir_item_rows, []),
     fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    b_getval(ir_item_rows, Founds),
+    b_setval(ir_item_rows, Founds0).
+
+% with_own_rows(:Goal, -Founds): Goal, and the rows that may be missing in the IFs it translates.
+with_own_rows(Goal, Founds) :-
+    b_getval(ir_item_rows, Founds0),
+    b_setval(ir_item_rows, []),
+    call(Goal),
     b_getval(ir_item_rows, Founds),
     b_setval(ir_item_rows, Founds0).
 
@@ -2306,6 +2973,13 @@ settle_lookups('$lookup'(Id, Found, Lookup), Goal) :- !,
 settle_lookups('$guard'(Found, C0), C) :- !,
     settle_lookups(C0, C1),
     ( Found == 1 -> C = C1 ; C = (Found #= 1 #/\ C1) ).
+settle_lookups('$choice'(Id, Found, C0), Goal) :- !,
+    settle_lookups(C0, C),
+    b_getval(ir_strict_rows, Strict),
+    (   memberchk(Id, Strict) -> Found = 1, Goal = C
+    ;   C == true -> Goal = (Found = 1)
+    ;   Goal = (Found #<==> C)
+    ).
 settle_lookups('$counted'(Found, C0), Goal) :- !,
     settle_lookups(C0, C),
     ( Found == 1 -> Goal = true ; Goal = (C #==> Found #= 1) ).
@@ -2616,6 +3290,8 @@ given_value(abs(A), N, Ctx, Env, abs(TA), any) :-
     given_number(A, N, Ctx, Env, TA).
 given_value(aggregate(_, _, _, _, _, _), N, _, _, _, _) :-
     error(N, "SUM and COUNT are chosen by the solver: they can't select rows", []).
+given_value(choice(_, _, _), N, _, _, _, _) :-
+    error(N, "an IF can't pick rows: write the cases in the tests, or in a column of the table", []).
 given_value(extreme(F, _), N, _, _, _, _) :-
     error(N, "~w is not allowed here", [F]).
 
@@ -2642,7 +3318,8 @@ alias_column(Alias, Column, N, Ctx, Env, Term, Kind) :-
             ;   memberchk(col(Column, Kind, _), Columns)
             ),
             (   memberchk(col(Column, _, lists(_)), Columns)
-            ->  format(atom(Shown), "~w.~w", [Alias, Column]), holds_lists(N, Shown)
+            ->  ( atom_concat(Table, Suffix, Alias), atom_concat('_', I, Suffix), atom_number(I, _) -> Name = Table ; Name = Alias ),
+                format(atom(Shown), "~w.~w", [Name, Column]), holds_lists(N, Shown)
             ;   true
             )
         ;   findall(C, member(col(C, _, _), Columns), Cs),
@@ -2743,8 +3420,9 @@ constraint(not(A), N, Ctx, Rows, Env, Pre, #\ CA) :- !,
     strictly(false, constraint(A, N, Ctx, Rows, Env, Pre, CA)).
 % A test on a row that may be missing (founds/3) fails without it.
 constraint(Test, N, Ctx, Rows, Env, Pre, C) :-
-    test_constraint(Test, N, Ctx, Rows, Env, Pre, C0),
-    founds(Test, Env, Founds),
+    with_own_rows(test_constraint(Test, N, Ctx, Rows, Env, Pre, C0), Founds1),
+    founds(Test, Env, Founds0),
+    append(Founds0, Founds1, Founds),
     (   b_getval(ir_strict, true)
     ->  strict_rows(Founds), C = C0
     ;   foldl(guarded, Founds, C0, C)
@@ -2871,6 +3549,10 @@ name_index(E, Names, N, Ctx, Env, [], Term) :-
     ->  true
     ;   error(N, "~w.~w takes other names than the column it is compared with", [Alias, Column])
     ).
+name_index(choice(_, _, _), [Name|_], N, _, _, _, _) :-
+    !,
+    error(N, "an IF gives a number, not a name such as ~w: write a MUSTBE for each case, MUSTBE r.Col = ~w \c
+              WHENEVER c, and the other WHENEVER NOT (c)", [Name, Name]).
 name_index(E, Names, N, Ctx, Env, Pre, Term) :-
     (   given_only(E, N, Ctx, Env)
     ->  true
@@ -3045,6 +3727,41 @@ fd_expression(truth(C), N, Ctx, Rows, Env, Pre, B) :-
     strictly(false, constraint(C, N, Ctx, Rows, Env, CPre, Constraint)),
     register(B, 'Holds'),
     append(CPre, [B #<==> Constraint], Pre).
+% (IF c THEN a ELSE b). With c known before the search, only the branch it picks is done, with its
+% lookups; otherwise the value is tied to both (if_value/4 in the library). The rows that may be
+% missing in a branch must be there when it is the one that counts: Found says that they are, and
+% whatever uses the value then has that row to find too (founds/3).
+fd_expression(choice(C, A, B), N, Ctx, Rows, Env, Pre, Value) :-
+    register(Value, 'Value'),
+    (   \+ mentions_chosen(C, N, Ctx, Env)
+    ->  test(C, N, Ctx, Env, Test),
+        b_getval(ir_counting, Counting0),
+        b_setval(ir_counting, true),            % a loop's value with no row, in a branch not taken
+        branch(A, N, Ctx, Rows, Env, PreA, TA, FA),
+        b_setval(ir_counting, true),
+        branch(B, N, Ctx, Rows, Env, PreB, TB, FB),
+        b_setval(ir_counting, Counting0),
+        branch_goals(FA, FB, GA, GB),
+        same_value(Value, TA, EA),
+        same_value(Value, TB, EB),
+        append([PreA, [EA], GA], GoalsA), conjunction(GoalsA, DoA),
+        append([PreB, [EB], GB], GoalsB), conjunction(GoalsB, DoB),
+        Pre = [(Test -> DoA ; DoB)]
+    ;   strictly(false, constraint(C, N, Ctx, Rows, Env, PreC, Constraint)),
+        branch(A, N, Ctx, Rows, Env, PreA, TA, FA),
+        branch(B, N, Ctx, Rows, Env, PreB, TB, FB),
+        register(Holds, 'Holds'),
+        (   FA == [], FB == []
+        ->  RowGoals = []
+        ;   choice_id(Id, Found),
+            maplist(row_when(Holds), FA, WhenA),
+            maplist(row_when(#\ Holds), FB, WhenB),
+            append(WhenA, WhenB, [When|Whens]),
+            foldl([X, Y, Y #/\ X]>>true, Whens, When, Condition),
+            RowGoals = ['$choice'(Id, Found, Condition)]
+        ),
+        append([PreC, [Holds #<==> Constraint], PreA, PreB, [if_value(Holds, TA, TB, Value)], RowGoals], Pre)
+    ).
 fd_expression(extreme(F, Args), N, Ctx, Rows, Env, Pre, Value) :-
     fd_args(Args, N, Ctx, Rows, Env, List, Pre0),
     atom_concat(F, '_of', Pred),
@@ -3052,6 +3769,37 @@ fd_expression(extreme(F, Args), N, Ctx, Rows, Env, Pre, Value) :-
     register(Value, Name),
     Goal =.. [Pred, List, Value],
     append(Pre0, [Goal], Pre).
+
+% A branch of an IF, and the rows that may be missing in it.
+branch(E, N, Ctx, Rows, Env, Pre, Term, Founds) :-
+    with_own_rows(fd_expression(E, N, Ctx, Rows, Env, Pre, Term), Founds1),
+    founds(E, Env, Founds0),
+    append(Founds0, Founds1, Founds).
+
+same_value(Value, Term, Goal) :-
+    ( compound(Term) -> Goal = (Value #= Term) ; Goal = (Value = Term) ).
+
+% The found/4 of an IF whose branches may miss rows: of its own, for what uses the IF.
+choice_id(Id, Found) :-
+    b_getval(ir_lookups, Id0),
+    Id is Id0 + 1,
+    b_setval(ir_lookups, Id),
+    register(Found, 'Found'),
+    b_getval(ir_item_rows, Founds),
+    b_setval(ir_item_rows, [found(Id, Found, [], 'IF')|Founds]).
+
+row_when(Holds, found(_, Found, _, _), Holds #==> Found #= 1).
+
+% With the condition known: each branch's goal for its own rows (none if neither may miss one).
+branch_goals([], [], [], []) :- !.
+branch_goals(FA, FB, ['$choice'(Id, Found, CA)], ['$choice'(Id, Found, CB)]) :-
+    choice_id(Id, Found),
+    all_found(FA, CA),
+    all_found(FB, CB).
+
+all_found([], true).
+all_found([found(_, F, _, _)|Fs], C) :-
+    ( Fs == [] -> C = (F #= 1) ; C = (F #= 1 #/\ Rest), all_found(Fs, Rest) ).
 
 fd_args([], _, _, _, _, [], []).
 fd_args([E|Es], N, Ctx, Rows, Env, [T|Ts], Pre) :-
@@ -3194,7 +3942,7 @@ occurs_in(Vars, V) :-
 % A term that needs goals for each row: a condition as a number, an aggregate, or lookups.
 compound_term(E) :-
     sub_term(S, E),
-    ( S = truth(_) ; S = aggregate(_, _, _, _, _, _) ; S = extreme(_, _) ; S = within(_, _) ),
+    ( S = truth(_) ; S = choice(_, _, _) ; S = aggregate(_, _, _, _, _, _) ; S = extreme(_, _) ; S = within(_, _) ),
     !.
 
 % The goals of an item's own lookups, ending in Tail, and the scope with their rows.

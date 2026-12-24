@@ -70,6 +70,14 @@ class ServerTest(unittest.TestCase):
         result = self.call("POST", "/api/judge", {"answer": answer, "domain": "scheduling", "id": "chores"})[1]
         self.assertTrue(result["right"] and result["optimal"])
 
+    def test_a_model_cannot_read_files(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".csv") as f:
+            f.write("A\nsecret\n")
+            f.flush()
+            _, result = self.call("POST", "/api/check", {"model": f'TABLE t\n  KNOWN A IN FILE("{f.name}")\n  UNKNOWN B IN 0..1\n'})
+        self.assertEqual((result["status"], result["line"]), ("error", 2))
+        self.assertIn("the playground can't read files yet", result["error"])
+
     def test_solve_returns_the_plan(self):
         model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT "x first"\n' \
                 '  MUSTBE t[A = x].B = 1\n'

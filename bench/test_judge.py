@@ -4,6 +4,9 @@
 """
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 import re
 from pathlib import Path
@@ -137,6 +140,15 @@ class JudgeTest(unittest.TestCase):
             self.assertIn("solver clpfd", (out / "config.txt").read_text())
             self.assertIn("| reference | full | scheduling |", (out / "summary.md").read_text())
 
+    def test_replies_are_kept_for_dev_problems_only(self):
+        dev = next(p for p in RN.SPLIT["scheduling"]["dev"] if RN.reference_path(G.load("scheduling", p)).exists())
+        heldout = next(p for p in RN.SPLIT["scheduling"]["heldout"] if RN.reference_path(G.load("scheduling", p)).exists())
+        with tempfile.TemporaryDirectory() as tmp:
+            RN.run(["reference"], "full", ["scheduling"], [dev, heldout], 1, 3, Path(tmp), log=lambda *a, **k: None, keep=True)
+            [kept] = (Path(tmp) / "replies").iterdir()
+            self.assertEqual(kept.name, f"reference-scheduling-{dev}-1.md")
+            self.assertIn("## Reply\n\n```\n", kept.read_text())
+
     def test_quoted_unsatisfiable_model_reports_gold_conflict(self):
         problem = G.load("scheduling", "release-tight")
         code = RN.code_block(RN.reference_reply(problem, "full"))
@@ -241,6 +253,81 @@ class JudgeTest(unittest.TestCase):
         score = judged("scheduling", "chores", ("MINIMIZE chores[Chore = Cooking]", "MINIMIZE chores[Chore = Cookin]"))
         self.assertFalse(score["usable"])
         self.assertIn("did you mean Cooking?", score["error"])
+
+
+@unittest.skipIf(J.missing("minizinc"), J.missing("minizinc"))
+class MiniZincLanguageTest(unittest.TestCase):
+    """Models written in MiniZinc, the rival language of the benchmark."""
+
+    def solved(self, texts):
+        """The exported models of some texts, solved four at a time."""
+        def one(text):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "m.mzn"
+                path.write_text(text)
+                return J.export(path)
+        with ThreadPoolExecutor(4) as pool:
+            return list(pool.map(one, texts))
+
+    def test_references_are_right(self):
+        paths = sorted(J.MZN_MODELS.glob("*/*.mzn"))
+        self.assertTrue(paths)
+        for path, exported in zip(paths, self.solved([p.read_text() for p in paths])):
+            self.assertTrue(J.ok(J.judge(J.problem_of(path), exported)), (path.name, exported))
+
+    def test_every_example_of_the_guide_has_a_plan(self):
+        # a block with a solve item is a whole model; the others add to the first example's data
+        blocks = re.findall(r"^```\n(.*?)^```", (J.MZN_MODELS / "guide.md").read_text(), re.S | re.M)
+        kiosk = blocks[0].split("% Every shift needs someone.")[0]
+        texts = [b if re.search(r"^solve ", b, re.M) else kiosk + b + "solve satisfy;" for b in blocks]
+        self.assertGreater(len(texts), 20)
+        for text, exported in zip(texts, self.solved(texts)):
+            self.assertEqual((exported.get("answer") or exported).get("status"), "sat", (text, exported))
+
+    def test_the_guides_mistakes_are_mistakes(self):
+        data = ("enum PERSON = {V, W}; enum SHIFT = {A, B}; array[PERSON, SHIFT] of var 0..1: works; enum DAY = {Mon, Tue};"
+                "array[DAY] of var 0..1: open; var 0..30: x; var 0..30: y; var 0..30: cost;\n")
+        wrong = ["constraint forall(s in SHIFT)(sum(p in PERSON) works[p, s] >= 1)", "constraint works[V][A] = 1",
+                 "constraint forall(p in PERSON) { works[p, A] = 1 }", "array[1..2, 1..2] of int: m = [[1, 2], [3, 4]]",
+                 "constraint if x > 3 then y = 1", "constraint max(x, y, 3) = 3", "constraint 10 <= x <= 20",
+                 "constraint forall(d in DAY where d != Tue)(open[d + 1] = 1)", "constraint minimize cost", "solve minimize x", "int: V = 1",
+                 "int: n", "array[0..1] of int: a = [1, 2]", "constraint all_different([x, y])"]
+        for text, exported in zip(wrong, self.solved([f"{data}{w};\nsolve satisfy;" for w in wrong])):
+            self.assertEqual(exported["status"], "error", text)
+
+    def test_answers_and_errors(self):
+        texts = ["var 0..5: x;\nconstraint y > 2;\nsolve satisfy;",
+                 "var 0..5: x; constraint x > 7; % solve maximize x\nsolve minimize x;",
+                 "var int: x; solve maximize x;",
+                 "var 0.0..5.0: x; constraint x >= 2.25; solve minimize 2 * x;",
+                 'var 1..5: x; solve minimize x; output ["best \\(x)"];']
+        undefined, none, unbounded, fraction, whole = self.solved(texts)
+        self.assertEqual(undefined["status"], "error")
+        self.assertIn("line 2: type error: undefined identifier `y'", RN.feedback(None, undefined))
+        self.assertEqual((none["objective"], none["answer"]["status"]), ({"sense": "min"}, "unsat"))
+        self.assertEqual(unbounded["answer"]["status"], "unbounded")
+        self.assertAlmostEqual(fraction["answer"]["objective"], 4.5)
+        self.assertEqual(whole["answer"], {"status": "sat", "objective": 1})
+
+    def test_a_run_in_minizinc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "run"
+            RN.main(["--language", "minizinc", "--models", "reference", "--domains", "facility", "scheduling",
+                     "--problems", "optmath-155064", "release-tight", "--out", str(out)])
+            [record] = RN.read_results(out)             # our own problems are left out
+            self.assertTrue(RN.correct(record), record)
+            self.assertIn("language minizinc; task full", (out / "config.txt").read_text())
+        for wrong in (["--solver", "clpfd"], ["--task", "constraints"]):
+            with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                RN.main(["--language", "minizinc", *wrong])
+
+    def test_the_prompts_differ_only_in_the_language(self):
+        problem = G.load("facility", "optmath-155064")
+        for language, name, other in (("tablemate", "tablemate", "MiniZinc"), ("minizinc", "MiniZinc", "tablemate")):
+            text = RN.prompt(problem, "full", language)
+            self.assertTrue(text.startswith(f"Write the request as a model in {name}. This is its language:"))
+            self.assertIn(problem.text(), text)
+            self.assertNotIn(other, text)
 
 
 class MeaningTest(unittest.TestCase):

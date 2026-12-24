@@ -47,7 +47,12 @@ function scan(text) {
         if (t.text === 'TABLE') declare(i + 1, 'table', global);
         else if (t.text === 'GLOBAL') declare(i + 1, 'define', global);
         else if ((t.text === 'KNOWN' || t.text === 'UNKNOWN') && is(i + 1, '(')) {
-            for (let j = i + 2; tokens[j] && !is(j, ')'); j++) declare(j, 'column', global);
+            // names only, not the values in a matrix's header: KNOWN (A IN (x, y), B IN 1..2, C)
+            for (let j = i + 1, depth = 0; tokens[j]; j++) {
+                if (is(j, '(')) depth++;
+                else if (is(j, ')') && --depth === 0) break;
+                if (depth === 1 && (j === i + 1 || is(j, ','))) declare(j + 1, 'column', global);
+            }
         } else if (t.text === 'KNOWN' || t.text === 'UNKNOWN') declare(i + 1, 'column', global);
         else if ((t.text === 'FOREACH' || t.text === 'FOR') && is(i + 2, 'IN')) declare(i + 1, 'variable', t.block.names);
         else if (t.text === 'LOCAL' && is(i + 2, '=')) declare(i + 1, 'variable', t.block.names);

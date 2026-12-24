@@ -48,6 +48,8 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
 | `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
+| `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
+| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
 | `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
@@ -88,9 +90,9 @@ A **lookup** picks rows by their values, naming each column: `rota[Person = Zed,
 | `MUSTBE cond WHENEVER cond2` | the requirement `cond`, only when `cond2` holds: a condition on chosen values; one `WHENEVER`, at the end |
 | `MINIMIZE e`, `MAXIMIZE e` | the goal; last statement of the `OBJECTIVE` |
 
-A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. To loop over several things, write one `FOREACH` line for each, together, before the statements they repeat; a `FOREACH` after another statement is an error. For independent loops, write two `CONSTRAINT` blocks with the same quoted requirement. Each loop variable and `LOCAL` needs a new name, not a table's.
+A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. To loop over several things, write one `FOREACH` line for each, together, before the statements they repeat. A `FOREACH` after a statement goes inside the loops before it when it, or what follows, uses their rows; otherwise, or if it takes a loop's name again, that loop has ended and it starts a new one. Each loop variable and `LOCAL` needs a new name, not a table's.
 
-A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *` and `ABS(e)`, the absolute value, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`.
+A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *` and `ABS(e)`, the absolute value, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Hours * (IF x.Group = X THEN 2 ELSE 3)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
 How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`, `>= n` for at least, `<= n` for at most. None of them has it: `COUNT(t[..., Col = v]) = 0`. All of them have it: none has another, `COUNT(t[..., Col <> v]) = 0`. A chosen column always goes in the brackets with its value, `COUNT(rota[Shift = s, Works = 1])`: without it, `COUNT(rota[Shift = s])` is how many rows there are, chosen or not. `COUNT(...) <= 1` over two rows allows neither or either one, and forbids only both.
 

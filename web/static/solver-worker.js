@@ -12,7 +12,7 @@ const ready = (async () => {
     swipl.FS.mkdir("/tm");
     swipl.FS.mkdir("/tm/src");
     for (const file of files) swipl.FS.writeFile(`/tm/src/${file}`, await (await fetch(`prolog/${file}`)).text());
-    const loaded = swipl.prolog.query("use_module('/tm/src/service'), use_module(library(json))").once();
+    const loaded = swipl.prolog.query("use_module('/tm/src/service'), use_module(library(json)), create_prolog_flag(tablemate_files, false, [])").once();
     if (!loaded || loaded.error) throw new Error(`the solver did not load: ${loaded?.message || loaded?.error || "no answer"}`);
     return swipl;
 })();

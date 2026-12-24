@@ -3,6 +3,7 @@
     python -m bench.judge MODEL.tm...         each model against its problem's gold encoding
     python -m bench.judge --references        every reference model in ../models
     python -m bench.judge --solver minizinc ...    answered by HiGHS through MiniZinc, not CLP(FD)
+    python -m bench.judge bench/minizinc/*/*.mzn   models written in MiniZinc, by their optimal value
 
 The model is exported by export.pl (rows, CLP(FD)'s residual goals per numbered constraint, the
 objective, and the model's own answer), its rows are mapped onto the gold engine's variables by
@@ -37,6 +38,8 @@ ROOT = Path(__file__).resolve().parent.parent
 EXPORT = Path(__file__).resolve().parent / "export.pl"
 MODELS = ROOT / "models"
 MINIZINC = ROOT / "src" / "answer_minizinc.mjs"
+MZN_MODELS = ROOT / "bench" / "minizinc"
+MZN_SOLVE = MZN_MODELS / "solve.mjs"
 SOLVERS = ("clpfd", "minizinc")
 SECONDS = 60        # for the answer, whatever the solver (export.pl has its own 60)
 BIG = 10_000
@@ -60,7 +63,10 @@ def missing(solver):
 
 
 def export(path, timeout=300, solver="clpfd"):
-    """The model as export.pl gives it, its answer found by CLP(FD) or by HiGHS through MiniZinc."""
+    """The model as export.pl gives it, its answer found by CLP(FD) or by HiGHS through MiniZinc.
+    Of a model written in MiniZinc (.mzn), the sense of its objective and its answer only."""
+    if Path(path).suffix == ".mzn":
+        return _json_of(["node", str(MZN_SOLVE), "--seconds", str(SECONDS), str(path)], timeout)
     if solver == "clpfd":
         return _json_of(["swipl", str(EXPORT), "--", str(path)], timeout)
     exported = _json_of(["swipl", str(EXPORT), "--", str(path), "no-answer"], timeout)
@@ -411,6 +417,8 @@ def judge(problem, exported, facts=None, plan_only=False):
         return {**score, "unjudgeable": answer["error"]}
     if isinstance(problem, G.AnswerProblem):
         return judge_answer(problem, exported)
+    if exported.get("status") == "ok" and "rows" not in exported:
+        raise ValueError(f"{problem.id}: a model in MiniZinc can be judged only by an optimal value, on a collection's problem")
     if not plan_only:
         exported = resolve_requirements(problem, exported)
     if isinstance(problem, G.PyProblem):
@@ -504,8 +512,9 @@ def main(argv):
     if not paths:
         print(__doc__)
         return 2
-    if missing(args.solver):
-        ap.error(missing(args.solver))
+    lacking = missing("minizinc" if any(p.suffix == ".mzn" for p in paths) else args.solver)
+    if lacking:
+        ap.error(lacking)
     bad = 0
     for path in paths:
         try:

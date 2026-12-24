@@ -93,13 +93,13 @@ def config():
 
 def run_service(action, model, seconds=SOLVE_SECONDS, data=None, gone=lambda: False):
     """service_main.pl's answer for a model's text (check, solve, or an action that takes data, such
-    as test with its labels); None, with its swipl killed, once gone() says that nobody waits for it any more."""
+    as test with its labels); it can't read files of data (FILE). None, with its swipl killed, once gone() says that nobody waits for it any more."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "model.tm"
         path.write_text(model)
         extra = [json.dumps(data)] if data is not None else []
         deadline = time.monotonic() + seconds + 10         # swipl keeps the limit itself; this is in case it can't
-        with subprocess.Popen(["swipl", str(SERVICE), action, str(path), str(seconds)] + extra,
+        with subprocess.Popen(["swipl", "-Dtablemate_files=false", str(SERVICE), action, str(path), str(seconds)] + extra,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as swipl:
             try:
                 while True:

@@ -167,6 +167,13 @@ test("a keyword in another case is marked where the keyword belongs, and is a na
     assert.equal(mistyped("IN", false, " (a)"), null);
 });
 
+test("a matrix's header declares its columns, not their values", () => {
+    const vscode = createRequire(import.meta.url)("../tools/vscode-tablemate/extension.js");
+    const text = "TABLE t\n  KNOWN (A IN (x, y), B IN 1..2, C) IN ((1, 2), (3, _))\n  UNKNOWN D IN 0..1\n";
+    for (const names of [scan(text), vscode.scan(text)])
+        assert.deepEqual(names.filter((r) => r.type === "column").map((r) => r.token.text), ["A", "B", "C", "D"]);
+});
+
 test("the editor marks declared names as the VS Code extension does, on every reference model", () => {
     const vscode = createRequire(import.meta.url)("../tools/vscode-tablemate/extension.js");
     const key = (r) => `${r.token.line}:${r.token.start}:${r.token.text}:${r.type}:${r.declaration}`;

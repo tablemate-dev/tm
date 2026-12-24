@@ -160,7 +160,7 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .tm-define { color: var(--tok-define); }
 .tm-column { color: var(--tok-column); }
 .tm-variable { color: var(--tok-variable); }
-.tm-declaration { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.tm-declaration { text-decoration: none; } /* { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); } */
 .check { margin: 0 18px 8px; font-size: 13px; }
 .check.ok { color: var(--ok); }
 .check.error { color: var(--danger); white-space: pre-wrap; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

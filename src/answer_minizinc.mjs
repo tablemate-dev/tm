@@ -52,7 +52,7 @@ class NodeWorker {
 
 let loading = null;
 
-function loadInNode() {
+export function loadInNode() {
     loading ??= (async () => {
         if (!existsSync(`${PACKAGE}minizinc.wasm`)) throw new Error("its package is missing: run npm install --prefix web");
         globalThis.Worker = NodeWorker;

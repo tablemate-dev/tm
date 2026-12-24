@@ -1,5 +1,6 @@
 /*  The translate-and-solve step of a front end, as data: a model file in, a dict out (ready
-    for json_write_dict/3). Kept free of any I/O but reading the model, so that the same module
+    for json_write_dict/3). Kept free of any I/O but reading the model (and the FILEs it names, unless the
+    flag tablemate_files is false), so that the same module
     runs under swipl (service_main.pl, called by the web server) and, later, swipl-wasm.
 
         check_model(+File, -Dict)   the model translated and loaded, with what it declares

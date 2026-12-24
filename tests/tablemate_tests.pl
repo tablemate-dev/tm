@@ -411,16 +411,76 @@ test(count_of_a_condition) :-
     ir_plans(T2, P2),
     P2 =:= 3.                                   % all on the same day
 
+% A FOREACH after a statement: a loop of its own, when it takes the name again or nothing after it
+% uses the loop before; inside that loop otherwise.
+test(foreach_after_a_statement) :-
+    forall(member(Rest-Count,
+                  ["MUSTBE c.Day <= 2\n  FOREACH c IN chores\n  MUSTBE c.Day >= 2\n"-1,
+                   "MUSTBE c.Day <= 2\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1,
+                   "MUSTBE c.Day <= 3\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n"-6,
+                   "LOCAL later = c.Day + 1\n  MUSTBE later <= 3\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1]),
+           (   string_concat("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  ", Rest, Block),
+               ir_model(Block, Text),
+               ir_plans(Text, Plans),
+               Plans =:= Count
+           )),
+    % a loop with no rows doesn't take the next one with it
+    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH v IN DOMAIN(chores.Day)\n  FOREACH c IN chores[Chore <> cooking, Chore <> dishes, Chore <> laundry]\n\c
+              MUSTBE c.Day <= v\n  FOREACH d IN chores\n  MUSTBE d.Day = 1\n", Empty),
+    ir_plans(Empty, 1),
+    % an inner loop still in use keeps the outer one
+    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH v IN (1, 2)\n  FOREACH c IN chores\n  MUSTBE c.Day <= v + 1\n\c
+              FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day = d.Day\n", Kept),
+    ir_plans(Kept, 2),
+    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Twice),
+    ir_error(Twice, Message),
+    contains(Message, "c is already a name here").
+
 test(foreach_lines_nest) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n  FOREACH c IN chores\n  MUSTBE c.Day >= 1\n", Text),
-    ir_error(Text, Message),
-    contains(Message, "FOREACH lines come together"),
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores, d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", Comma),
     ir_error(Comma, CommaMessage),
     contains(CommaMessage, "put each on its own line"),
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", T2),
     ir_plans(T2, P2),
     P2 =:= 6.
+
+% From the replies of the benchmark's pilot against MiniZinc.
+test(errors_say_what_is_wrong) :-
+    forall(member(Line-Hint,
+                  ["MUSTBE COUNT(chores[COUNT(chores[Day = 1]) > 0]) = 1"-"a test starts with a column of chores: Col = value, not COUNT(chores[",
+                   "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"a test starts with a column of chores",
+                   "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"not rows of chores",
+                   "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"not rows of chores",
+                   "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Col = chores[Chore = cooking].Day]",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number",
+                   "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN (c.Day - 1..c.Day + 1)]) = 1"-"c.Day",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
+                   "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
+                   "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write FOR d IN, not , d IN",
+                   "MUSTBE chores[Chore = cooking].Day"-"a MUSTBE needs a condition",
+                   "MUSTBE chores[Chore = cooking].Day == 1"-"one =, not ==",
+                   "MUSTBE chores[Chore = cooking].Day = 1 IMPLIES chores[Chore = laundry].Day = 1"-"there is no IMPLIES",
+                   "MUSTBE chores[Chore = cooking].Day % 2 = 1"-"there is no remainder",
+                   "UNKNOWN X IN 0..1"-"UNKNOWN declares a column",
+                   "LOCAL = 3"-"at `=`, after `LOCAL`",
+                   "MUSTBE chores[Chore = cooking].Day = 1 +"-"something is missing"]),
+           (   format(string(Block), "CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]),
+               ir_model(Block, Text),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )),
+    forall(member(Column-Hint,
+                  ["KNOWN I IN 1..m"-"m is not a number: write the number",
+                   "UNKNOWN X IN Low..High"-"MUSTBE r.X >= r.Low",
+                   "KNOWN I IN u.K"-"write KNOWN I IN DOMAIN(u.K)",
+                   "UNKNOWN X IN DOMAIN(u[(a, b)])"-"DOMAIN takes one KNOWN column",
+                   "KNOWN (I, J) IN ROWS (a, b), (c, d)"-"need no ROWS",
+                   "KNOWN (I, J) IN ROWS (p, V) OF u"-"u has no column p; its columns are K, V",
+                   "KNOWN (I, J) IN ROWS (K, V) OF u[K = 7]"-"no row of u passes"]),
+           (   format(string(Text), "TABLE u\n  KNOWN (K, V) IN ((1, 2), (3, 4))\nTABLE t\n  ~w\n", [Column]),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )).
 
 test(common_mistakes_are_explained) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(x IN chores) <= 2\n", T4),
@@ -812,6 +872,130 @@ test(tuple_lists_join_on_their_unique_key) :-
               CONSTRAINT \"requirement 1\"\n  FOREACH x IN items[Kg = 4]\n  MUSTBE x.Selected = x.Cost - 1\n", Plans),
     Plans =:= 2.
 
+% A matrix translates as its tuples do, whatever gives its rows and columns their values.
+test(a_matrix_is_its_tuples) :-
+    Rest = "\n  UNKNOWN X IN 0..1\nTABLE u\n  KNOWN Q IN (x, y, z)\nCONSTRAINT \"c\"\n  MUSTBE SUM(r.C * r.X FOR r IN t[A = 1]) >= 7\n",
+    Model = "GLOBAL g = (x, y, z)\nTABLE t\n  KNOWN ~w~w",
+    format(string(Tuples), Model, ["(A, B, C) IN ((1, x, 5), (1, y, -7), (1, z, 4), (2, x, 6), (2, y, 0))", Rest]),
+    translation(Tuples, Prolog0),
+    after_module(Prolog0, Expected),
+    forall(member(Bs, ["(x, y, z)", "g", "DOMAIN(u.Q)"]),
+           (   format(string(Columns), "(A IN 1..2, B IN ~w, C) IN ((5, -7, 4), (6, 0, _))", [Bs]),
+               format(string(Text), Model, [Columns, Rest]),
+               translation(Text, Prolog1),
+               after_module(Prolog1, Prolog),
+               assertion(Bs-Prolog == Bs-Expected)
+           )).
+
+% A translation without its first directive, which has the file's name.
+after_module(Prolog, Rest) :-
+    once(sub_string(Prolog, B, _, _, ":- use_module")),
+    sub_string(Prolog, B, _, 0, Rest).
+
+test(mistakes_in_a_matrix_are_named) :-
+    forall(member(S-E, ["(A IN 1..2, B IN 1..3, C) IN (1, 2, 3, 4, 5, 6)"-"one row per value of A",
+                        "(A IN 1..2, B IN 1..3, C) IN ((1, 2, 3), (4, 5))"-"the row for A = 2 has 2 values, and B has 3",
+                        "(A IN (p, q), B IN 1..3, C) IN ((1, 2, 3, 4), (4, 5))"-"the row for A = p has 4 values",
+                        "(A IN 1..3, B IN 1..3, C) IN ((1, 2, 3), (4, 5, 6))"-"A has 3 values, and there are 2 rows",
+                        "(A IN 1..3, B IN 1..2, C) IN ((1, 2, 3), (4, 5, 6))"-"KNOWN (B IN ..., A IN ..., C)",
+                        "(A IN 1..2, B IN 1..2, C) IN ((1, (2, 3)), (4, 5))"-"row 1 of C has parentheses inside it",
+                        "(A IN 1..2, B IN 1..2, C) IN ((1 2), (4, 5))"-"a comma is missing between 1 and 2",
+                        "(A IN 1..2, B IN 1..2, C) IN ((_, _), (_, _))"-"the table has no rows",
+                        "(A IN (p, p), B IN 1..2, C) IN ((1, 2), (4, 5))"-"p is twice among the values of A",
+                        "(A IN 2..1, B IN 1..2, C) IN ((1, 2))"-"A has no values",
+                        "(A IN g, B IN 1..2, C) IN ((1, 2))"-"there is no GLOBAL g",
+                        "(A IN 1..2, B IN 1..2, A) IN ((1, 2), (4, 5))"-"A is declared twice",
+                        "(A IN 1..2, B, C) IN ((1, 2), (4, 5))"-"KNOWN (A, B, C) IN",
+                        "(A IN 1..2, B IN 1..2, C, D) IN ((1, 2), (4, 5))"-"a matrix has two columns with their values",
+                        "(A IN 1..2, B IN 1..2, C IN 1..9) IN ((1, 2), (4, 5))"-"a matrix has two columns with their values"]),
+           (   format(string(Text), "TABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )).
+
+% with_file(+Name, +Content, +Columns, -Prolog, -Message): the translation of a table with these
+% known columns (~w, the file's name) in a directory that has the file, without its first
+% directive; or the error (none).
+with_file(Name, Content, Columns, Prolog, Message) :-
+    tmp_file(tm, Dir),
+    make_directory(Dir),
+    directory_file_path(Dir, Name, File),
+    directory_file_path(Dir, 'm.tm', Model),
+    write_utf8(File, Content),
+    atomic_list_concat(Parts, '~w', Columns),
+    atomic_list_concat(Parts, Name, Known),
+    format(string(Text), "TABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [Known]),
+    write_utf8(Model, Text),
+    catch(( ir_prolog(Model, Prolog0), after_module(Prolog0, Prolog), Message = none ), Error,
+          ir_error_message(Error, Message)),
+    delete_directory_and_contents(Dir).
+
+write_utf8(File, Text) :-
+    setup_call_cleanup(open(File, write, S, [encoding(utf8)]), write(S, Text), close(S)).
+
+test(values_from_a_file) :-
+    forall(member([Name, Content, FromFile, Written],
+                  [ % columns by name, others left out; spaces, blank lines and quotes
+                    ['t.csv', "B, Note, A\n5,\"x, 1.5 \"\"y\"\"\",p\n\n -7 ,,q\n", "(A, B) IN FILE(\"~w\")", "(A, B) IN ((p, 5), (q, -7))"],
+                    ['t.csv', "\uFEFFA;B\r\np;5\r\nq;-7\r\n;\r\n", "(A, B) IN FILE(\"~w\")", "(A, B) IN ((p, 5), (q, -7))"],
+                    ['T.TSV', "A\tB\np\t5\nq\t-7", "(A, B) IN FILE(\"~w\")", "(A, B) IN ((p, 5), (q, -7))"],
+                    ['t.csv', "A\np\nq\n", "A IN FILE(\"~w\")", "(A) IN ((p), (q))"],
+                    ['t.csv', "K,B\nq,2\np,1\n", "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN FILE(\"~w\")",
+                     "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN ((q, 2), (p, 1))"],
+                    % a matrix, without labels and with them
+                    ['m.csv', "1,2,3\n4,,_\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"],
+                    ['m.csv', ",x,y,z\n1,1,2,3\n2,4,,\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"]
+                  ]),
+           (   with_file(Name, Content, FromFile, P1, M1),
+               with_file(Name, Content, Written, P2, M2),
+               assertion(Content-M1 == Content-none),
+               assertion(M2 == none),
+               assertion(Content-P1 == Content-P2)
+           )).
+
+test(mistakes_in_a_file_are_named) :-
+    T = "(A, B) IN FILE(\"~w\")",
+    M = "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")",
+    forall(member([Name, Content, Columns, E],
+                  [ ['t.csv', "A,C\np,5\n", T, "t.csv, line 1: the first line has the names of the columns, and there is no B in it: A, C"],
+                    ['t.csv', "A,B,A\np,5,q\n", T, "two columns A"],
+                    ['t.csv', "", T, "the file is empty"],
+                    ['t.csv', "A,B\n", T, "no lines after the columns' names"],
+                    ['t.csv', "A,B\np,5\nq\n", T, "t.csv, line 3: there are 1 values for 2 columns"],
+                    ['t.csv', "A,B\np,5\n\nq,\n", T, "t.csv, line 4: B has no value"],
+                    ['t.csv', "A,B\np,1.5\n", T, "numbers are whole, and there is 1.5"],
+                    ['t.csv', "A;B\np;1,5\n", T, "numbers are whole, and there is 1,5"],
+                    ['t.csv', "A,B\nNew York,5\n", T, "write New_York, not New York"],
+                    ['t.csv', "A,B\n5%,5\n", T, "5% is neither"],
+                    ['t.csv', "A,B,N\np,5,\"x\ny\"\nq,z?,\n", T, "t.csv, line 4: z? is neither"],
+                    ['t.csv', "A,B\n\"p,5\n", T, "never closed"],
+                    ['t.csv', "A,B\n\"p\"q,5\n", T, "text after a closing"],
+                    ['t.csv', "A,B,N\np,5,1\nq,5,2\np,5,3\n", T, "t.csv, line 4: the same A, B as in line 2"],
+                    ['t.csv', "A,B\np,5\np,6\n", "A IN FILE(\"~w\")", "use DOMAIN(t.Col)"],
+                    ['m.csv', "1,2,3\n4,5\n", M, "m.csv, line 2: there are 2 values, and 3 in line 1"],
+                    ['m.csv', "1,2\n3,4\n5,6\n", M, "KNOWN (B IN ..., A IN ..., C)"],
+                    ['m.csv', "1,2,3\n", M, "that takes 2 lines of 3 values, or 3 of 4"],
+                    ['m.csv', ",x,z,y\n1,1,2,3\n2,4,5,6\n", M, "m.csv, line 1: the label z is where B is y"],
+                    ['m.csv', ",x,y,z\n1,1,2,3\n3,4,5,6\n", M, "m.csv, line 3: the label 3 is where A is 2"],
+                    ['m.csv', "1,2,3\n4,5,x y\n", M, "m.csv, line 2: a name is one word"],
+                    ['t.xlsx', "", T, "Save a spreadsheet's sheet as CSV"],
+                    ['t.csv', "", "(A, B) IN FILE(\"no.csv\")", "there is no such file"],
+                    ['t.csv', "", "(A, B) IN FILE(t.csv)", "with the file's name in quotes"],
+                    ['t.csv', "", "(A, B) FROM FILE(\"~w\")", "values from a file are IN FILE"],
+                    ['t.csv', "", "(A, B) IN \"~w\"", "values from a file are IN FILE"],
+                    ['t.csv', "", "(A IN 1..2, B, C) IN FILE(\"~w\")", "a matrix has two columns with their values"],
+                    ['t.csv', "", "A IN (p)\n  UNKNOWN Y IN FILE(\"~w\")", "FILE is for KNOWN columns"]
+                  ]),
+           (   with_file(Name, Content, Columns, _, Message),
+               assertion(contains(Message, E))
+           )),
+    ir_error("TABLE t\n  KNOWN A IN file(\"t.csv\")\n  UNKNOWN X IN 0..1\n", Case),
+    contains(Case, "write FILE(...), not file(...)"),
+    setup_call_cleanup(create_prolog_flag(tablemate_files, false, []),
+                       with_file('t.csv', "A,B\np,5\n", T, _, Forbidden),
+                       set_prolog_flag(tablemate_files, true)),
+    contains(Forbidden, "the playground can't read files yet").
+
 test(tuple_join_reports_missing_and_duplicate_keys) :-
     ir_error("TABLE t\n  KNOWN (Key, A) IN ((a, 1), (b, 2))\n\c
               KNOWN (Key, B) IN ((a, 1), (c, 2))\n  UNKNOWN C IN 0..1\n", Missing),
@@ -842,7 +1026,7 @@ test(aggregate_over_two_tables) :-
     string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
       MUSTBE SUM(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]) <= 2\n", Comma),
     ir_error(Comma, CommaMessage),
-    contains(CommaMessage, "repeats FOR").
+    contains(CommaMessage, "has a FOR of its own").
 
 test(aggregate_over_pairs_of_the_same_table_shares_choices) :-
     pair_tables(Tables),
@@ -1148,7 +1332,7 @@ test(decimals_division_and_conditional_values_are_explained) :-
     forall(member(Statement-Hint,
                   ["MUSTBE 0.5 * c.Day <= 2"-"numbers are whole",
                    "MUSTBE c.Day / 2 <= 2"-"there is no division",
-                   "MUSTBE c.Day = (c.Day > 1 ? 1 : 2)"-"a * (c) + b * (NOT c)",
+                   "MUSTBE c.Day = (c.Day > 1 ? 1 : 2)"-"write (IF c.Day > 1 THEN 1 ELSE 2)",
                    "LOCAL v = 2 WHENEVER c.Day = 1"-"WHENEVER ends a MUSTBE, not a LOCAL"]),
            (   format(string(C), "CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  ~w\n", [Statement]),
                ir_model(C, Text),
@@ -1210,7 +1394,67 @@ test(mustbe_mixing_given_and_chosen_values) :-
 test(if_then_is_explained) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  IF c.Chore = cooking THEN MUSTBE c.Day = 1\n", Text),
     ir_error(Text, Message),
-    contains(Message, "there is no IF or THEN").
+    contains(Message, "an IF is a value, not a statement").
+
+% The plans of a MUSTBE with an IF are those of the MUSTBE that says the same without it.
+if_table("TABLE t\n  KNOWN (R, K, G) IN ((1, 2, x), (2, 5, y), (3, 1, x))\n  UNKNOWN A IN 0..3\n  UNKNOWN V IN (Small, Big, None)\n\c
+          TABLE size\n  KNOWN (V, S) IN ((Small, 1), (Big, 3))\n\c
+          CONSTRAINT \"c\"\n  FOREACH r IN t\n  MUSTBE ").
+
+test(if_is_what_its_cases_say) :-
+    if_table(Table),
+    forall(member(If-Same,
+                  [ % known conditions, chosen ones, both
+                    "r.A <= (IF r.G = x THEN 1 ELSE 2)"-"r.A <= (r.G = x) + 2 * (r.G <> x)",
+                    "r.A <= (IF r.K >= 2 AND NOT r.G = y THEN r.K - 1 ELSE 0) + 1"-"r.A <= (r.R = 1) + 1",
+                    "(IF r.A > 1 THEN r.A ELSE 2 * r.A) = 2"-"r.A IN 1..2",
+                    "(IF r.V = Small THEN r.A ELSE 3 - r.A) >= 2"-"(r.V = Small AND r.A >= 2) OR (r.V <> Small AND r.A <= 1)",
+                    "r.A = (IF r.R = 1 THEN 1 ELSE IF r.V = Big THEN 2 ELSE 3)"-"(r.R = 1 AND r.A = 1) OR (r.R <> 1 AND r.V = Big AND r.A = 2) OR (r.R <> 1 AND r.V <> Big AND r.A = 3)",
+                    "MAX(1, IF r.G = x THEN r.A ELSE 0) + ABS(IF r.A = 0 THEN -1 ELSE 0) <= 2"-"r.G = y OR r.A <= 2",
+                    "NOT (IF r.A = 1 THEN 0 ELSE 1) = 1 OR r.R = 1"-"r.A = 1 OR r.R = 1",
+                    "SUM(IF x.A = 3 THEN x.K ELSE 0 FOR x IN t) <= r.K + 1"-"SUM(x.K * (x.A = 3) FOR x IN t) <= r.K + 1",
+                    "SUM(t.K * (IF t.A = 3 THEN 1 ELSE 0)) <= r.K + 1"-"SUM(x.K * (x.A = 3) FOR x IN t) <= r.K + 1",
+                    "COUNT((IF w.G = x THEN w.A ELSE 3) = 3 FOR w IN t) <= 2"-"NOT (t[R = 1].A = 3 AND t[R = 3].A = 3)",
+                    "MAX(IF w.G = x THEN w.A ELSE 0 FOR w IN t) <= 2"-"r.G = y OR r.A <= 2",
+                    "SUM(IF i = 2 THEN r.A ELSE 1 FOR i IN 1..3) <= 4"-"r.A <= 2",
+                    % a branch not taken does not look for its row
+                    "r.A >= (IF r.R = 1 THEN 0 ELSE t[R = r.R - 1].A)"-"r.A >= SUM(t[R = r.R - 1].A)",
+                    "r.A >= SUM(IF x.R = 1 THEN 0 ELSE t[R = x.R - 1].A - 3 FOR x IN t[R = r.R])"-"r.R = 1 OR r.A >= SUM(t[R = r.R - 1].A) - 3",
+                    % nor does a chosen one: V may be None, which has no size
+                    "r.A >= (IF r.V <> None THEN size[V = r.V].S ELSE 2)"-"(r.V = None AND r.A >= 2) OR (r.V = Small AND r.A >= 1) OR (r.V = Big AND r.A >= 3)",
+                    "r.A >= (IF r.R = 1 THEN 2 ELSE size[V = r.V].S)"-"(r.R = 1 AND r.A >= 2) OR (r.R <> 1 AND r.V = Small AND r.A >= 1) OR (r.R <> 1 AND r.V = Big AND r.A >= 3)",
+                    "SUM(IF x.V = None THEN 0 ELSE size[V = x.V].S FOR x IN t) <= 3"-"COUNT(t[V = Small]) + 3 * COUNT(t[V = Big]) <= 3",
+                    % a taken one fails the test that uses it, not what the test is part of
+                    "r.A >= (IF r.A > 0 THEN size[V = r.V].S ELSE 0) OR r.V = None"-"r.V = None OR r.A = 0 OR (r.V = Small AND r.A >= 1) OR (r.V = Big AND r.A >= 3)",
+                    "r.A >= (IF r.R > 1 THEN size[V = r.V].S ELSE 0) WHENEVER r.V <> None"-"r.V = None OR r.R = 1 OR (r.V = Small AND r.A >= 1) OR (r.V = Big AND r.A >= 3)"
+                  ]),
+           (   string_concat(Table, If, IfText), string_concat(Table, Same, SameText),
+               ir_error(IfText, Message),
+               assertion(If-Message == If-none),
+               ir_plans(IfText, P1), ir_plans(SameText, P2),
+               assertion(If-P1 == If-P2)
+           )),
+    % in a LOCAL, which its uses share
+    string_concat(Table, "r.A >= 0\n  LOCAL s = (IF r.V <> None THEN size[V = r.V].S ELSE 0)\n  MUSTBE r.A >= s\n  MUSTBE s <= 2\n", Local),
+    ir_plans(Local, 343).                    % per row: None 4, Small 3, Big none
+
+test(mistakes_in_an_if_are_named) :-
+    if_table(Table),
+    forall(member(S-E, ["r.A <= IF r.G = x THEN 1 ELSE 2"-"in parentheses, so that it is clear where it ends: (IF r.G = x THEN ...)",
+                        "r.A <= (IF r.G = x THEN 1)"-"it needs its ELSE",
+                        "r.A <= (IF r.G = x THEN 1 ELSE IF r.K = 1 THEN 2)"-"it needs its ELSE",
+                        "(IF r.G = x THEN r.A = 1 ELSE r.A = 2)"-"r.A = 1 is a condition",
+                        "r.A <= (if r.G = x THEN 1 ELSE 2)"-"write IF, not if",
+                        "r.V = (IF r.G = x THEN Small ELSE Big)"-"an IF gives a number, not a name such as Small",
+                        "SUM(t[K = (IF r.G = x THEN 1 ELSE 2)].A) = 1"-"an IF can't pick rows",
+                        "r.A <= (r.G == x ? 1 : 2)"-"write (IF r.G = x THEN 1 ELSE 2)",
+                        "r.A * (r.K = 1 ? 1 : r.K = 2 ? (r.R) : 3) <= 2"-"write (IF r.K = 1 THEN 1 ELSE IF r.K = 2 THEN (r.R) ELSE 3)",
+                        "SUM(x.A > 1 ? 1 : 0 FOR x IN t) <= 2"-"write (IF x.A > 1 THEN 1 ELSE 0)",
+                        "r.A ? 1"-"there is no ? : , write (IF c THEN a ELSE b)"]),
+           (   string_concat(Table, S, Text),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )).
 
 test(unreadable_statement_shows_where) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2 3\n", Text),

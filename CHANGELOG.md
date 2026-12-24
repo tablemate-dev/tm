@@ -4,12 +4,16 @@ Versions follow [Semantic Versioning](https://semver.org/). While the major numb
 
 ## Unreleased
 
+- New: the ends of a range can be computed: `UNKNOWN Amount IN 0..MAX(zones.Demand)`, `UNKNOWN Day IN 1..days` with `GLOBAL days = 6`, `FOREACH d IN 1..days - 1`, and, in conditions and brackets, from a row's values, `cells[X IN c.X - 1..c.X + 1]`. facility/complexor-facility-location uses it.
 - New: `(IF c THEN a ELSE b)`, a number that depends on a condition, always with its `ELSE` and in parentheses; `ELSE IF` for several cases. A branch that isn't taken doesn't look for its rows, so `(IF r.Period = 1 THEN 0 ELSE stock[Period = r.Period - 1].Stock)` works. On a small early/late problem it is about 15 times faster than multiplying by the condition. `? :` is still an error, which shows the `IF` to write. `IF`, `THEN` and `ELSE` are now keywords.
 - New: a matrix form for known columns, `KNOWN (Facility IN 1..10, Zone IN 1..20, Cost) IN ((80, 94, ...), (139, 33, ...), ...)`: one row of values per value of the first column, one value per value of the second, `_` for a pair with no row. It makes the same table as the tuples. A row that is missing, too short or too long is named in the error. facility/complexor-facility-location and facility/csplib-warehouse-location use it.
 - New: `KNOWN (ID, Capacity) IN FILE("data.csv")` reads a table's values from a CSV or TSV file next to the model: tuples, with the columns found by the names in the first line, or a matrix, `KNOWN (A IN 1..2, B IN 1..3, C) IN FILE("costs.csv")`, with or without labels. On the command line only: the playground says that it can't read files yet. `FILE` is now a keyword.
 - New: a `FOREACH` may come after a statement of its block. It goes inside the loops before it if it, or what follows, uses their rows; otherwise, or if it takes a loop's name again, it is a loop of its own.
 - Fixed: `ROWS (p, c) OF t`, with names that are no columns of `t`, silently made one row of those names. It is now an error that lists `t`'s columns; so is a `ROWS ... OF t[...]` whose tests no row passes.
+- Fixed: a range with computed ends was blamed for a mistake elsewhere in its statement ("c.x + 1 is not a number").
+- Benchmark: the dev problems again in both languages (docs/benchmark.md): tablemate 20 of 41 correct (17 in the pilot), MiniZinc 25.
 - Fixed: `src/answer.pl` printed nothing for a model with no `CONSTRAINT`.
+- A number used as a condition (`IF f.Open THEN`, `WHENEVER r.Works`) is an error that shows the comparison to write.
 - Errors that say what is wrong, from gemma's replies in the benchmark's pilot: a condition or another table's rows inside brackets, `Col IN t[...]`, a range with a name or an expression, `t.Col` or `DOMAIN(t)` for a column's values, `ROWS` before written values, `SUM` of a condition, a comma between an aggregate's sources, a `MUSTBE` with no comparison, `==`, `%`, `IMPLIES`, `UNKNOWN` in a `CONSTRAINT`, a test on a column of lists, a lookup with no row for a value. Any other statement or column that can't be read is quoted with the place where the reading stopped.
 
 ## 0.4.1 (2026-12-22)

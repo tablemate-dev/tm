@@ -447,13 +447,22 @@ test(foreach_lines_nest) :-
 % From the replies of the benchmark's pilot against MiniZinc.
 test(errors_say_what_is_wrong) :-
     forall(member(Line-Hint,
-                  ["MUSTBE COUNT(chores[COUNT(chores[Day = 1]) > 0]) = 1"-"a test starts with a column of chores: Col = value, not COUNT(chores[",
+                  ["FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Day THEN 2 ELSE 0)"-"c.Day is a number, not a condition: compare it, as in c.Day = 1",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day"-"c.Day is a number, not a condition",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day = 1 AND NOT c.Day"-"c.Day is a number, not a condition",
+                   "FOREACH c IN chores\n  MUSTBE c.Day OR c.Day = 1"-"c.Day is a number, not a condition",
+                   "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"c.Day is a number, not a condition",
+                   "MUSTBE COUNT(chores[COUNT(chores[Day = 1]) > 0]) = 1"-"a test starts with a column of chores: Col = value, not COUNT(chores[",
                    "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"a test starts with a column of chores",
                    "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"not rows of chores",
                    "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"not rows of chores",
                    "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Col = chores[Chore = cooking].Day]",
-                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number here: write the number, name it with GLOBAL n = 10",
                    "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN (c.Day - 1..c.Day + 1)]) = 1"-"c.Day",
+                   % a range that is right is not blamed for another mistake (still-life, December 24)
+                   "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN c.Day - 1..c.Day + 1, (Chore, Day) <> (c.Chore, c.Day)]) = 1"-"a test starts with a column of chores",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..c.Day + 1 2"-"unexpected `2`",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"a range goes from one number to another",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
                    "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
                    "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write FOR d IN, not , d IN",
@@ -470,7 +479,7 @@ test(errors_say_what_is_wrong) :-
                contains(Message, Hint)
            )),
     forall(member(Column-Hint,
-                  ["KNOWN I IN 1..m"-"m is not a number: write the number",
+                  ["KNOWN I IN 1..m"-"m is not a number here: write the number, name it with GLOBAL m = 10",
                    "UNKNOWN X IN Low..High"-"MUSTBE r.X >= r.Low",
                    "KNOWN I IN u.K"-"write KNOWN I IN DOMAIN(u.K)",
                    "UNKNOWN X IN DOMAIN(u[(a, b)])"-"DOMAIN takes one KNOWN column",
@@ -871,6 +880,76 @@ test(tuple_lists_join_on_their_unique_key) :-
               KNOWN (Item, Cost) IN ((b, 9), (a, 2))\n  UNKNOWN Selected IN 0..1\n\c
               CONSTRAINT \"requirement 1\"\n  FOREACH x IN items[Kg = 4]\n  MUSTBE x.Selected = x.Cost - 1\n", Plans),
     Plans =:= 2.
+
+% A range with computed ends translates as the one with their numbers.
+test(ends_of_a_range_are_computed) :-
+    Model = "GLOBAL n = 3\nGLOBAL m = n + 1\nGLOBAL top = MAX(d.V)\nGLOBAL kind = q\nGLOBAL list = (-4, 2, 7)\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN ~w\n\c
+             TABLE d\n  KNOWN (K, V, G) IN ((a, 5, p), (b, 7, q), (c, 2, q))\nCONSTRAINT \"c\"\n  ~w\n",
+    A = "A IN 1..4", X = "0..7", C = "MUSTBE SUM(t.X) >= 3",
+    forall(member([A1, X1, C1]-[A2, X2, C2],
+                  [ [A, "0..top", C]-[A, X, C],                         % d is after t
+                    [A, "0..MAX(d.V)", C]-[A, X, C],
+                    [A, "-n..MAX(d[G = p].V) + 2", C]-[A, "-3..7", C],
+                    [A, "MIN(d.V) - 2..d[K = b].V", C]-[A, X, C],
+                    [A, "0..MIN(9, MAX(d[G = kind, V IN 1..2 * m].V))", C]-[A, X, C],
+                    [A, "MIN(list) + 4..-ABS(MAX(list)) + 14", C]-[A, X, C],
+                    [A, "0..SUM(list) + MAX(n)", C]-[A, "0..8", C],
+                    [A, "0..SUM(d.V * 2)", C]-[A, "0..28", C],
+                    [A, "0..SUM(x.V - 1 FOR x IN d[K <> a])", C]-[A, X, C],
+                    ["A IN 1..m", X, C]-[A, X, C],
+                    ["A IN 1..COUNT(d) + 1", X, C]-[A, X, C],
+                    ["(A IN 1..n - 1, B IN 1..n, W) IN ((1, 2, 3), (4, 5, 6))", X, C]-["(A IN 1..2, B IN 1..3, W) IN ((1, 2, 3), (4, 5, 6))", X, C],
+                    [A, X, "FOREACH i IN 1..n - 1\n  MUSTBE t[A = i].X < t[A = i + 1].X"]-[A, X, "FOREACH i IN 1..2\n  MUSTBE t[A = i].X < t[A = i + 1].X"],
+                    [A, X, "MUSTBE SUM(t[A = i].X FOR i IN 2..m) IN n..top"]-[A, X, "MUSTBE SUM(t[A = i].X FOR i IN 2..4) IN 3..7"],
+                    [A, X, "MUSTBE SUM(t[A IN 2..n].X) = 1"]-[A, X, "MUSTBE SUM(t[A IN 2..3].X) = 1"],
+                    [A, X, "FOREACH i IN DOMAIN(d[V IN 1..m + 1].V)\n  MUSTBE SUM(t.X) <> i"]-[A, X, "FOREACH i IN DOMAIN(d[V IN 1..5].V)\n  MUSTBE SUM(t.X) <> i"]
+                  ]),
+           (   format(string(Computed), Model, [A1, X1, C1]), format(string(Written), Model, [A2, X2, C2]),
+               ir_error(Computed, Message), assertion([A1, X1, C1]-Message == [A1, X1, C1]-none),
+               translation(Computed, P1), after_module(P1, Q1),
+               translation(Written, P2), after_module(P2, Q2),
+               assertion([A1, X1, C1]-Q1 == [A1, X1, C1]-Q2)
+           )),
+    % with a row's or a loop's values: two comparisons
+    Rows = "TABLE t\n  KNOWN (A, L, H) IN ((1, 0, 1), (2, 1, 2), (3, 2, 2))\n  UNKNOWN X IN 0..2\nCONSTRAINT \"c\"\n  FOREACH r IN t\n  ~w\n",
+    forall(member(S1-S2, ["MUSTBE r.X IN r.L..r.H"-"MUSTBE r.X >= r.L AND r.X <= r.H",
+                          "MUSTBE r.X NOT IN r.L..r.H"-"MUSTBE r.X < r.L OR r.X > r.H",
+                          "MUSTBE COUNT(t[A IN r.A - 1..r.A + 1, X = 1]) <= 1"-"MUSTBE COUNT(t[A >= r.A - 1, A <= r.A + 1, X = 1]) <= 1",
+                          "MUSTBE COUNT(t[A NOT IN r.A - 1..r.A + 1, X = 1]) = 0"-"MUSTBE SUM((x.X = 1) FOR x IN t[A < r.A - 1]) + SUM((x.X = 1) FOR x IN t[A > r.A + 1]) = 0",
+                          "MUSTBE r.X = 0 WHENEVER r.A IN r.H..3"-"MUSTBE r.X = 0 WHENEVER r.A >= r.H",
+                          "MUSTBE r.X IN 0..MIN(t.X)"-"MUSTBE r.X <= MIN(t.X)"]),
+           (   format(string(T1), Rows, [S1]), format(string(T2), Rows, [S2]),
+               ir_error(T1, M1), assertion(S1-M1 == S1-none),
+               ir_plans(T1, P1), ir_plans(T2, P2),
+               assertion(S1-P1 == S1-P2)
+           )),
+    ir_plans("TABLE s\n  KNOWN (A, B) IN ((1, 2), (2, 2), (3, 9))\nTABLE t\n  KNOWN (A, B) IN ROWS (A, B) OF s[B IN A..A + 1]\n  UNKNOWN X IN 0..1\n", 4).
+
+test(ends_of_a_range_that_are_not_numbers) :-
+    Model = "GLOBAL g = (1, 2)\nGLOBAL h = (p, q)\nTABLE d\n  KNOWN (K, V) IN ((a, 5), (b, 7))\n  UNKNOWN W IN 0..1\nTABLE t\n  KNOWN (A, M) IN ((1, 5), (2, 6))\n  UNKNOWN X IN ~w\n\c
+             CONSTRAINT \"c\"\n  ~w\n",
+    C = "MUSTBE SUM(t.X) >= 3",
+    forall(member([X, S]-E,
+                  [ ["0..M", C]-"require MUSTBE r.X >= r.Low",
+                    ["0..d.V", C]-"d.V is a whole column, and an end of a range is one number: MAX(d.V)",
+                    ["0..MAX(d.W)", C]-"d.W is UNKNOWN",
+                    ["0..MAX(d.Z)", C]-"no column Z; its columns are K, V, W",
+                    ["0..MAX(d.K)", C]-"a is a name",
+                    ["0..MAX(t.M)", C]-"takes its own values from this one",
+                    ["0..MAX(z.M)", C]-"no other table z",
+                    ["0..d[V > 4].V", C]-"picks 2 rows",
+                    ["0..MAX(d[V > 9].V)", C]-"no row of d passes",
+                    ["0..g", C]-"g has several values",
+                    ["0..MAX(h)", C]-"p is a name",
+                    ["3..MIN(d.V) - 3", C]-"the range is empty: it goes from 3 to 2",
+                    ["0..(IF 1 = 1 THEN 2 ELSE 3)", C]-"MAX, MIN, SUM or COUNT",
+                    ["0..9", "FOREACH i IN 1..2\n  FOREACH j IN i + 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"test j in the requirement",
+                    ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"the ends of a loop's range are known"
+                  ]),
+           (   format(string(Text), Model, [X, S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )).
 
 % A matrix translates as its tuples do, whatever gives its rows and columns their values.
 test(a_matrix_is_its_tuples) :-

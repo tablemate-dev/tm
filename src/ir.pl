@@ -442,8 +442,8 @@ column_mistake(Ts, Format, []) :-
 column_mistake([id(K), id(A), id('IN')|Ts], Format, [End|More]) :-
     append(Low, [p('..')|High], Ts),
     \+ ( member(T, [id('IN'), p('('), p(',')]), ( memberchk(T, Low) ; memberchk(T, High) ) ),
-    (   Low = [_|_], \+ phrase(integer(_), Low) -> Side = Low
-    ;   High = [_|_], \+ phrase(integer(_), High), Side = High
+    (   Low = [_|_], \+ phrase(expression(_), Low) -> Side = Low
+    ;   High = [_|_], \+ phrase(expression(_), High), Side = High
     ),
     !,
     joined_text(Side, End),
@@ -636,7 +636,7 @@ rows_source(rows(Es, Table, Tests)) -->
     [id('ROWS'), p('(')], expressions(Es), [p(')'), id('OF'), id(Table)],
     ( [p('[')] -> tests(Tests), [p(']')] ; { Tests = [] } ).
 
-domain(range(Low, High)) --> integer(Low), [p('..')], integer(High).
+domain(Range) --> range(Range).
 domain(values(Values)) --> value_list(Values).
 domain(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 domain(domain(Table, Tests, Column)) --> source(domain(Table, Tests, Column)).
@@ -649,6 +649,15 @@ header([Name-Domain|Items]) -->
     [id(Name)], { \+ keyword(Name) },
     ( [id('IN')] -> domain(Domain) ; { Domain = none } ),
     ( [p(',')] -> header(Items) ; { Items = [] } ).
+
+% a..b: range(Low, High) for two numbers, or else bounds(E1, E2), two expressions (see "the ends of
+% a range").
+range(Range) -->
+    expression(E1), [p('..')], expression(E2),
+    { literal(E1, Low), literal(E2, High) -> Range = range(Low, High) ; Range = bounds(E1, E2) }.
+
+literal(int(I), I).
+literal(neg(int(I0)), I) :- I is -I0.
 
 names([Name|Names]) --> [id(Name)], ( [p(',')] -> names(Names) ; { Names = [] } ).
 
@@ -828,6 +837,10 @@ one_equals([], []).
 
 % statement_mistake(+Tokens, -Format, -Args): what is wrong with a statement that can't be read, for
 % the usual slips.
+statement_mistake(Ts, "~w is a number, not a condition: compare it, as in ~w = 1", [Shown, Shown]) :-
+    number_as_condition(Ts, Number),
+    !,
+    joined_text(Number, Shown).
 statement_mistake(Ts, "there is no IMPLIES: write MUSTBE requirement WHENEVER condition, with the condition last", []) :-
     member(id(W), Ts), upcase_atom(W, 'IMPLIES'),
     !.
@@ -838,16 +851,14 @@ statement_mistake(Ts, "a range has no parentheses: ~w, not (~w)", [Shown, Shown]
     append(_, [id('IN'), p('(')|After], Ts),
     inside_parentheses(After, 0, Range),
     append(Low, [p('..')|High], Range),
-    phrase(integer(_), Low), phrase(integer(_), High),
+    phrase(expression(_), Low), phrase(expression(_), High),
     !,
     joined_text(Range, Shown).
 statement_mistake(Ts, "a range goes from one number to another, and ~w is not a number. For limits that change, \c
                        compare with each: x >= low AND x <= high (in brackets, Col >= low, Col <= high)", [Shown]) :-
     append(Before, [p('..')|After], Ts),
-    (   last(Before, T), T \= int(_) -> Shown0 = Before, ending(Shown0, Side)
-    ;   \+ ( After = [int(_)|More], \+ ( More = [p(Op)|_], memberchk(Op, ['+', '-', '*']) )
-           ; After = [p('-'), int(_)|_] ),
-        starting(After, Side)
+    (   \+ ( append(_, Low, Before), Low \== [], phrase(expression(_), Low) ) -> ending(Before, Side)
+    ;   \+ ( append(High, _, After), High \== [], phrase(expression(_), High) ), starting(After, Side)
     ),
     !,
     joined_text(Side, Shown).
@@ -899,6 +910,20 @@ statement_mistake(Ts, "~w adds up or compares numbers, and this is a condition: 
 statement_mistake([id('MUSTBE')|Ts], "a MUSTBE needs a condition, and this is only a value: compare it, as in MUSTBE \c
                                       e = 1, e <= 4 or e <> v", []) :-
     phrase(expression(_), Ts),
+    !.
+
+% A number where a condition goes: WHENEVER r.Works, IF r.Works THEN, NOT r.Works, r.A OR r.B,
+% COUNT(r.Works FOR ...).
+number_as_condition(Ts, Number) :-
+    (   append(_, [id(K)|After], Ts), memberchk(K, ['IF', 'WHENEVER', 'AND', 'OR', 'NOT']),
+        Ends = [p(')'), id('THEN'), id('AND'), id('OR'), id('WHENEVER'), id('FOR')]
+    ;   append(_, [id('COUNT'), p('(')|After], Ts), Ends = [id('FOR'), id('AND'), id('OR')]
+    ;   append(_, [T|After], Ts), memberchk(T, [id('MUSTBE'), p('(')]), Ends = [id('AND'), id('OR'), id('WHENEVER')]
+    ),
+    append(Number, Rest, After), Number \== [],
+    ( Rest == [] -> T \== id('MUSTBE') ; Rest = [End|_], memberchk(End, Ends) ),
+    phrase(expression(_), Number),
+    \+ phrase(condition(_), Number),
     !.
 
 % The end (start) of a list of tokens that is one operand of a range: r.Col, a name, a number, with + or -.
@@ -1069,7 +1094,7 @@ source(domain(Table, Tests, Column)) -->
     [p('.'), id(Column), p(')')].
 source(rows(Table, Tests)) --> [id(Table), p('[')], !, tests(Tests), [p(']')].
 source(values(Values)) --> value_list(Values), !.
-source(range(Low, High)) --> integer(Low), [p('..')], integer(High), !.
+source(Range) --> range(Range), !.
 source(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 
 % The tests of a lookup, t[Col = e, Col2 IN (...), ...]: all of them hold.
@@ -1128,7 +1153,7 @@ comparison(not(in(E, Set))) --> expression(E), [id('NOT'), id('IN')], set(Set).
 
 comparison_operator(Op) --> [p(Op)], { memberchk(Op, ['=', '<>', '<', '<=', '>', '>=']) }.
 
-set(range(Low, High)) --> integer(Low), [p('..')], integer(High), !.
+set(Range) --> range(Range), !.
 set(values(Values)) --> value_list(Values), !.
 % A cell that holds a list: r.Options, or t[...].Options.
 set(cell(column(Alias, Column))) --> [id(Alias), p('.'), id(Column)], !.
@@ -1373,7 +1398,9 @@ loop_of(domain(Table, Tests, Column), _, N, Ctx, Scope, [], list(Values), true, 
     !,
     domain_values(Table, Tests, Column, N, Ctx, Scope, Values).
 loop_of(values(Values), _, _, _, _, [], list(Values), true, value) :- !.
-loop_of(range(L, H), _, _, _, _, [], range(L, H), true, value).
+loop_of(range(L, H), _, _, _, _, [], range(L, H), true, value) :- !.
+loop_of(bounds(_, _), Var, N, _, _, _, _, _, _) :-
+    loop_bounds(Var, N).
 
 % DOMAIN(t.Col): the values the column can take, each once. DOMAIN(t[tests].Col): the values of a
 % known column in the rows that pass the tests, which test known columns with fixed values.
@@ -1437,7 +1464,8 @@ with_globals(Globals, ctx(_, Sets), Statements0, Statements) :-
 bound_name(S, Name) :- sub_term(T, S), ( T = let(Name, _) ; T = foreach(Bs), member(_-(Name-_), Bs)
                                           ; T = comp(_, _, Bs), member(_-(Name-_), Bs) ).
 
-domain_set(Tables, N-Name-domain(Table, Tests, Column), Sets0, Sets) :-
+domain_set(Tables, N-Name-domain(Table, Tests0, Column), Sets0, Sets) :-
+    known_bounds(Tests0, [], N, ctx(Tables, Sets0), Tests),
     domain_values(Table, Tests, Column, N, ctx(Tables, Sets0), [], Values),
     append(Sets0, [Name-Values], Sets).
 
@@ -1508,6 +1536,9 @@ test_where(Var, N, Ctx, Scope, in(col(C), domain(Table, Tests, Column)), Where, 
     in_domain_where(column(Var, C), Table, Tests, Column, N, Ctx, Scope, Where, P0, P).
 test_where(Var, N, Ctx, Scope, in(col(C), cell(E)), in(column(Var, C), cell(E1)), P0, P) :- !,
     desugar_cell(E, N, Ctx, Scope, P0-P, E1).
+test_where(Var, N, Ctx, Scope, in(col(C), bounds(A, B)), and(Low, High), P0, P) :- !,
+    test_where(Var, N, Ctx, Scope, compare('>=', col(C), A), Low, P0, P1),
+    test_where(Var, N, Ctx, Scope, compare('<=', col(C), B), High, P1, P).
 test_where(Var, _, _, _, in(col(C), Set), in(column(Var, C), Set), P, P).
 test_where(Var, N, Ctx, Scope, not(in(col(C), Set)), not(Where), P0, P) :-
     test_where(Var, N, Ctx, Scope, in(col(C), Set), Where, P0, P).
@@ -1638,6 +1669,8 @@ desugar_cond(compare(Op, A, B), N, Ctx, Scope, P0-P, compare(Op, A1, B1)) :- !,
 desugar_cond(in(E, cell(Cell)), N, Ctx, Scope, P0-P, in(E1, cell(Cell1))) :- !,
     desugar_expr(E, N, Ctx, Scope, P0-P1, E1),
     desugar_cell(Cell, N, Ctx, Scope, P1-P, Cell1).
+desugar_cond(in(E, bounds(A, B)), N, Ctx, Scope, P, C) :- !,
+    desugar_cond(and(compare('>=', E, A), compare('<=', E, B)), N, Ctx, Scope, P, C).
 desugar_cond(in(E, Set), N, Ctx, Scope, P, in(E1, Set)) :-
     desugar_expr(E, N, Ctx, Scope, P, E1).
 
@@ -1891,7 +1924,7 @@ comp_source(rows(Table, Tests), Var, N, Ctx, Scope, Pre, Table, Where, row) :-
 comp_source(name(Name), _, _, Ctx, _, [], Name, true, row) :-
     table_columns(Name, Ctx, _),
     !.
-comp_source(Source, _, N, Ctx, Scope, [], ListSource, true, value) :-
+comp_source(Source, Var, N, Ctx, Scope, [], ListSource, true, value) :-
     (   Source = name(Name)
     ->  (   Ctx = ctx(_, Sets), memberchk(Name-_, Sets)
         ->  ListSource = Name
@@ -1903,6 +1936,8 @@ comp_source(Source, _, N, Ctx, Scope, [], ListSource, true, value) :-
         ListSource = '$list'(values(Values))
     ;   Source = values(Values)
     ->  ListSource = '$list'(values(Values))
+    ;   Source = bounds(_, _)
+    ->  loop_bounds(Var, N)
     ;   Source = range(L, H),
         ListSource = '$list'(range(L, H))
     ).
@@ -1956,7 +1991,9 @@ translate(Declarations, Clauses) :-
                   them, GLOBAL ~w = (value, value, ...)", [Name, Name])
     ;   true
     ),
-    build_order(TableDecls, Ordered),
+    findall(Name-E, member(global(_, Name, E), Declarations), GlobalEs),
+    maplist(global_bounds(GlobalEs, Listed), TableDecls, TableDecls1),
+    build_order(TableDecls1, Ordered),
     foldl(built_table(Listed, Tagged), Ordered, Built0, [], _),
     findall(B, ( member(_-Name-_, TableDecls), B = table(table(Name, _, _, _), _, _), memberchk(B, Built0) ), Built),
     maplist(built_parts, Built, Tables, RowClauses, ColumnClauses),
@@ -2031,14 +2068,14 @@ answer_clauses(Declarations, Ctx, Clauses) :-
     ).
 
 % build_order(+Decls, -Ordered): each table after those it takes its values from (DOMAIN,
-% ROWS), wherever they are written, and otherwise in the order written. Tables that need each other,
+% ROWS, the ends of a range), wherever they are written, and otherwise in the order written. Tables that need each other,
 % or one that isn't there, stay as they are: built_table/5 says what is missing.
 build_order([], []) :- !.
 build_order(Decls, [Decl|Ordered]) :-
     findall(Name, member(_-Name-_, Decls), Names),
     (   select(Decl, Decls, Rest),
         Decl = _-_-Cs,
-        \+ ( sub_term(S, Cs), ( S = domain(T, _, _) ; S = rows(_, T, _) ), memberchk(T, Names) )
+        \+ ( sub_term(S, Cs), ( S = domain(T, _, _) ; S = rows(_, T, _) ; S = bounds(A, B), bound_table(A-B, T) ), memberchk(T, Names) )
     ->  true
     ;   Decls = [Decl|Rest]
     ),
@@ -2049,7 +2086,8 @@ built_parts(table(Table, RowClause, ColumnClause), Table, RowClause, ColumnClaus
 % built_table(+Sets, +Tagged, +Decl, -Built, +Before, -After): a TABLE, after its ROWS columns
 % have become tuples from the tables before it (Before: Name-table(Columns, Rows) of given values).
 built_table(Sets, Tagged, N-Name-Cs0, table(Table, RowClause, ColumnClause), Before, After) :-
-    maplist(rows_column(Sets, Before), Cs0, Cs),
+    maplist(column_bounds(Sets, Before), Cs0, Cs1),
+    maplist(rows_column(Sets, Before), Cs1, Cs),
     table_of(Sets, Tagged, N-Name-Cs, Table, RowClause, ColumnClause),
     Table = table(_, Columns, _, _),
     RowClause = clause(row(Row), Body, _),
@@ -2124,6 +2162,230 @@ matrix_tuples([A, B, C], As, Bs, Rows, N, Tuples) :-
     ->  error(N, "every value of ~w is _, so the table has no rows", [C])
     ;   true
     ).
+
+% --- the ends of a range ---
+%
+% a..b takes expressions: bounds(E1, E2) until they are computed, before the search, from numbers,
+% GLOBALs and the known columns of tables (MAX(zones.Demand)); it is then range(Low, High). In a
+% condition and in brackets an end may also be a value of a row or a loop (c.X - 1): the range is then
+% two comparisons (desugar_cond/6, test_where/7).
+
+% global_bounds(+Globals, +Sets, +Decl0, -Decl): a TABLE with the GLOBALs in place of their names in
+% its ranges. Globals: Name-E, expressions, each of which may use those before it; Sets: lists.
+global_bounds(Globals, Sets, N-Name-Cs0, N-Name-Cs) :-
+    global_values(Sets, Values),
+    reverse(Globals, Last),
+    append(Last, Values, All),
+    in_bounds(All, Cs0, Cs).
+
+global_values(Sets, Values) :-
+    findall(G-E, ( member(G-[V], Sets), ( integer(V) -> E = int(V) ; E = name(V) ) ), Values).
+
+in_bounds(Globals, bounds(A0, B0), bounds(A, B)) :- !,
+    foldl([G-E, X, Y]>>substitute(G, E, X, Y), Globals, A0-B0, A-B).
+in_bounds(Globals, T0, T) :-
+    compound(T0), !,
+    T0 =.. [F|Args0], maplist(in_bounds(Globals), Args0, Args), T =.. [F|Args].
+in_bounds(_, T, T).
+
+% A table that an expression reads.
+bound_table(E, Table) :-
+    sub_term(S, E),
+    ( S = sel(Table, _) ; S = column(Table, _) ; S = name(Table) ; S = rows(Table, _) ).
+
+% The ranges of a column's declaration, computed from the tables before it. Those in the brackets of a
+% ROWS or a DOMAIN are left: their names may be the source's columns (row_passes/5).
+column_bounds(Sets, Before, Decl0, Decl) :-
+    Decl0 =.. [Kind, N, Names, Domain0],
+    (   Domain0 = bounds(_, _)
+    ->  Names = [Name], own_columns(Kind, Domain0, Sets, Name, N),
+        computed_range(Domain0, N, Sets, Before, Domain)
+    ;   Domain0 = matrix(As0, Bs0, Rows)
+    ->  ( As0 = bounds(_, _) -> computed_range(As0, N, Sets, Before, As) ; As = As0 ),
+        ( Bs0 = bounds(_, _) -> computed_range(Bs0, N, Sets, Before, Bs) ; Bs = Bs0 ),
+        Domain = matrix(As, Bs, Rows)
+    ;   Domain = Domain0
+    ),
+    Decl =.. [Kind, N, Names, Domain].
+
+% UNKNOWN Landing IN Early..Late: limits of each row, which are a requirement.
+own_columns(given, _, _, _, _).
+own_columns(chosen, bounds(A, B), Sets, Column, N) :-
+    (   used_number(op(-, A, B), X), \+ memberchk(X-_, Sets)
+    ->  error(N, "~w is not a number here: write the number, name it with GLOBAL ~w = 10, or take one from another \c
+                  table's known columns, as in MAX(t.Col). For limits that differ from row to row, make them \c
+                  KNOWN columns, give ~w the widest range, UNKNOWN ~w IN 0..100, and require MUSTBE \c
+                  r.~w >= r.Low AND r.~w <= r.High", [X, X, Column, Column, Column, Column])
+    ;   true
+    ).
+
+% A name used as a number in an expression, not as a table or as a value to test.
+used_number(name(X), X).
+used_number(op(_, A, B), X) :- ( used_number(A, X) ; used_number(B, X) ).
+used_number(neg(A), X) :- used_number(A, X).
+used_number(abs(A), X) :- used_number(A, X).
+used_number(short(F, Es), X) :- F \== count, member(E, Es), used_number(E, X).
+
+computed_range(bounds(A, B), N, Sets, Tables, range(L, H)) :-
+    bound_value(A, N, Sets, Tables, L),
+    bound_value(B, N, Sets, Tables, H),
+    (   L =< H
+    ->  true
+    ;   error(N, "the range is empty: it goes from ~w to ~w", [L, H])
+    ).
+
+% block_bounds(+Statements0, +Ctx, -Statements): the ranges of a block that can be computed now.
+block_bounds(Statements0, Ctx, Statements) :-
+    (   sub_term(bounds(_, _), Statements0)
+    ->  findall(Name, ( member(_-S, Statements0), bound_name(S, Name) ), Names),
+        maplist(statement_bounds(Names, Ctx), Statements0, Statements)
+    ;   Statements = Statements0
+    ).
+
+statement_bounds(Names, Ctx, N-S0, N-S) :- known_bounds(S0, Names, N, Ctx, S).
+
+known_bounds(bounds(A, B), Names, N, Ctx, Range) :- !,
+    Ctx = ctx(Tables, Sets),
+    (   sub_term(S, A-B),
+        (   S = name(X), memberchk(X, Names)
+        ;   S = column(X, _), ( memberchk(X, Names) ; \+ table_columns(X, Ctx, _) )
+        ;   ( S = column(T, C) ; S = get(sel(T, _), C) ), table_columns(T, Ctx, Cols), memberchk(col(C, chosen, _), Cols)
+        )
+    ->  Range = bounds(A, B)                    % of a row, a loop or what the solver chooses
+    ;   nb_getval(ir_rows, AllRows),
+        findall(T-table(Cols, Rows), ( member(table(T, Cols, _, _), Tables), memberchk(T-Rows, AllRows) ), Known),
+        global_values(Sets, Values),
+        in_bounds(Values, bounds(A, B), Bounds),
+        computed_range(Bounds, N, Sets, Known, Range)
+    ).
+known_bounds(T0, Names, N, Ctx, T) :-
+    compound(T0), !,
+    T0 =.. [F|Args0],
+    foldl(argument_bounds(Names, N, Ctx), Args0, Args, [], _),
+    T =.. [F|Args].
+known_bounds(T, _, _, _, T).
+
+argument_bounds(Names, N, Ctx, A0, A, S, S) :- known_bounds(A0, Names, N, Ctx, A).
+
+loop_bounds(Var, N) :-
+    error(N, "the ends of a loop's range are known numbers, the same for every row and loop: take the widest \c
+              range, and test ~w in the requirement, as in FOREACH j IN 1..n, MUSTBE ... WHENEVER j > i", [Var]).
+
+% bound_value(+E, +N, +Sets, +Tables, -Value): the number E is, from Tables: Name-table(Columns, Rows).
+bound_value(E, N, Sets, Tables, V) :-
+    row_bound(E, none, N, Sets, Tables, V0),
+    (   integer(V0) -> V = V0
+    ;   error(N, "~w is a name, and an end of a range is a number", [V0])
+    ).
+
+% The same inside an aggregate: Item is Var-Names-Row for FOR Var IN t, or all-Names-Row for t.Col.
+row_bound(int(I), _, _, _, _, I) :- !.
+row_bound(neg(A), Item, N, Sets, Tables, V) :- !,
+    row_bound_number(A, Item, N, Sets, Tables, VA), V is -VA.
+row_bound(abs(A), Item, N, Sets, Tables, V) :- !,
+    row_bound_number(A, Item, N, Sets, Tables, VA), V is abs(VA).
+row_bound(op(Op, A, B), Item, N, Sets, Tables, V) :- !,
+    row_bound_number(A, Item, N, Sets, Tables, VA),
+    row_bound_number(B, Item, N, Sets, Tables, VB),
+    G =.. [Op, VA, VB], V is G.
+row_bound(column(Var, C), Var0-Names-Row, N, _, _, V) :-
+    Var == Var0, !,
+    bound_cell(C, Names, Row, N, V).
+row_bound(column(T, C), all(T, [])-Names-Row, N, _, _, V) :- !,
+    bound_cell(C, Names, Row, N, V).
+row_bound(get(sel(T, Tests), C), all(T, Tests0)-Names-Row, N, _, _, V) :-
+    Tests == Tests0, !,
+    bound_cell(C, Names, Row, N, V).
+row_bound(name(Name), _, N, Sets, Tables, V) :- !,
+    (   memberchk(Name-[V0], Sets) -> V = V0
+    ;   ( memberchk(Name-_, Sets) ; memberchk(Name-_, Tables) )
+    ->  error(N, "~w has several values, and an end of a range is one number, as in MAX(t.Col)", [Name])
+    ;   error(N, "~w is not a number here: write the number, name it with GLOBAL ~w = 10, or take one from a \c
+                  table's known columns, as in MAX(t.Col)", [Name, Name])
+    ).
+row_bound(column(T, C), _, N, _, Tables, _) :- !,
+    bound_rows(T, [], [C], N, [], Tables, _, _),
+    error(N, "~w.~w is a whole column, and an end of a range is one number: MAX(~w.~w), or MIN, SUM, or the \c
+              ~w of one row, ~w[Col = value].~w", [T, C, T, C, C, T, C]).
+row_bound(get(sel(T, Tests), C), _, N, Sets, Tables, V) :- !,
+    bound_rows(T, Tests, [C], N, Sets, Tables, Names, Rows),
+    (   Rows = [Row]
+    ->  bound_cell(C, Names, Row, N, V)
+    ;   length(Rows, L),
+        error(N, "~w[...] picks ~w rows, and an end of a range is one number: pick one row, or take the MAX, MIN \c
+                  or SUM of its ~w", [T, L, C])
+    ).
+row_bound(short(count, [Of]), _, N, Sets, Tables, V) :-
+    ( Of = sel(T, Tests) ; Of = name(T), Tests = [] ), !,
+    bound_rows(T, Tests, [], N, Sets, Tables, _, Rows),
+    length(Rows, V).
+row_bound(short(F, [E]), _, N, Sets, _, V) :-      % of a GLOBAL list; one of one value is already int(V)
+    memberchk(F, [sum, max, min]),
+    ( E = name(Name), memberchk(Name-Xs, Sets) ; E = int(X), Xs = [X] ), !,
+    (   member(Y, Xs), \+ integer(Y)
+    ->  error(N, "~w is a name, and an end of a range is a number", [Y])
+    ;   bound_total(F, Xs, Name, N, V)
+    ).
+row_bound(short(F, [E]), none, N, Sets, Tables, V) :-
+    memberchk(F, [sum, max, min]),
+    findall(T-Tests, ( sub_term(S, E), ( S = get(sel(T, Tests), _) ; S = column(T, _), Tests = [] ) ), Ls0),
+    sort(Ls0, [T-Tests]), !,
+    findall(C, ( sub_term(S, E), ( S = get(_, C) ; S = column(_, C) ) ), Cs),
+    bound_rows(T, Tests, Cs, N, Sets, Tables, Names, Rows),
+    findall(X, ( member(Row, Rows), row_bound_number(E, all(T, Tests)-Names-Row, N, Sets, Tables, X) ), Xs),
+    bound_total(F, Xs, T, N, V).
+row_bound(short(F, [E1, E2|Es]), Item, N, Sets, Tables, V) :-
+    memberchk(F, [max, min]), !,
+    findall(X, ( member(E, [E1, E2|Es]), row_bound_number(E, Item, N, Sets, Tables, X) ), Xs),
+    bound_total(F, Xs, none, N, V).
+row_bound(comp(F, E, [_-(Var-Source)]), none, N, Sets, Tables, V) :-
+    memberchk(F, [sum, max, min]),
+    ( Source = rows(T, Tests) ; Source = name(T), Tests = [] ), !,
+    findall(C, sub_term(column(Var, C), E), Cs),
+    bound_rows(T, Tests, Cs, N, Sets, Tables, Names, Rows),
+    findall(X, ( member(Row, Rows), row_bound_number(E, Var-Names-Row, N, Sets, Tables, X) ), Xs),
+    bound_total(F, Xs, T, N, V).
+row_bound(_, _, N, _, _, _) :-
+    error(N, "an end of a range is a number, a GLOBAL one, or MAX, MIN, SUM or COUNT of a table's known columns, \c
+              with + - * between them", []).
+
+row_bound_number(E, Item, N, Sets, Tables, V) :-
+    row_bound(E, Item, N, Sets, Tables, V),
+    ( integer(V) -> true ; error(N, "~w is a name, and an end of a range is a number", [V]) ).
+
+bound_cell(C, Names, Row, N, V) :-
+    nth1(I, Names, C),
+    nth1(I, Row, V),
+    ( is_list(V) -> holds_lists(N, C) ; true ).
+
+bound_total(sum, Xs, _, _, V) :- !, sum_list(Xs, V).
+bound_total(_, [], T, N, _) :- !,
+    error(N, "no row of ~w passes the tests in the brackets, so there is no number for the range", [T]).
+bound_total(max, Xs, _, _, V) :- max_list(Xs, V).
+bound_total(min, Xs, _, _, V) :- min_list(Xs, V).
+
+% The rows of a table that pass Tests, with the names of its columns; Cs, those read, must be known.
+bound_rows(T, Tests, Cs, N, Sets, Tables, Names, Rows) :-
+    (   memberchk(T-table(Columns, Rows0), Tables)
+    ->  true
+    ;   error(N, "there is no other table ~w to take an end of the range from (or it takes its own values from \c
+                  this one)", [T])
+    ),
+    findall(C, member(col(C, _, _), Columns), Names),
+    findall(C, ( member(Test, Tests), sub_term(col(C), Test) ), Tested),
+    append(Cs, Tested, Read),
+    (   member(C, Read), \+ memberchk(C, Names)
+    ->  atomic_list_concat(Names, ', ', Text),
+        error(N, "the table ~w has no column ~w; its columns are ~w", [T, C, Text])
+    ;   member(C, Read), memberchk(col(C, chosen, _), Columns)
+    ->  error(N, "~w.~w is UNKNOWN, and the ends of a range must be known before the solver starts: use a KNOWN \c
+                  column, or a requirement, MUSTBE x <= ...", [T, C])
+    ;   true
+    ),
+    include(passes_all(Tests, Names, N, Sets), Rows0, Rows).
+
+passes_all(Tests, Names, N, Sets, Row) :-
+    forall(member(Test, Tests), row_passes(Test, Names, Row, N, Sets)).
 
 % --- values from files ---
 %
@@ -2423,6 +2685,11 @@ row_passes(in(_, Set), _, _, N, _) :-
 row_passes(in(col(C), Set), Names, Row, N, Sets) :- !,
     row_value(Names, Row, N, name(C), V),
     (   Set = range(L, H) -> integer(V), between(L, H, V)
+    ;   Set = bounds(A, B)
+    ->  integer(V),
+        row_value(Names, Row, N, A, L), row_value(Names, Row, N, B, H),
+        forall(member(X, [L, H]), ( integer(X) -> true ; error(N, "~w is not a number, for an end of a range", [X]) )),
+        between(L, H, V)
     ;   set_values(Set, N, ctx([], Sets), Vs), memberchk(V, Vs)
     ).
 row_passes(compare(Op, col(C), E), Names, Row, N, _) :-
@@ -2663,7 +2930,8 @@ block_clause(What, N, Statements, Ctx, Clause) :-
     register(Rows, 'Rows'),
     surface_statements(Statements, Surface0),
     nb_getval(ir_globals, Globals),
-    with_globals(Globals, Ctx, Surface0, Surface),
+    with_globals(Globals, Ctx, Surface0, Surface1),
+    block_bounds(Surface1, Ctx, Surface),
     desugar(Surface, Ctx, Tree),
     statements(Tree, Ctx, Rows, [], Goals),
     conjunction(Goals, Body0),
@@ -3400,6 +3668,8 @@ check_against_column(column(Alias, Column), Values, N, Ctx, Env) :-
     check_values(Values, Column, Domain, N, Ctx).
 check_against_column(_, _, _, _, _).
 
+set_values(bounds(_, _), N, _, _) :-
+    error(N, "here a range goes between known numbers: write two tests instead, Col >= low, Col <= high", []).
 set_values(values(Values), _, _, Values).
 set_values(name(Name), N, ctx(_, Sets), Values) :-
     (   memberchk(Name-Values, Sets)

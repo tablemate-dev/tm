@@ -38,7 +38,7 @@ TABLE transport
         ( 82, 113, 147,  21,  88,  24,  38,  16,  70, 122, 148, 192, 116, 108,  18,  20, 143,  18, 116, 142),
         (176, 170,  87,  91, 195, 183, 124,  89,  72,  97,  89,  23,  45, 196,  97,  27,  83,  81, 171, 148)
     )
-    UNKNOWN Amount IN 0..144
+    UNKNOWN Amount IN 0..MAX(zones.Demand)
 
 ANSWER facilities, transport
 

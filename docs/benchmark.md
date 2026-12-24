@@ -67,6 +67,23 @@ What stopped tablemate's models (a problem may have several):
 
 MiniZinc's own errors: lists for an index that starts at 0 (`array1d`), `->` on 0..1 variables, and syntax. Neither language solved any of the 4 routing problems.
 
+#### Rerun (December 24, same settings)
+
+After the pilot's fixes, `IF ... THEN ... ELSE`, the matrix form and ranges with computed ends:
+
+| | MiniZinc | tablemate, pilot | tablemate, now |
+|---|---|---|---|
+| correct | **25/41** | 17/41 | **20/41** |
+| usable (the model runs) | 35/41 | 24/41 | 25/41 |
+| correct before feedback | 13/41 | 10/41 | 13/41 |
+| output tokens (total) | 48,519 | 76,638 | 63,293 |
+
+- **Not conclusive**: tablemate gained 6 problems and lost 3 (sign test: p = 0.51). Only MiniZinc is right on 9, only tablemate on 4 (p = 0.27).
+- **MiniZinc's replies were the same, token for token**: a trial's seed is its number, so an unchanged prompt gives the same replies. The rerun of MiniZinc therefore says nothing about chance. Any change to tablemate's guide gives new replies, so part of its change is chance: measuring it takes more trials (`--trials`).
+- **The difference is still in models that don't run** (16 against 6). Of those that run, 20 of 25 are right in tablemate, 25 of 35 in MiniZinc.
+- **Use of the new forms**: `IF` in 9 problems, a computed range in about 5, the matrix form in none: complexor's tuples filled the context again. `in` for `IN` cost a reply or more in up to 5 problems.
+- **A misleading error**, fixed since: in still-life and rogo, a right range (`x IN c.x - 1..c.x + 1`) was blamed for a mistake elsewhere in the statement.
+
 ## First runs (smoke tests)
 
 gemma4:12b (Ollama, thinking off), on cloud-migration, exams, museum and ward, one trial per task:

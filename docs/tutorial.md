@@ -58,6 +58,23 @@ Then "every parcel on exactly one truck" is a requirement of its own (`FOREACH p
 
 **Not the same:** `KNOWN Parcel IN (Desk, Chair, Shelf)` and `KNOWN Kg IN (30, 8, 20)` as two columns are a cross product: 9 rows, the Desk at every weight.
 
+### Limits that come from the data
+
+```
+GLOBAL days = 6
+
+TABLE transport
+    ...
+    UNKNOWN Day    IN 1..days
+    UNKNOWN Amount IN 0..MAX(zones.Demand)
+```
+
+An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - *` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
+
+In a condition and in brackets, an end may also be a value of a row or a loop: `r.Day IN r.From..r.To`, and the cells around `c`, `cells[X IN c.X - 1..c.X + 1, Y IN c.Y - 1..c.Y + 1]`. There a range is short for two comparisons.
+
+Limits that differ from row to row don't go in an `UNKNOWN` column's range: they are usually a requirement ("lands between its earliest and latest time"), and as a `CONSTRAINT` they can be part of the explanation when there is no plan.
+
 ### Values from a file
 
 ```

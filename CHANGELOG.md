@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
 - Changed: `HOLDS` is gone. A requirement that the tables or the objective already cover is a `CONSTRAINT` with no statements, best with a comment that says why; or it is left out. A `TABLE` or `GLOBAL` written inside a `CONSTRAINT` is an error that says where it goes. In the playground such a block is shown with "no statements".
 - Changed: all the errors of a model at once, up to 8, in the order of their lines: before, some stopped the reading at the first one (a keyword in lower case, a decimal, an empty block), and one in a statement hid those in the names and columns of the others. What depends on a table or a line with an error isn't checked, and a slip made on several lines is told once.

@@ -25,7 +25,7 @@ TABLE distances
 ANSWER villages
 
 CONSTRAINT "Every village is served by exactly one clinic."
-    HOLDS "by design of the villages table"
+    # by design of the villages table
 
 CONSTRAINT "A village can only be served by a clinic that is open."
     FOREACH v IN villages

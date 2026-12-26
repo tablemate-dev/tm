@@ -79,10 +79,42 @@ After the pilot's fixes, `IF ... THEN ... ELSE`, the matrix form and ranges with
 | output tokens (total) | 48,519 | 76,638 | 63,293 |
 
 - **Not conclusive**: tablemate gained 6 problems and lost 3 (sign test: p = 0.51). Only MiniZinc is right on 9, only tablemate on 4 (p = 0.27).
-- **MiniZinc's replies were the same, token for token**: a trial's seed is its number, so an unchanged prompt gives the same replies. The rerun of MiniZinc therefore says nothing about chance. Any change to tablemate's guide gives new replies, so part of its change is chance: measuring it takes more trials (`--trials`).
+- **MiniZinc's replies were the same, token for token**: a trial's seed is its number, and the same run from a freshly loaded model gave the same replies. (Not always: a later run with the same seed and prompts, on a model that was already loaded, gave others, probably because of what the server had cached.) The rerun of MiniZinc therefore says nothing about chance. Any change to tablemate's guide gives new replies, so part of its change is chance: measuring it takes more trials (`--trials`).
 - **The difference is still in models that don't run** (16 against 6). Of those that run, 20 of 25 are right in tablemate, 25 of 35 in MiniZinc.
 - **Use of the new forms**: `IF` in 9 problems, a computed range in about 5, the matrix form in none: complexor's tuples filled the context again. `in` for `IN` cost a reply or more in up to 5 problems.
 - **A misleading error**, fixed since: in still-life and rogo, a right range (`x IN c.x - 1..c.x + 1`) was blamed for a mistake elsewhere in the statement.
+
+#### Five trials (December 24, gemma4:12b, the same 41 dev problems)
+
+| mean of 5 trials, of 41 problems | MiniZinc | tablemate |
+|---|---|---|
+| correct | **25.8** (23 to 29) | **18.6** (15 to 21) |
+| usable (the model runs) | 32.2 | 25.4 |
+| correct before feedback | 15.2 | 12.8 |
+| correct when usable | 129/161 | 93/127 |
+| output tokens per trial | 52,662 | 63,576 |
+
+- **MiniZinc is ahead by 7.2 problems of 41** (95% interval 2.0 to 12.2, bootstrap over the problems). With this LLM the project's assumption doesn't hold, on the half that tablemate was tuned on.
+- **The changes since the pilot have no visible effect**: the pilot's 17 and the rerun's 20 are both within the trials' 15 to 21. One trial can't show a change of a few problems.
+- **Repairs are the larger part of the gap**: when the first reply doesn't run, MiniZinc ends up right in 53 of 103 attempts, tablemate in 29 of 127. First replies that run: 102 and 78 of 205.
+- **By domain** (correct attempts, MiniZinc and tablemate): even in packing (21 and 21 of 25), tablemate ahead in production (14 and 18 of 25), behind in assignment (17 and 8 of 20), routing (9 and 3 of 20), jobshop (6 and 1 of 10), inventory (5 and 1 of 15), rostering (12 and 7 of 25).
+- **What stops tablemate's models** is spread over dozens of errors. The most common first one (16 attempts, 10 problems) is an empty `CONSTRAINT`, usually with just a comment such as "handled in the objective", where `HOLDS` is asked for. `in` for `IN` is in 11 attempts.
+
+#### Five trials after the work on repairs (December 26, tablemate only)
+
+The changes: no `HOLDS` (a `CONSTRAINT` may have no statements), all of a model's errors reported at once, and errors that show the fix with the model's own names. No other addition to the language.
+
+| of 41 problems, mean of 5 trials | tablemate, before | tablemate, after | MiniZinc |
+|---|---|---|---|
+| correct | 18.6 (15 to 21) | **21.6** (19 to 23) | 25.8 (23 to 29) |
+| usable (the model runs) | 25.4 | 30.4 | 32.2 |
+| correct before feedback | 12.8 | 12.6 | 15.2 |
+| first reply doesn't run: right in the end | 29/127 | 45/124 | 53/103 |
+| output tokens per trial | 63,576 | 68,362 | 52,661 |
+
+- **+3.0 problems** (95% interval 0.2 to 5.8, bootstrap over the problems), all from repairs: the first replies are as good as before. The errors were tuned on these same problems, so only the held-out half can confirm it.
+- **The difference from MiniZinc is 4.2** (95% interval -1.2 to 9.4): no longer clear, and not gone. MiniZinc's trials are those of December 24.
+- **What is left**: fewer first replies that run (81 of 205, against 102), and models that run but are wrong (44 of 152).
 
 ## First runs (smoke tests)
 

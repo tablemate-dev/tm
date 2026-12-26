@@ -56,9 +56,9 @@ test("only code with blocks is a model; unclosed fences count while streaming", 
 test("a reply's proposal is the last version of each block, without what is accepted as it is", () => {
     const accepted = TABLE + '\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n';
     const proposal = proposalOf(['CONSTRAINT "Two."\n  MUSTBE 2 = 2\n',
-                                 TABLE + '  UNKNOWN Late IN 0..1\n\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  HOLDS "why"\n']);
+                                 TABLE + '  UNKNOWN Late IN 0..1\n\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n\nCONSTRAINT "Two."\n  # why\n']);
     const { shown, blocks } = compare(accepted, proposal);
-    assert.deepEqual(blocks.map((b) => [b.key, b.status, b.holds]),
+    assert.deepEqual(blocks.map((b) => [b.key, b.status, b.empty]),
                      [["TABLE chores", "adds-columns", false], ["CONSTRAINT Two.", "new", true]]);
     assert.deepEqual(blocks[0].columns, ["Late"]);
     assert.doesNotMatch(shown, /MUSTBE 2 = 2|CONSTRAINT "One."/);
@@ -92,10 +92,10 @@ test("the user's edits are told by block, ignoring comments and indentation", ()
     assert.match(out[1].content, /^I edited the model myself: I changed TABLE chores\.\nThe model in the editor:/);
 });
 
-test("the block at a line is what a test needs: its kind, label and whether it HOLDS", () => {
-    const text = TABLE + '\n# why\nCONSTRAINT "One."\n  HOLDS "by the table"\n';
-    assert.deepEqual(blockInfoAt(text, 2), { key: "TABLE chores", kind: "TABLE", label: null, holds: false });
-    assert.deepEqual(blockInfoAt(text, 7), { key: "CONSTRAINT One.", kind: "CONSTRAINT", label: "One.", holds: true });
+test("the block at a line is what a test needs: its kind, label and whether it has statements", () => {
+    const text = TABLE + '\n# why\nCONSTRAINT "One."\n  # by the table: no MUSTBE\n';
+    assert.deepEqual(blockInfoAt(text, 2), { key: "TABLE chores", kind: "TABLE", label: null, empty: false });
+    assert.deepEqual(blockInfoAt(text, 7), { key: "CONSTRAINT One.", kind: "CONSTRAINT", label: "One.", empty: true });
     assert.equal(blockInfoAt("# nothing yet\n", 1), null);
     // a comment just above a block is in it, as the shading and merging count it
     assert.equal(blockAt(text, 5), "CONSTRAINT One.");
@@ -149,7 +149,7 @@ test("a test shows a table's rows with its chosen values as ?, and what a constr
                   answer: { status: "sat", objective: null, tables: [{ name: null, columns: ["A", "B"], unknown: ["B"], rows: [["x", 1], ["y", 2]] }] } };
     const tables = shapeTest(raw, [{ kind: "TABLE", label: null }]);
     assert.deepEqual(tables.tables[0], { name: null, columns: ["A", "B"], unknown: ["B"], count: 2, sample: [["x", "?"], ["y", "?"]] });
-    const c = shapeTest(raw, [{ kind: "CONSTRAINT", label: "x early", holds: false }]);
+    const c = shapeTest(raw, [{ kind: "CONSTRAINT", label: "x early", empty: false }]);
     assert.deepEqual([c.plans, c.rules_out, c.tables], ["some", false, undefined]);
     const none = shapeTest({ ...raw, answer: { status: "unsat", conflict: ["x late"] } }, [{ kind: "CONSTRAINT", label: "x late" }]);
     assert.deepEqual([none.plans, none.conflict, none.rules_out], ["none", ["x late"], undefined]);

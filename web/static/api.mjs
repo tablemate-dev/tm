@@ -73,7 +73,7 @@ export const solver = {
             answer: async (text, found, s) => json(await post("/api/minizinc-answer", { model: text, found }, s)),
         }, loadMiniZinc, signal);
     },
-    // A model with the blocks being tested ({kind, label, holds}): whether it reads, and what the
+    // A model with the blocks being tested ({kind, label, empty}): whether it reads, and what the
     // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3).
     async test(model, blocks, signal) {
         return shapeTest(await json(await post("/api/test", { model, labels: testedLabels(blocks) }, signal)), blocks);

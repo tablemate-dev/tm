@@ -97,7 +97,7 @@ TABLE compatible
     UNKNOWN Used IN 0..1
 
 CONSTRAINT "The decision variables are which kidney does person p get (or p if he/she gets no kidney) and the total number of people who get a kidney."
-    HOLDS "people has one row per person, and Gets is whose kidney the person gets, the person's own number if none; the total is the objective"
+    # people has one row per person, and Gets is whose kidney the person gets, the person's own number if none; the total is the objective
 
 CONSTRAINT "The constraints ensure that only the compatible people are in the domains and remove incompatible people."
     FOREACH p IN people
@@ -109,7 +109,7 @@ CONSTRAINT "A person receiving a kidney must be able to give a kidney, which mea
     MUSTBE COUNT(compatible[Donor = p.Person, Used = 1]) = COUNT(compatible[Person = p.Person, Used = 1])
 
 CONSTRAINT "The problem also considers people that have no potential donors and can't get a kidney."
-    HOLDS "a person with no row in compatible gets no kidney: their Gets is their own number"
+    # a person with no row in compatible gets no kidney: their Gets is their own number
 
 OBJECTIVE "Maximize the number of kidney exchanges given the compatibility."
     MAXIMIZE COUNT(p.Gets <> p.Person FOR p IN people)

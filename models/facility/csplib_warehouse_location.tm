@@ -44,7 +44,7 @@ TABLE supply_costs
 ANSWER warehouse, store
 
 CONSTRAINT "Each store must be supplied by exactly one warehouse."
-    HOLDS "each store row has exactly one WarehouseID"
+    # each store row has exactly one WarehouseID
 
 CONSTRAINT "A store can only be supplied by an open warehouse."
     FOREACH w IN warehouse

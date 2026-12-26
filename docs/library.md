@@ -35,7 +35,7 @@ Because a model says which columns are known and which unknown, the translator d
 - an equality in a lookup becomes part of the pattern, other tests on known columns become `find_all/5`'s condition;
 - a test on an unknown column inside an aggregate makes each row count only when it holds (`sum_when/3`), and a lookup keyed by an unknown value becomes `lookup_row/4` or `chosen_row/6`.
 
-**Errors** come with their line and what to write instead, worded for feeding back to an LLM. Those of all the `CONSTRAINT` and `OBJECTIVE` blocks are reported at once (up to 5), so they can be fixed in one round. Some examples:
+**Errors** come with their line and what to write instead, worded for feeding back to an LLM. All of them are reported at once (up to 8), so they can be fixed in one round; what depends on a table or a line with an error isn't checked. Some examples:
 
 ```
 line 5: Cookin is not a value of Chore (did you mean Cooking?); its values are Laundry, Dishes, Shopping, Cooking
@@ -53,7 +53,7 @@ The last one is found while the model runs: a lookup used as one value raises it
 
 **Tests.** [`tests/tablemate_tests.pl`](../tests/tablemate_tests.pl) loads the 10 models written both ways, `.tm` and `.pl`, and checks each against the same outcomes (below); it also checks that each model's constraint labels match its text's requirements, that the error messages are produced, and that a constraint written on one line or several gives the same Prolog. The other `.tm` models are checked against gold by the benchmark's judge ([benchmark.md](benchmark.md)).
 
-**How the language came about.** The first 10 problems were written in tablemate before the translator existed, which showed what the grammar needed beyond the first sketch: given columns that take their values together (kitchen has no Sunday dinner), named lists (ward's seniors), arithmetic on given values (`Week = this.Week + 1`), `NOT IN` ("no *other* service"), a requirement that holds by the table's design (now `HOLDS`), and aggregates both as values and as lists to loop over. In the library these needed `find_one/4`, `sum_of/2`, `group_counts/2`, and expressions in `totals/2`. Later changes came from LLM runs ([benchmark.md](benchmark.md)) and from the web UI ([handover.md](../handover.md)); old forms are dropped, with an error, rather than kept as alternatives.
+**How the language came about.** The first 10 problems were written in tablemate before the translator existed, which showed what the grammar needed beyond the first sketch: given columns that take their values together (kitchen has no Sunday dinner), named lists (ward's seniors), arithmetic on given values (`Week = this.Week + 1`), `NOT IN` ("no *other* service"), a requirement that holds by the table's design (now a `CONSTRAINT` with no statements), and aggregates both as values and as lists to loop over. In the library these needed `find_one/4`, `sum_of/2`, `group_counts/2`, and expressions in `totals/2`. Later changes came from LLM runs ([benchmark.md](benchmark.md)) and from the web UI ([handover.md](../handover.md)); old forms are dropped, with an error, rather than kept as alternatives.
 
 ## How a problem is written in Prolog
 

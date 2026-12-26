@@ -24,7 +24,7 @@ TABLE projects
 ANSWER projects
 
 CONSTRAINT "Every student works on exactly one project."
-    HOLDS "by design of the projects table"
+    # by design of the projects table
 
 CONSTRAINT "A project has at most one student."
     MUSTBE ALLDIFFERENT(projects.Project)

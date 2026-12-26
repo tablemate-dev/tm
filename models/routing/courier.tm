@@ -31,7 +31,7 @@ CONSTRAINT "Every shop is visited exactly once."
     MUSTBE ALLDIFFERENT(Visits.order)
 
 CONSTRAINT "The route starts and ends at the Depot."
-    HOLDS "the Depot is not a stop: the legs from it go to the first shop and back from the last"
+    # the Depot is not a stop: the legs from it go to the first shop and back from the last
 
 CONSTRAINT "The Butcher comes before the Chemist."
     MUSTBE Visits[shop = Butcher].order < Visits[shop = Chemist].order

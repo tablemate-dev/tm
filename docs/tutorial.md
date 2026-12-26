@@ -328,7 +328,7 @@ CONSTRAINT "At least 2 people on every shift, and nobody on more than 3."
 
 `ANSWER t` (or `ANSWER t1, t2`), right after the tables, names the tables that hold the plan. The UI shows them first and folds the others away, and the check against gold reads only them. Without an `ANSWER`, every table is shown, and the check guesses.
 
-A requirement that the tables already make hold gets `HOLDS "reason"` as its only statement, never an empty block: with `UNKNOWN Truck IN (Small, Big)`, "every parcel on exactly one truck" is `HOLDS "each parcel has one row, and one Truck"`.
+A requirement that the tables already make hold needs no statements: with `UNKNOWN Truck IN (Small, Big)`, "every parcel on exactly one truck" is a `CONSTRAINT` with only a comment, `# each parcel has one row, and one Truck`. The block can also be left out; with it, a reader sees that the requirement wasn't forgotten.
 
 ## Spelling
 

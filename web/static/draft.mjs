@@ -110,7 +110,7 @@ export function proposalOf(codes) {
 // The proposal's blocks against the model: {text, shown, blocks, whole}. A proposal with a TABLE is
 // the whole model (whole: true): text is it, and the model's blocks it lacks are removed. Otherwise
 // it is a few blocks, which replace those of the same name: text is them, to merge(). shown is
-// what changes (the new and changed blocks). Each block: {key, kind, label, holds, status}, status
+// what changes (the new and changed blocks). Each block: {key, kind, label, empty, status}, status
 // "new", "changed" (it replaces a block of the model), "adds-columns" (a TABLE with UNKNOWN columns
 // added, columns: their names), "renamed" (from: its old key; the same block under another name)
 // or "removed" (whole proposals only); blocks the model already has as they are are left out.
@@ -156,11 +156,12 @@ export function applied(model, proposal) {
     return proposal.whole ? proposal.text : merge(model, proposal.text).text;
 }
 
-// What a test needs to know of a block: {key, kind, label (its quoted text, or null), holds}.
+// What a test needs to know of a block: {key, kind, label (its quoted text, or null), empty}; empty is
+// true for a CONSTRAINT with no statements: the tables or the objective are said to cover it.
 function blockInfo(b) {
     const label = (b.lines[b.lines.findIndex((l) => /\S/.test(l) && !/^\s*#/.test(l))].match(/"([^"]*)"/) || [])[1];
     return { key: b.key, kind: b.kind, label: label?.trim() ?? null,
-             holds: b.kind === "CONSTRAINT" && b.lines.some((l) => /^\s*HOLDS\b/.test(l)) };
+             empty: b.kind === "CONSTRAINT" && !/\b(FOREACH|LOCAL|MUSTBE)\b/.test(significant(b).join(" ").replace(/"[^"]*"/g, "")) };
 }
 
 // The blocks of a model's text with their lines (from 1): [{key, kind, from, to, last}], from the

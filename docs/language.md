@@ -59,13 +59,12 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
-| `CONSTRAINT "exact requirement text"` | a requirement, followed by statements |
-| `    HOLDS "reason"` | instead of statements: the requirement holds by the tables' design, for this reason |
+| `CONSTRAINT "exact requirement text"` | a requirement, followed by statements; none if the tables or the objective already cover it |
 | `OBJECTIVE "exact goal text"` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
 
 Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`.
 
-Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. When the tables already make a requirement hold (each box has one row and one van, so it goes in exactly one van), its block says so with a reason instead of statements: `HOLDS "each box has one row, and its Van is one van"`. A block is never empty.
+Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. When the tables or the objective already cover a requirement (each box has one row and one van, so it goes in exactly one van), its block has no statements, only a comment that says why, `# each box has one row, and its Van is one van`; or leave the block out.
 
 ## Lookups
 
@@ -360,7 +359,7 @@ CONSTRAINT "The van visits each shop once."
     MUSTBE ALLDIFFERENT(stops.Shop)
 
 CONSTRAINT "The van starts and ends at the Yard."
-    HOLDS "the Yard is not a stop: the route goes from it to stop 1 and back from stop 3"
+    # the Yard is not a stop: the route goes from it to stop 1 and back from stop 3
 
 CONSTRAINT "Baker comes before Cook."
     MUSTBE stops[Shop = Baker].Stop < stops[Shop = Cook].Stop
@@ -382,7 +381,7 @@ OBJECTIVE "Hire as few trucks as possible."
 
 ## Designing the table
 
-- The tables reflect the text. The `ANSWER` table has one row for each thing the request asks to place or decide, as many as the request names: five shops, five rows (one per shop, or one per stop). What the request already fixes (a route that starts and ends at the depot) is not a row to choose: leave it out of the table, and its requirement `HOLDS`.
+- The tables reflect the text. The `ANSWER` table has one row for each thing the request asks to place or decide, as many as the request names: five shops, five rows (one per shop, or one per stop). What the request already fixes (a route that starts and ends at the depot) is not a row to choose: leave it out of the table, and its requirement needs no statements.
 - One row for each combination of the things the request is about (a person and a shift; a task), and a chosen column for what is to be decided (whether the person works it; the task's day).
 - Split names into the parts the requirements talk about, as given columns that go together: a shift `MonAM` becomes `(MonAM, 1, am)` e.g., in rows `(Shift, Day, Part)`, so that "mornings" is `Part = am` and "the next day" is `Day = r.Day + 1`.
 - The table states what is possible before any requirement. Don't build a requirement into it: if the request says "we have four days", let the days go up to the number of tasks, and state the four days as that requirement's `CONSTRAINT`. Then, when the requirements can't all hold, the conflict can name it.

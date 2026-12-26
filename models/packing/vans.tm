@@ -16,7 +16,7 @@ ANSWER boxes
 
 CONSTRAINT "Every box goes in exactly one van."
 # 1. Every box goes in exactly one van.
-    HOLDS "each box has one row, and its Van is one van"
+    # each box has one row, and its Van is one van
 
 CONSTRAINT "A van carries at most 35 kg."
 # 2. A van carries at most 35 kg.

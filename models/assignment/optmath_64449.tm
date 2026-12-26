@@ -27,7 +27,7 @@ TABLE valid_pairs
 ANSWER valid_pairs
 
 CONSTRAINT "Preference Constraints: A participant can only be assigned to a car they are interested in."
-    HOLDS "Only rows in valid_pairs can have Assigned = 1"
+    # Only rows in valid_pairs can have Assigned = 1
 
 CONSTRAINT "One Car Per Participant: Each participant can be assigned to at most one car."
     FOREACH p IN DOMAIN(valid_pairs.Participant)

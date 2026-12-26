@@ -14,9 +14,9 @@
 
 export const SAMPLE = 4;
 
-// The constraints whose effect is tested: those of blocks ({kind, label, holds}) with conditions.
+// The constraints whose effect is tested: those of blocks ({kind, label, empty}) with statements.
 export function testedLabels(blocks) {
-    return blocks.filter((b) => b.kind === "CONSTRAINT" && !b.holds && b.label).map((b) => b.label);
+    return blocks.filter((b) => b.kind === "CONSTRAINT" && !b.empty && b.label).map((b) => b.label);
 }
 
 export function shapeTest(raw, blocks) {
@@ -33,7 +33,7 @@ export function shapeTest(raw, blocks) {
         out.plan = { tables: answer.tables, answer_tables: answer.answer_tables };
     }
     if (testedLabels(blocks).length && answer.status === "sat") out.rules_out = raw.rules_out;
-    if (blocks.some((b) => b.kind === "CONSTRAINT" && b.holds)) out.holds = true;
+    if (blocks.some((b) => b.kind === "CONSTRAINT" && b.empty)) out.empty = true;
     return out;
 }
 

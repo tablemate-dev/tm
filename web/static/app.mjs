@@ -378,7 +378,7 @@ async function testBlock() {
     const run = solverRun = new AbortController();
     updateControls();
     try {
-        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, holds: block.holds }], run.signal);
+        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, empty: block.empty }], run.signal);
     } catch (e) {
         if (run.signal.aborted) {
             if (solverRun === run) solverRun = null;
@@ -590,7 +590,7 @@ function proposalCard(m) {
         : b.status === "adds-columns" ? `<li class="changed">adds ${b.columns.map(escape).join(", ")} to ${escape(b.key)}</li>`
         : b.status === "renamed" ? `<li class="changed">renames ${escape(b.from)} to ${escape(b.key)}</li>`
         : b.status === "removed" ? `<li class="removed">removes ${escape(b.key)}</li>`
-        : `<li>${escape(b.key)}${b.holds ? " (HOLDS)" : ""}</li>`;
+        : `<li>${escape(b.key)}${b.empty ? ' <span class="muted">(no statements)</span>' : ""}</li>`;
     card.innerHTML = `<h4>Proposal${p.whole ? " · the whole model" : ""}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
                      (reviewing ? '<div class="muted">In the editor: Keep or Discard each change (in red the model\'s lines, in green the proposed ones), or all of them here.</div>' : "");
     const shown = (p.shown ?? p.text).trim();
@@ -745,7 +745,7 @@ async function testProposal(m) {
     const merged = m.proposed ?? applied(file.draft, m.proposal);
     const tested = m.proposal.blocks.filter((b) => b.status !== "removed");
     try {
-        m.test = await solver.test(merged, tested.map(({ kind, label, holds }) => ({ kind, label, holds })));
+        m.test = await solver.test(merged, tested.map(({ kind, label, empty }) => ({ kind, label, empty })));
         const line = m.test.line ?? Number(m.test.error?.match(/^line (\d+):/)?.[1] ?? 0);
         if (m.test.status !== "ok" && line) {
             m.test.block = blockAt(merged, line);

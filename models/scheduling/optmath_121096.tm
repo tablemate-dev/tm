@@ -10,7 +10,7 @@ ANSWER aircraft
 GLOBAL target = 213
 
 CONSTRAINT "Each aircraft must land within a time window of 183 to 243 minutes."
-    HOLDS "The unknown column LandingTime is restricted to 183..243"
+    # The unknown column LandingTime is restricted to 183..243
 
 CONSTRAINT "The order of landings must be determined."
     MUSTBE ALLDIFFERENT(aircraft.Order)

@@ -456,7 +456,7 @@ test(errors_say_what_is_wrong) :-
                    "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"a test starts with a column of chores",
                    "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"not rows of chores",
                    "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"not rows of chores",
-                   "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Col = chores[Chore = cooking].Day]",
+                   "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Chore = chores[Chore = cooking].Day]",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number here: write the number, name it with GLOBAL n = 10",
                    "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN (c.Day - 1..c.Day + 1)]) = 1"-"c.Day",
                    % a range that is right is not blamed for another mistake (still-life, December 24)
@@ -465,7 +465,7 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"a range goes from one number to another",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
                    "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
-                   "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write FOR d IN, not , d IN",
+                   "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write ... FOR d IN ..., not ..., d IN ...",
                    "MUSTBE chores[Chore = cooking].Day"-"a MUSTBE needs a condition",
                    "MUSTBE chores[Chore = cooking].Day == 1"-"one =, not ==",
                    "MUSTBE chores[Chore = cooking].Day = 1 IMPLIES chores[Chore = laundry].Day = 1"-"there is no IMPLIES",
@@ -1404,7 +1404,64 @@ test(keywords_in_another_case_are_errors_where_they_belong) :-
 test(a_bare_value_in_brackets_is_explained) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE chores[c.Chore].Day <= 2\n", Text),
     ir_error(Text, Message),
-    contains(Message, "write chores[Col = c.Chore], not chores[c.Chore]").
+    contains(Message, "write chores[Chore = c.Chore], not chores[c.Chore...] (the KNOWN columns of chores: Chore)").
+
+% Slips that gemma didn't mend in the five trials of December 24, until the errors showed what to write.
+test(errors_show_what_to_write) :-
+    Tables = "GLOBAL sizes = (4, 5)\nTABLE pairs\n  KNOWN (P, Q, Km) IN ((a, b, 3), (b, a, 4))\nTABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 0..5\n",
+    forall(member(Statement-Hint,
+                  ["FOREACH r IN t\n  MUSTBE pairs[r.A, b].Km <= r.X"-"write pairs[P = r.A, Q = b], not pairs[r.A...] (the KNOWN columns of pairs: P, Q, Km)",
+                   "MUSTBE t[A = a, X] = 1"-"write t[A = a].X",
+                   "FOREACH r IN t\n  MUSTBE r.X <= pairs[r.A, b, Km]"-"write pairs[P = r.A, Q = b].Km",
+                   "FOREACH r IN t\n  MUSTBE r.Km <= r.X"-"pairs has one: look it up there, pairs[P = ..., Q = ...].Km",
+                   "FOREACH r IN t\n  MUSTBE t[r.A].X = 1"-"write t[A = r.A]",
+                   "FOREACH r IN t\n  MUSTBE r.X = sizes[1]"-"sizes is a GLOBAL list, and a list has no positions",
+                   "FOREACH r IN t\n  MUSTBE r.X[A = a] = 1"-"r.X is one value, so it can't be looked into with [...]",
+                   "FOREACH r IN t\n  FOREACH s IN t\n  MUSTBE (r.A, s.A) IN pairs OR r.X = 1"-"COUNT(pairs[P = r.A, Q = s.A]) >= 1, not (r.A, s.A) IN pairs",
+                   "MUSTBE SUM(t[X IN 1].X) = 1"-"for one value, write X = 1",
+                   "FOREACH r IN t\n  MUSTBE COUNT(pairs[P = r]) = r.X"-"r is a row: write one of its values, r.A or r.X",
+                   "MUSTBE SUM(X FOR r IN t) = 1"-"X is a column of t, and needs the row it is taken from: name the row and write x.X",
+                   "MUSTBE a + b <= 4"-"a is a value of t.A, not a number: what the solver chooses for it is t[A = a].X",
+                   "MUSTBE COUNT(t[A = a]) = 1"-"If the tables already make the requirement hold, leave the statement out"]),
+           (   atomic_list_concat([Tables, "CONSTRAINT \"r\"\n  ", Statement, "\n"], Text),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )),
+    forall(member(Column-Hint,
+                  ["KNOWN (P, Q) IN ((p, q) FOR p IN 1..2 FOR q IN 1..2)"-"KNOWN P IN ..., then KNOWN Q IN ...",
+                   "KNOWN A IN (a, b)\n  KNOWN (A, B) IN ((a, 1), (b, 2))"-"leave out the line KNOWN A IN",
+                   "KNOWN W IN ((1, 2), (1, 2, 3))"-"KNOWN (ID, W) IN ((1, (1, 2)), (2, (1, 2, 3)), ...)",
+                   "KNOWN W IN ((1, (1, 2)), (2, (1, 2, 3)))"-"KNOWN (ID, W) IN ((1, (value, value)), ...)"]),
+           (   format(string(Text), "TABLE t\n  ~w\n  UNKNOWN X IN 0..1\n", [Column]),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )),
+    ir_error("GLOBAL days = 1..7\nTABLE t\n  KNOWN D IN days\n  UNKNOWN X IN 0..1\n", Range),
+    contains(Range, "KNOWN Col IN 1..7"),
+    \+ contains(Range, "line 3").
+
+% All the errors in one go, without those that only follow from another: bad has no columns, so what
+% uses it isn't checked; "a" keeps its other statements when one is wrong; the same slip is told once.
+test(all_the_errors_at_once) :-
+    Text = "TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nTABLE bad\n  KNOWN C IN 1..2\n  UNKNOWN D\n\c
+            CONSTRAINT \"a\"\n  FOREACH r in t\n  MUSTBE r.C = 1\n  MUSTBE r.Z = 1\n  MUSTBE r.B = 1\n\c
+            CONSTRAINT \"b\"\n  FOREACH r in bad\n  MUSTBE r.D = 1\n\c
+            CONSTRAINT \"c\"\n  FOREACH q IN t[\n  MUSTBE q.B = 1\n\c
+            OBJECTIVE \"o\"\n  MINIMIZE SUM(t.W) % 2\n",
+    ir_error(Text, Message),
+    split_string(Message, "\n", "", Lines),
+    maplist([L, N]>>( split_string(L, " :", "", [_, N0|_]), number_string(N, N0) ), Lines, Numbers),
+    Numbers == [6, 8, 9, 10, 16, 19],
+    contains(Message, "write IN, not in (the same on line 13)"),
+    % a statement left out isn't missed: no "FOREACH needs statements", no "must end with MINIMIZE"
+    ir_error("TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT \"a\"\n  FOREACH r IN t\n  MUSTBE r.C = 1\n\c
+              OBJECTIVE \"o\"\n  MINIMIZE SUM(t.W)\n", Two),
+    split_string(Two, "\n", "", [_, _]),
+    % at most eight
+    findall(S, ( between(1, 12, I), format(string(S), "  MUSTBE t[A = 1].C~w = 1\n", [I]) ), Ss),
+    atomic_list_concat(["TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT \"a\"\n"|Ss], Many),
+    ir_error(Many, Eight),
+    contains(Eight, "(and 4 more)").
 
 % What LLMs write from the collections' texts: decimals, division, ? :, a LOCAL with WHENEVER.
 test(decimals_division_and_conditional_values_are_explained) :-
@@ -1599,11 +1656,11 @@ test(conflict_by_labels) :-
     D.answer.conflict == [early, late].
 
 % Whether a constraint rules out a plan the others allow: B = 1 does, B <= 2 adds nothing (B is
-% 1..2 anyway), HOLDS has no condition; both together rule plans out.
+% 1..2 anyway), an empty one has no condition; both together rule plans out.
 test(rules_out_a_plan_or_adds_nothing) :-
     Table = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n",
     string_concat(Table, "CONSTRAINT \"first\"\n  MUSTBE t[A = x].B = 1\nCONSTRAINT \"early\"\n  \c
-                          MUSTBE t[A = x].B <= 2\nCONSTRAINT \"always\"\n  HOLDS \"why\"\n", Text),
+                          MUSTBE t[A = x].B <= 2\nCONSTRAINT \"always\"\n  # why\n", Text),
     forall(member(Labels-Expected, [["first"]-true, ["early"]-false, ["always"]-null, ["first", "early"]-true]),
            (   service([F, D]>>test_model(F, Labels, D), Text, D),
                D.rules_out == Expected
@@ -1635,20 +1692,22 @@ test(globals_and_answer) :-
     ir_error(Clash, M),
     contains(M, "taken is a GLOBAL: give the loop or LOCAL another name").
 
-test(answer_and_holds_errors) :-
-    ir_model("CONSTRAINT \"cooking early\"\n", Empty),
-    ir_error(Empty, M0),
-    contains(M0, "this CONSTRAINT is empty"),
-    ir_model("CONSTRAINT \"one day each\"\n  HOLDS \"each chore has one Day\"\n", Holds),
-    service(solve_model, Holds, D),
-    D.constraints == ['one day each'],
+test(empty_constraints_and_answer_errors) :-
+    % a requirement that the tables already make hold: no statements, with or without a comment
+    ir_model("CONSTRAINT \"one day each\"\n  # each chore has one Day\nCONSTRAINT \"no more\"\n", Empty),
+    service(solve_model, Empty, D),
+    D.constraints == ['no more', 'one day each'],
     D.answer.status == sat,
-    ir_model("CONSTRAINT \"r\"\n  HOLDS \"x\"\n  MUSTBE chores[Chore = cooking].Day = 1\n", Both),
-    ir_error(Both, M4),
-    contains(M4, "HOLDS \"reason\" is the whole block"),
-    ir_model("CONSTRAINT \"r\"\n  HOLDS\n", Bare),
-    ir_error(Bare, M5),
-    contains(M5, "HOLDS needs the reason"),
+    ir_model("CONSTRAINT \"r\"\n  HOLDS \"x\"\n", Holds),
+    ir_error(Holds, M4),
+    contains(M4, "there is no HOLDS"),
+    % but what is written in the block isn't lost without a word
+    ir_model("CONSTRAINT \"r\"\n  GLOBAL g = 1\n  MUSTBE chores[Chore = cooking].Day = g\n", Global),
+    ir_error(Global, M5),
+    contains(M5, "line 5: a GLOBAL goes before the CONSTRAINTs, not inside one"),
+    ir_model("CONSTRAINT \"r\"\n  TABLE x\n    KNOWN A IN 1..2\n    UNKNOWN B IN 0..1\n", Table),
+    ir_error(Table, M6),
+    contains(M6, "a TABLE goes before the CONSTRAINTs"),
     ir_model("ANSWER rota\n", Unknown),
     ir_error(Unknown, M1),
     contains(M1, "there is no table rota to give as the ANSWER"),

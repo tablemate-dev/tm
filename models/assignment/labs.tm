@@ -30,7 +30,7 @@ TABLE rating
                                            (Cy, Wed2, 5))
 
 CONSTRAINT "Every session has exactly one assistant."
-    HOLDS "by design of table session"
+    # by design of table session
 
 CONSTRAINT "An assistant takes at most two sessions."
     FOREACH a IN DOMAIN(session.Assistant)

@@ -24,7 +24,7 @@ TABLE costs
 ANSWER towns
 
 CONSTRAINT "Every town sends its waste to exactly one depot."
-    HOLDS "each town has one row and its Depot is one site"
+    # each town has one row and its Depot is one site
 
 CONSTRAINT "A town can only send to a depot that is open."
     FOREACH t IN towns

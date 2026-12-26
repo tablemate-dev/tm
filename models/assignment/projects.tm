@@ -28,7 +28,7 @@ GLOBAL Students = DOMAIN(assignments.Student)
 GLOBAL Projects = DOMAIN(assignments.Project)
 
 CONSTRAINT "Every student works on exactly one project."
-    HOLDS "each student has exactly one row in assignments"
+    # each student has exactly one row in assignments
 
 CONSTRAINT "A project has at most two students."
     FOREACH p IN Projects

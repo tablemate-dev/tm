@@ -6,7 +6,7 @@
 import { StreamLanguage, ViewPlugin, Decoration, RangeSetBuilder } from "./vendor/codemirror.js";
 
 const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE"]);
-const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "HOLDS", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
+const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
 const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS", "IF", "THEN", "ELSE"]);
 const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT", "FILE"]);
 

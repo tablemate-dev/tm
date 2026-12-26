@@ -7,7 +7,7 @@ TABLE aircraft
 ANSWER aircraft
 
 CONSTRAINT "Aircraft 0, Aircraft 1, and Aircraft 2 must land between 55 and 75 minutes."
-    HOLDS "the Time column is restricted to 55..75"
+    # the Time column is restricted to 55..75
 
 CONSTRAINT "if Aircraft 0 lands before Aircraft 1, there must be at least 4 minutes between their landings; if Aircraft 1 lands before Aircraft 0, the separation must be at least 20 minutes."
     LOCAL t0 = aircraft[ID = 0].Time

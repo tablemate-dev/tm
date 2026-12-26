@@ -146,7 +146,7 @@ holds_when(Condition) :-
 %   Whether the constraints whose MUSTBE statements are reified (holds_when/1) rule out a plan
 %   that every other constraint allows: Result is true if some plan meets all the others but not
 %   every reified condition, false if none does (as written, they add nothing), and unknown if
-%   they have no condition (HOLDS, or only definitions). The objective is ignored.
+%   they have no condition (no statements, or only definitions). The objective is ignored.
 rules_out(Problem, Result) :-
     rows(Problem, Rows),
     constraint_numbers(Problem, Numbers),

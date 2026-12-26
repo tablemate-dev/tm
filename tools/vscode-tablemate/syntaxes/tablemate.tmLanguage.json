@@ -22,7 +22,7 @@
     "mistyped": {
       "comment": "a keyword in another case where the keyword belongs (src/ir.pl's mistyped_keyword); elsewhere a name",
       "patterns": [
-        { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE|HOLDS)\\b)((?i:global|table|answer|constraint|objective|known|unknown|foreach|local|mustbe|minimize|maximize|holds))\\b",
+        { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)((?i:global|table|answer|constraint|objective|known|unknown|foreach|local|mustbe|minimize|maximize))\\b",
           "captures": { "1": { "name": "invalid.illegal.keyword-case.tablemate" } } },
         { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF|IF|THEN|ELSE)\\b)(?i:in|for|and|or|not|whenever|of|if|then|else)\\b",
           "name": "invalid.illegal.keyword-case.tablemate" },
@@ -48,7 +48,7 @@
       ]
     },
     "statements": {
-      "match": "\\b(FOREACH|LOCAL|MUSTBE|HOLDS|MINIMIZE|MAXIMIZE)\\b",
+      "match": "\\b(FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b",
       "name": "keyword.control.statement.tablemate"
     },
     "aggregates": {

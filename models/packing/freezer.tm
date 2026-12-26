@@ -18,7 +18,7 @@ ANSWER batches
 GLOBAL Drawers = DOMAIN(batches.Drawer)
 
 CONSTRAINT "Every batch goes in exactly one drawer."
-    HOLDS "each row has one Drawer"
+    # each row has one Drawer
 
 CONSTRAINT "A drawer holds at most 16 litres."
     FOREACH d IN Drawers MUSTBE SUM(batches[Drawer = d].Litres) <= 16

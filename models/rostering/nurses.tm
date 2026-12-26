@@ -14,7 +14,7 @@ TABLE schedule
     UNKNOWN Nurse IN 1..4
 
 CONSTRAINT "Every day, each shift is assigned to a single nurse."
-    HOLDS "by design: each row is a day and a shift, with one Nurse"
+    # by design: each row is a day and a shift, with one Nurse
 
 CONSTRAINT "Every day, no nurse works more than one shift."
     FOREACH day IN DOMAIN(schedule.Day)

@@ -20,7 +20,7 @@ TABLE pairs
     UNKNOWN First IN 0..1
 
 CONSTRAINT "The landing times must be within the bounds of 55 to 75 minutes for all aircraft."
-    HOLDS "Time is already constrained in 55..75 for all aircraft"
+    # Time is already constrained in 55..75 for all aircraft
     # The above is fine in this case because the Time variable is defined with the domain 55..75 for all aircraft, otherwise:
     # FOREACH x IN aircraft
     # MUSTBE x.Time >= x.Earliest AND x.Time <= x.Latest

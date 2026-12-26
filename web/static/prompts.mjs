@@ -88,14 +88,20 @@ export function verdictText(v) {
 // result and its verdict; and the test of the last proposal, unless it was applied.
 export function llmMessages(thread, language) {
     const out = [{ role: "system", content: systemPrompt(language) }];
-    let feedback = "";
+    let feedback = "", looking = false;
     for (const m of thread.messages) {
         if (m.role === "assistant") {
             if (m.content.trim()) out.push({ role: "assistant", content: m.content });
-            feedback = m.test && !m.applied ? `The test of your proposal:\n${testText(m.test)}\n\n` : "";
+            // a second look that proposes nothing leaves the test of the proposal it looked at
+            if (m.proposal || !looking) feedback = m.test && !m.applied ? `The test of your proposal:\n${testText(m.test)}\n\n` : "";
             continue;
         }
         if (m.role !== "user") continue;
+        looking = !!m.auto;
+        if (m.auto) {                               // the second look (second-look.mjs), as it is
+            out.push({ role: "user", content: m.content });
+            continue;
+        }
         const request = m.request != null ? `The request:\n${quote(m.request)}\n\n` : "";
         const edits = m.edits ? `I edited the model myself: I ${m.edits}.\n` : "";
         const model = m.model == null ? "" : m.model.trim()

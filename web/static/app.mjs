@@ -7,6 +7,7 @@ import { llm, solver, judge, store, loadConfig } from "./api.mjs";
 import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode } from "./draft.mjs";
 import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
+import { saysRight, secondLook } from "./second-look.mjs";
 import { llmMessages, answerTables, FIX, WRITE, testText, cellText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
@@ -535,7 +536,12 @@ function renderMessages() {
 function messageNode(m) {
     const node = document.createElement("div");
     node.className = `msg ${m.role}`;
-    if (m.role === "user") {
+    if (m.auto) {                               // sent by the page: the second look
+        node.className = "msg auto";
+        node.textContent = m.auto === "look" ? "The model runs. The assistant checks it once more against the request…"
+                                             : "Its correction does not read. It tries again…";
+        node.title = m.content;
+    } else if (m.role === "user") {
         const bubble = document.createElement("div");
         bubble.className = "bubble";
         bubble.textContent = m.content;
@@ -551,7 +557,7 @@ function messageNode(m) {
 }
 
 function fillAssistant(node, m) {
-    const { html, codes } = render(m.content);
+    const { html, codes } = render(saysRight(m.content) ? "Checked again: it found nothing to change." : m.content);
     const bubble = document.createElement("div");
     bubble.className = "bubble";
     bubble.innerHTML = html || (m.error ? "" : '<p class="muted typing"></p>');
@@ -570,6 +576,7 @@ function fillAssistant(node, m) {
     const meta = [];
     if (m.error) meta.push(`<span style="color:var(--danger)">${escape(m.error)}</span>`);
     if (m.stopped) meta.push("stopped");
+    if (m.note) meta.push(m.note);
     if (m.model && m !== streaming) meta.push(escape(m.model) + (m.stats?.seconds ? `, ${m.stats.seconds.toFixed(0)} s` : ""));
     if (meta.length) node.insertAdjacentHTML("beforeend", `<div class="meta">${meta.join(" · ")}</div>`);
 }
@@ -691,13 +698,12 @@ async function send(text) {
     await reply(model);
 }
 
-async function reply(model) {
-    const messages = llmMessages(file, config.language);
+// The assistant's answer to the chat of f, as it comes; controller is the caller's.
+async function receive(f, model) {
+    const messages = llmMessages(f, config.language);
     const m = { role: "assistant", content: "", model, time: now() };
-    const f = file;
-    file.messages.push(m);
+    f.messages.push(m);
     streaming = m;
-    controller = new AbortController();
     renderMessages();
     const node = $("messages").lastElementChild;
     try {
@@ -713,49 +719,95 @@ async function reply(model) {
         if (e.name === "AbortError") m.stopped = true;
         else m.error = e.message;
     }
-    streaming = null;
-    controller = null;
+    if (streaming === m) streaming = null;
+    if (f === file) log("reply", { model, chars: m.content.length, ...(m.stats || {}), stopped: !!m.stopped, error: m.error || null });
+    return m;
+}
+
+async function reply(model) {
+    const f = file, own = controller = new AbortController();
+    let m = await receive(f, model);
+    if (f === file) {
+        const codes = render(m.content).codes.filter(isModel);
+        if (codes.length && !m.stopped) propose(m, compare(f.draft, proposalOf(codes)));
+        // a whole model is tested and looked at again first, then reviewed
+        if (m.proposal?.whole) m = await lookAgain(f, m, model, own.signal);
+    }
+    if (controller === own) controller = null;
     if (f !== file) {                           // another model was opened meanwhile
+        updateControls();
         f.updated = now();
         await store.save(f).catch(() => {});
         return;
     }
-    log("reply", { model, chars: m.content.length, ...(m.stats || {}), stopped: !!m.stopped, error: m.error || null });
-    const codes = render(m.content).codes.filter(isModel);
-    if (codes.length && !m.stopped) {
-        const proposal = compare(file.draft, proposalOf(codes));
-        if (proposal.blocks.length) {
-            for (const other of file.messages) if (other !== m && other.proposal && !other.applied) other.superseded = true;
-            m.proposal = proposal;
-            log("proposal", { blocks: proposal.blocks.map((b) => `${b.key} (${b.status})`) });
-        }
-    }
     renderMessages();
     await save();
-    if (m.proposal) {
+    if (m.proposal && f === file) {
         startReview(m);
-        await testProposal(m);
+        if (!m.test) await testProposal(m);
     }
 }
 
-// Whether the model reads with the proposal, and what the proposal does to the plans (web/piece.py).
-async function testProposal(m) {
+function propose(m, proposal) {
+    if (!proposal.blocks.length) return;
+    for (const other of file.messages) if (other !== m && other.proposal && !other.applied) other.superseded = true;
+    m.proposal = proposal;
+    log("proposal", { blocks: proposal.blocks.map((b) => `${b.key} (${b.status})`) });
+}
+
+// The assistant's second look at the whole model it proposes in m, if it runs (second-look.mjs);
+// gives the message with the proposal to review: m, or the one that corrects it.
+async function lookAgain(f, m, model, signal) {
+    const proposed = applied(f.draft, m.proposal);
+    await testProposal(m, signal);
+    if (f !== file || signal.aborted || m.test?.status !== "ok") return m;
+    const say = (content, kind) => {
+        f.messages.push({ role: "user", content, auto: kind, time: now() });
+        return receive(f, model);
+    };
+    const test = async (text) => {
+        const t = await tested(text, compare(f.draft, text).blocks, signal);
+        return signal.aborted ? null : t;
+    };
+    const { outcome, text, test: t, reply: last } = await secondLook(proposed, say, test);
+    if (f !== file) return m;
+    log("look", { outcome });
+    if (outcome === "unread") f.messages.at(-1).note = "no correction that reads: the proposal stays as it was";
+    if (outcome !== "corrected") return m;
+    m.superseded = true;
+    propose(last, compare(f.draft, text));
+    if (last.proposal) last.test = t;
+    else last.note = "this is the model in the editor: nothing to change";
+    return last;
+}
+
+// What a proposal does to the plans, and whether the model reads with it (web/piece.py).
+async function tested(text, blocks, signal) {
+    let t;
+    try {
+        t = await solver.test(text, blocks.filter((b) => b.status !== "removed").map(({ kind, label, empty }) => ({ kind, label, empty })), signal);
+    } catch (e) {
+        t = { status: "error", error: `the test could not run: ${e.message}` };
+    }
+    log("test", { status: t.status, plans: t.plans ?? null, rules_out: t.rules_out ?? null, error: t.error || null });
+    return t;
+}
+
+async function testProposal(m, signal) {
     m.testing = true;
     renderMessages();
-    const merged = m.proposed ?? applied(file.draft, m.proposal);
-    const tested = m.proposal.blocks.filter((b) => b.status !== "removed");
-    try {
-        m.test = await solver.test(merged, tested.map(({ kind, label, empty }) => ({ kind, label, empty })));
-        const line = m.test.line ?? Number(m.test.error?.match(/^line (\d+):/)?.[1] ?? 0);
-        if (m.test.status !== "ok" && line) {
-            m.test.block = blockAt(merged, line);
-            m.test.error = m.test.error.replace(/^line \d+: /, "");
-        }
-    } catch (e) {
-        m.test = { status: "error", error: `the test could not run: ${e.message}` };
-    }
+    const f = file, merged = m.proposed ?? applied(f.draft, m.proposal);
+    const t = await tested(merged, m.proposal.blocks, signal);
     delete m.testing;
-    log("test", { status: m.test.status, plans: m.test.plans ?? null, rules_out: m.test.rules_out ?? null, error: m.test.error || null });
+    if (!signal?.aborted) {
+        m.test = t;
+        const line = t.line ?? Number(t.error?.match(/^line (\d+):/)?.[1] ?? 0);
+        if (t.status !== "ok" && line) {
+            t.block = blockAt(merged, line);
+            t.error = t.error.replace(/^line \d+: /, "");
+        }
+    }
+    if (f !== file) return;
     renderMessages();
     await save();
 }

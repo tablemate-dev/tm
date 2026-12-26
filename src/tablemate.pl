@@ -208,18 +208,19 @@ drop_if_still_infeasible(Problem, N, Keep0, Keep) :-
     ;   Keep = Rest
     ).
 
-% A row as printed: a chosen column of names (names/2 in the model) shows the name, not its number.
+% A row as printed: a chosen column of names (names/2 in the model, or names/3, with the table's
+% name, when it has several tables) shows the name, not its number.
 shown_row(Problem, Row, Shown) :-
     (   catch(Problem:columns(Columns), _, fail)
-    ->  maplist(shown_cell(Problem), Columns, Row, Shown)
+    ->  maplist(shown_cell(Problem:names), Columns, Row, Shown)
     ;   Row = [Table|Values], atom(Table), catch(Problem:columns(Table, Columns), _, fail)
-    ->  maplist(shown_cell(Problem), Columns, Values, Shown0),
+    ->  maplist(shown_cell(Problem:names(Table)), Columns, Values, Shown0),
         Shown = [Table|Shown0]
     ;   Shown = Row
     ).
 
-shown_cell(Problem, Column, Value, Shown) :-
-    (   integer(Value), catch(Problem:names(Column, Names), _, fail), nth1(Value, Names, Name)
+shown_cell(NamesOf, Column, Value, Shown) :-
+    (   integer(Value), catch(call(NamesOf, Column, Names), _, fail), nth1(Value, Names, Name)
     ->  Shown = Name
     ;   Shown = Value
     ).

@@ -9,7 +9,7 @@
 - the **language** ([docs/language.md](docs/language.md)), translated into the library's Prolog by [src/ir.pl](src/ir.pl) ([how](docs/library.md#from-a-tablemate-model-to-the-library));
 - 10 problems written by hand in Prolog (`.pl`) as well as in tablemate;
 - scheduling and rostering problems with known outcomes and reference models (`.tm`), and 24 problems in six new domains (assignment, packing, routing, job shop, inventory, facility location), with gold models and a few references so far;
-- 80 problems from published collections (text2zinc, which gathers NL4OPT, MAMO, IndustryOR, NLP4LP, ComplexOR, CSPLib and hakank's; and OptMATH), verbatim, with their optimal value as gold, each re-solved independently ([how](docs/benchmark.md#problems-from-the-collections-december-16));
+- 80 problems from published collections (text2zinc, which gathers NL4OPT, MAMO, IndustryOR, NLP4LP, ComplexOR, CSPLib and hakank's; and OptMATH), verbatim, with their optimal value as gold, each re-solved independently ([how](docs/benchmark.md#the-problems));
 - the **benchmark** ([docs/benchmark.md](docs/benchmark.md)): an LLM writes the model, the harness feeds its errors back, and a judge compares the result with an independent gold model, requirement by requirement;
 - the **playground** (`web/`): write, check and solve a model in an editor, with a request above it and an optional local assistant whose proposals are tested before you apply them.
 
@@ -49,7 +49,8 @@ Earlier experiments are in `experiments/`, which is not versioned.
 |  `bench/verdict.py` |          the plan a model found against gold, whatever its table's shape (for the playground) |
 |  `bench/run.py`, `bench/llm.py` |      the harness: prompt, LLM (Ollama), feedback rounds, report |
 |  `bench/grammar.py`, `bench/test_grammar.py` | tablemate's grammar in GBNF, for `bench.run --grammar`: the LLM can only write what reads; it also checks files against it |
-|  `bench/results/` |            runs (not versioned): per run, `results.csv` (one row of statistics per attempt) and `summary.md`; runs before December 16 are in `experiments/experiment-5/results/` |
+|  `bench/results/` |            runs (not versioned): per run, `results.csv` (one row of statistics per attempt) and `summary.md` |
+|  `bench/experiments/` |        past runs, kept for reference (not versioned) |
 | `pyproject.toml` |        the benchmark's Python dependencies (uv) |
 | `LICENSE`, `THIRD_PARTY.md` | the MIT License, and the third-party material that keeps its own (swipl-wasm, CodeMirror, the fonts, the collections' problem texts) |
 
@@ -111,7 +112,7 @@ checks that the version is above the current one, that its tag is new and that t
 - [docs/language.md](docs/language.md): **the language**, with its idioms. It is self-contained and is what the benchmark gives the LLM, so its examples are invented ones, never the benchmark's problems.
 - [docs/tutorial.md](docs/tutorial.md): every form the translator accepts, need by need (language.md teaches one per idiom).
 - [docs/library.md](docs/library.md): how a tablemate model is translated into Prolog and checked (with its error messages), the Prolog library and the 10 problems written in it by hand, notes on CLP(FD), SICStus and Picat, and the planned API that mirrors the language.
-- [docs/benchmark.md](docs/benchmark.md): the LLM benchmark: reference models, gold, judge, harness, the dev/held-out split, and the results so far.
+- [docs/benchmark.md](docs/benchmark.md): the LLM benchmark: reference models, gold, judge, harness, the dev/held-out split. No result yet.
 
 ## License
 

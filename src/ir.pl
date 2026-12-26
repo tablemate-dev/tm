@@ -2340,8 +2340,12 @@ translated(Declarations, Clauses) :-
     ( Goals = [_, GN2-_|_] -> note(GN2, "there can be only one OBJECTIVE") ; true ),
     findall(clause(objective_text(GText), true, []), member(_-GText, Goals), GoalClauses),
     answer_clauses(Declarations, Ctx, AnswerClauses),
-    findall(clause(names(C, Vs), true, []),
-            ( member(table(_, Columns, _, _), Tables), member(col(C, chosen, names(Vs)), Columns) ),
+    % names/2 (names/3, with the table's name, when there are several tables): for printing a plan
+    findall(clause(Fact, true, []),
+            (   member(table(T, Cols, _, _), Tables),
+                member(col(C, chosen, names(Vs)), Cols),
+                ( Tagged == true -> Fact = names(T, C, Vs) ; Fact = names(C, Vs) )
+            ),
             NameClauses),
     append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses], Clauses).
 

@@ -9,6 +9,7 @@ import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { llmMessages, verdictText, resultText } from "./static/prompts.mjs";
+import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { llmLine } from "./static/about.mjs";
 import { solveWithMiniZinc } from "./static/minizinc.mjs";
 
@@ -269,4 +270,63 @@ test("MiniZinc stops on request", async () => {
     const solving = minizincWith({ "012 goal": ["never"] }).solve(stopper.signal);
     setTimeout(() => stopper.abort(), 10);
     await assert.rejects(solving, { name: "AbortError" });
+});
+
+// The second look, with a stand-in for the assistant (its replies in turn) and for the solver.
+async function looked(replies, reads = () => true) {
+    const model = `# The request.\n\n${TABLE}\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n`, said = [];
+    const say = async (content, kind) => {
+        said.push([kind, content]);
+        const r = replies.shift();
+        return typeof r === "string" ? { content: r } : r;
+    };
+    const test = async (text) => (reads(text) ? { status: "ok" } : { status: "error", error: "line 8: no such column" });
+    return { ...(await secondLook(model, say, test)), said };
+}
+const fenced = (code) => `It misses one.\n\`\`\`\n${code}\`\`\``;
+
+test("the second look keeps a model found right, or sent back as it was", async () => {
+    const right = await looked(["RIGHT"]);
+    assert.equal(right.outcome, "kept");
+    assert.deepEqual(right.said, [["look", LOOK]]);
+    assert.equal((await looked(["It looks fine to me."])).outcome, "kept");
+    assert.equal((await looked([fenced(`${TABLE}\nCONSTRAINT "One."\n  MUSTBE 1 = 1\n`)])).outcome, "kept");
+    assert.ok(saysRight("**RIGHT**.") && !saysRight("RIGHT, but the day is missing"));
+});
+
+test("the second look gives the corrected model, with the request, whole or a few blocks", async () => {
+    const whole = await looked([fenced(`${TABLE}\nCONSTRAINT "Two."\n  MUSTBE 2 = 2\n`)]);
+    assert.equal(whole.outcome, "corrected");
+    assert.match(whole.text, /^# The request\.\n[^]*"Two\."/);
+    assert.doesNotMatch(whole.text, /"One\."/);
+    const part = await looked([fenced('CONSTRAINT "Two."\n  MUSTBE 2 = 2\n')]);
+    assert.match(part.text, /TABLE chores[^]*"One\."[^]*"Two\."/);
+});
+
+test("a correction that does not read gets its errors, twice; then the model stays", async () => {
+    const bad = fenced(`${TABLE}\nCONSTRAINT "Bad."\n  MUSTBE x\n`), good = fenced(`${TABLE}\nCONSTRAINT "Good."\n  MUSTBE 2 = 2\n`);
+    const reads = (text) => !text.includes("Bad.");
+    const fixed = await looked([bad, good], reads);
+    assert.equal(fixed.outcome, "corrected");
+    assert.equal(fixed.said[1][0], "fix");
+    assert.match(fixed.said[1][1], /^Reading your model failed:\n\nin CONSTRAINT Bad\.: no such column/);
+    const never = await looked([bad, bad, bad, good], reads);
+    assert.deepEqual([never.outcome, never.said.length], ["unread", 3]);
+    assert.equal((await looked([{ content: fenced(TABLE), stopped: true }])).outcome, "stopped");
+    assert.match(unread("no table", ""), /no table/);
+});
+
+test("the LLM gets the second look as it is, and later the test of the proposal that stays", () => {
+    const thread = { messages: [
+        { role: "user", content: "write it" },
+        { role: "assistant", content: "model", proposal: {}, test: { status: "ok", plans: "some" } },
+        { role: "user", content: LOOK, auto: "look" },
+        { role: "assistant", content: "RIGHT" },
+        { role: "user", content: "why?" },
+    ] };
+    const out = llmMessages(thread, "L");
+    assert.equal(out[3].content, LOOK);
+    assert.equal(out[5].content, "The test of your proposal:\nThe proposal reads.\n\nwhy?");
+    thread.messages[1].applied = true;
+    assert.equal(llmMessages(thread, "L")[5].content, "why?");
 });

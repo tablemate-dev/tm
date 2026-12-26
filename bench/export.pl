@@ -143,7 +143,16 @@ export(File, Options, _{status: ok, columns: Columns, tables: Tables, names: Nam
     findall(T-Cs, catch(M:columns(T, Cs), _, fail), TablePairs),
     (   TablePairs == [] -> Tables = null ; dict_pairs(Tables, _, TablePairs) ),
     % the names of a chosen column of names, CHOOSE Van IN (Van1, ...): its values number them
-    findall(C-Vs, catch(M:names(C, Vs), _, fail), NamePairs),
+    % (with several tables, names/3 gives each table's)
+    (   TablePairs == []
+    ->  findall(C-Vs, catch(M:names(C, Vs), _, fail), NamePairs)
+    ;   findall(T-TNames,
+                (   member(T-_, TablePairs),
+                    findall(C-Vs, catch(M:names(T, C, Vs), _, fail), TPairs),
+                    dict_pairs(TNames, _, TPairs)
+                ),
+                NamePairs)
+    ),
     dict_pairs(Names, _, NamePairs),
     rows(M, Rows),
     rows_json(Rows, RowsJson),

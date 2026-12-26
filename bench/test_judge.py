@@ -276,10 +276,17 @@ class MiniZincLanguageTest(unittest.TestCase):
             self.assertTrue(J.ok(J.judge(J.problem_of(path), exported)), (path.name, exported))
 
     def test_every_example_of_the_guide_has_a_plan(self):
-        # a block with a solve item is a whole model; the others add to the first example's data
+        # a block with its own data and a solve item is a whole model; the others add to the first
+        # example's data, or, on trucks, to that of the last example with a fee
         blocks = re.findall(r"^```\n(.*?)^```", (J.MZN_MODELS / "guide.md").read_text(), re.S | re.M)
         kiosk = blocks[0].split("% Every shift needs someone.")[0]
-        texts = [b if re.search(r"^solve ", b, re.M) else kiosk + b + "solve satisfy;" for b in blocks]
+        fees = next(b for b in reversed(blocks) if ": fee =" in b).split("\n\n")[0] + "\narray[TRUCK] of var 0..1: used;\n"
+
+        def whole(b):
+            goal = re.search(r"^solve ", b, re.M)
+            data = "" if goal and "var " in b else fees if "TRUCK" in b and "enum " not in b else kiosk
+            return data + b + ("" if goal else "solve satisfy;")
+        texts = [whole(b) for b in blocks]
         self.assertGreater(len(texts), 20)
         for text, exported in zip(texts, self.solved(texts)):
             self.assertEqual((exported.get("answer") or exported).get("status"), "sat", (text, exported))
@@ -389,6 +396,20 @@ class MeaningTest(unittest.TestCase):
         score = judged("facility", "warehouses", ("MUSTBE link.Supplies <= sites[Site = link.Site].Open", "MUSTBE link.Supplies >= 0"))
         self.assertFalse(J.ok(score))
         self.assertIn(2, score["requirements_wrong"])     # and 4: without the link, open sites don't matter
+
+
+class NamesTest(unittest.TestCase):
+    def test_each_table_has_its_own_names(self):
+        from .meaning import rows_of
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.tm"
+            path.write_text("TABLE jobs\n    KNOWN Job IN (J0, J1)\n    UNKNOWN Day IN (Mon, Tue)\n"
+                            "TABLE extra\n    KNOWN Spot IN 1..1\n    UNKNOWN Day IN (Sat, Sun)\n"
+                            'CONSTRAINT "a"\n    MUSTBE extra[Spot = 1].Day = Sun\n')
+            exported = J.export(path)
+        self.assertEqual(exported["names"], {"jobs": {"Day": ["Mon", "Tue"]}, "extra": {"Day": ["Sat", "Sun"]}})
+        rows = rows_of(exported, {"r0": 1, "r1": 2, "r2": 2})
+        self.assertEqual([r.cells for r in rows], [[("Day", "mon")], [("Day", "tue")], [("Day", "sun")]])
 
 
 class VerdictTest(unittest.TestCase):

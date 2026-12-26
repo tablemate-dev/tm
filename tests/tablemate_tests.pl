@@ -246,6 +246,18 @@ ir_plans(Text, Plans) :-
     delete_file(File),
     count_plans(Module, Plans).
 
+% The rows of the first plan of a model in the IR, as printed.
+ir_shown(Text, Shown) :-
+    translation(Text, Prolog),
+    tmp_file_stream(text, File, Stream),
+    write(Stream, Prolog),
+    close(Stream),
+    gensym(ir_shown_, Module),
+    load_files(File, [module(Module)]),
+    delete_file(File),
+    once(plan(Module, Rows)),
+    maplist(tablemate:shown_row(Module), Rows, Shown).
+
 ir_table("TABLE chores\n  KNOWN Chore IN (laundry, dishes, cooking)\n  UNKNOWN Day IN 1..3\n").
 
 ir_model(Constraint, Text) :-
@@ -1137,6 +1149,18 @@ test(chosen_names) :-
                 CONSTRAINT \"requirement 2\"\n  MUSTBE boxes[Box = Lamp].Van <> boxes[Box = Books].Van\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 2.                                % Books in either van, the Lamp in the other
+
+% Each table's names are its own, when a plan is printed: a column of the same name in another
+% table has other names, or numbers.
+test(chosen_names_of_each_table) :-
+    Text = "TABLE jobs\n  KNOWN Job IN (J0, J1)\n  UNKNOWN Day IN (Mon, Tue)\n\c
+            TABLE load\n  KNOWN Day IN 1..2\n  UNKNOWN Who IN DOMAIN(jobs.Job)\n\c
+            TABLE extra\n  KNOWN Spot IN 1..1\n  UNKNOWN Day IN (Sat, Sun)\n\c
+            CONSTRAINT \"requirement 1\"\n  MUSTBE jobs[Job = J0].Day = Mon AND jobs[Job = J1].Day = Tue\n\c
+            CONSTRAINT \"requirement 2\"\n  MUSTBE load[Day = 1].Who = J1 AND load[Day = 2].Who = J0\n\c
+            CONSTRAINT \"requirement 3\"\n  MUSTBE extra[Spot = 1].Day = Sun\n",
+    ir_shown(Text, Rows),
+    Rows == [[jobs, 'J0', 'Mon'], [jobs, 'J1', 'Tue'], [load, 1, 'J1'], [load, 2, 'J0'], [extra, 1, 'Sun']].
 
 test(chosen_names_errors) :-
     vans_model("CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE b.Van = Van4\n", T1),

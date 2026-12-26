@@ -259,7 +259,7 @@ def by_slot(rows, nodes, start, end, stops):
 
 def rows_of(exported, values_by_id):
     columns = exported.get("columns")
-    names = exported.get("names") or {}
+    all_names = names = exported.get("names") or {}
     tables = exported.get("tables")
     shown = exported.get("answer_tables")
     out = []
@@ -268,6 +268,7 @@ def rows_of(exported, values_by_id):
         if tables:                          # several tables: the row starts with its table's name
             table, row = row[0], row[1:]
             columns = tables[table]
+            names = all_names.get(table) or {}      # each table's own
             if shown and table not in shown:
                 continue                    # with an ANSWER, only the tables it names
         for i, cell in enumerate(row):

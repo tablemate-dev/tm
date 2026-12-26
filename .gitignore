@@ -10,6 +10,9 @@ experiments/
 # Benchmark results
 bench/results/
 
+# Past runs of the benchmark, with their replies and notes
+bench/experiments/
+
 # Playground threads (local)
 web/threads/
 

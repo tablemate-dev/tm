@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
-## Unreleased
+## 0.6.0 (2026-12-26)
 
 - New, playground: the assistant takes a second look at a whole model it proposes, once it runs: it checks it against the request, and corrects it or leaves it, before you review it. Stop skips it. In a trial on gemma4:12b's saved models it corrected about half of the wrong ones, and spoilt 1 of 60 right ones.
 - Fixed: with several tables, a plan could show wrong names. Only the names of the first table with an `UNKNOWN` column were kept, and they were used for every column of that name: a chosen name in another table was printed as its number, or as another table's name, and so was a known number (`Day` 1 as `Mon`). The solver's choices were right, and only their names wrong; the benchmark's judge read the same names, but no saved run was judged by them. A translated model with several tables now has `names(Table, Column, Names)`.

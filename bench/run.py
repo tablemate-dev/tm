@@ -5,6 +5,7 @@
     python -m bench.run --models reference                the references: checks the harness
     python -m bench.run --solver minizinc ...             the models solved by HiGHS, not CLP(FD)
     python -m bench.run --language minizinc ...           the LLM writes MiniZinc instead: the rival
+    python -m bench.run --task full --grammar ...         the replies follow tablemate's grammar (bench/grammar.py)
     python -m bench.run --report bench/results/RUN        the summary table of a run
 
 The protocol: gemma4:12b through Ollama, thinking off; a prompt with the language (the same text
@@ -31,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import gold as G
+from . import grammar as Grammar
 from . import judge as J
 from . import llm as LLM
 
@@ -235,7 +237,7 @@ def read_results(out):
 
 
 def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None, solver="clpfd",
-        language="tablemate", keep=False):
+        language="tablemate", keep=False, grammar=False):
     out.mkdir(parents=True, exist_ok=True)
     problems = [p for d in domains for p in G.load_all(d, ids)]
     if split:
@@ -245,7 +247,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
     if language == "minizinc":                         # judged by the optimal value only
         problems = [p for p in problems if isinstance(p, G.AnswerProblem)]
     config = (f"models {' '.join(models)}; language {language}; task {task}; domains {' '.join(domains)}; problems {' '.join(ids or ['all'])}; "
-              f"split {split or 'both'}; trials {trials}; rounds {rounds}; solver {solver}; thinking {'on' if think else 'off'}; "
+              f"split {split or 'both'}; trials {trials}; rounds {rounds}; solver {solver}; grammar {'on' if grammar else 'off'}; thinking {'on' if think else 'off'}; "
               f"started {datetime.now().isoformat(timespec='seconds')}")
     (out / "config.txt").write_text(config + "\n")
     results = out / "results.csv"
@@ -255,6 +257,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
     referenced = [p for p in problems if reference_path(p, language).exists()]
     total = sum(len(referenced if m == "reference" else problems) for m in models) * trials
     done = 0
+    rules = Grammar.grammar() if grammar else None
     for model in models:
         if model != "reference":
             LLM.Ollama(model, think=think).warm_up()
@@ -263,7 +266,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
                 if model == "reference":
                     client = LLM.Scripted(lambda messages, p=p: reference_reply(p, task, language), model="reference")
                 else:
-                    client = LLM.Ollama(model, seed=trial, think=think)
+                    client = LLM.Ollama(model, seed=trial, think=think, grammar=rules)
                 kept = keep and split_of(p.domain, p.id) == "dev"
                 record = attempt(client, p, task, rounds, solver, language,
                                  out / "replies" / f"{model.replace(':', '-').replace('/', '-')}-{p.domain}-{p.id}-{trial}.md" if kept else None)
@@ -319,6 +322,7 @@ def main(argv=None):
     ap.add_argument("--think", choices=["on", "off"], default="off")
     ap.add_argument("--solver", choices=J.SOLVERS,
                     help="what answers the models: CLP(FD), the default, or HiGHS through MiniZinc, the only one for --language minizinc")
+    ap.add_argument("--grammar", action="store_true", help="the LLM can only write what tablemate's grammar accepts; for the full task")
     ap.add_argument("--keep", action="store_true", help="keep the replies and the errors sent back, for the dev problems")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--report", type=Path)
@@ -330,11 +334,13 @@ def main(argv=None):
         ap.error("--language minizinc has the full task and the minizinc solver only")
     task = args.task or ("full" if args.language == "minizinc" else "constraints")
     solver = args.solver or ("minizinc" if args.language == "minizinc" else "clpfd")
+    if args.grammar and (args.language != "tablemate" or task != "full"):
+        ap.error("--grammar is for whole models in tablemate: --task full")
     if J.missing(solver):
         ap.error(J.missing(solver))
     out = args.out or RESULTS / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     run(args.models, task, args.domains, args.problems, args.trials, args.rounds, out, think=args.think == "on",
-        split=args.split, solver=solver, language=args.language, keep=args.keep)
+        split=args.split, solver=solver, language=args.language, keep=args.keep, grammar=args.grammar)
     print(f"results in {out}")
     return 0
 

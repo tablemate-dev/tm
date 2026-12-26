@@ -36,6 +36,38 @@ solve minimize sum(s in SHIFT)(works[Vera, s]);
 
 The array `works` has one variable for each person and shift: 12 variables. Each stands for a **possibility** ("Vera works MonAM"), and the solver decides whether it happens. The facts about a shift, its day and its part, are arrays indexed by the shift.
 
+## From the request to the model
+
+Choosing the variables right is the hard part: the constraints follow from them. Go through these steps, in this order, before writing.
+
+**1. What does the plan say?** Complete the sentence "a plan says, for each ..., ...". The "for each" is the index set of an array, what is decided is its `var`.
+
+| a plan says | the variables |
+|---|---|
+| for each thing, the one place, day or amount it gets | one per thing: `array[PARCEL] of var TRUCK: truck`, or `array[TASK] of var 1..7: day`, or `array[PRODUCT] of var 0..60: amount` |
+| for each pair, whether it happens (a person works several shifts, a guest may get no room) | one per pair: `array[PERSON, SHIFT] of var 0..1: works` |
+| for each position, what comes there (a route, a queue) | one per position: `array[1..3] of var SHOP: stop` |
+| for each period, how much is made and how much is left | two per period: `array[MONTH] of var 0..60: made`, `array[MONTH] of var 0..40: left` |
+| a few numbers of different kinds, each with limits of its own | `var 0..40: tables`, `var -10..30: heat` |
+
+Decide each thing **once**. If each task has a variable for its day, there is no second array where each day has a variable for its task. A variable always gets a value: when a thing may get none, use one 0..1 variable per pair.
+
+**2. What is known?** Each fact is an array indexed by the thing it is about: `array[PARCEL] of int: kg = [30, 8]`. A fact about a pair (a cost for each person and job, a distance) is a table indexed by both, and is looked up: `cost[person[j], j]`.
+
+**3. Everything else is calculated.** Whether a truck is used, how many people are missing, the total cost: these follow from what is decided. Write them as expressions, where they are needed, even when the request calls them variables ("a binary variable says whether the truck is used"). **A `var` is free**: the solver gives it whatever value makes the goal best, unless a `constraint` ties it to the rest. So an array `used` of `var 0..1` that no constraint ties to the parcels is 0 everywhere, and the trucks cost nothing.
+```
+% Pay the fee of each truck that carries a parcel: calculated from where the parcels go.
+solve minimize sum(t in TRUCK)(fee[t] * (exists(p in PARCEL)(truck[p] = t)));
+```
+If you do declare such a variable, tie it with an `=`, for every element:
+```
+constraint forall(t in TRUCK)(used[t] = bool2int(exists(p in PARCEL)(truck[p] = t)));
+```
+
+**4. What must hold?** Each requirement becomes a `constraint`. Leave one out, with a comment that says why, only when **no choice of values could break the requirement** (each parcel has one variable `truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `constraint`. Write also what the request takes for granted: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
+
+**5. Check it as the solver would.** The solver looks for the cheapest plan that breaks no constraint, however absurd. What is it? If nothing done at all, or everything at the same time, or a cost of 0 passes, a requirement or a tie of step 3 is missing. If two requirements can't both hold (the demand must be met, and a missing person costs 100), the softer one is a cost, not a `constraint`.
+
 ## Items
 
 A model is a sequence of items, each ending with a semicolon. Their order doesn't matter, nor do line breaks and indentation. Comments start with `%`.
@@ -169,6 +201,17 @@ solve minimize sum(s in SITE)(cost[s] * open[s]);
 ```
 The same for a choice that each thing makes from a list of its own: `constraint forall(p in PERSON)(car[p] in likes[p]);`.
 
+The other way round, the elements whose set holds a value: test the set after `where`.
+```
+enum TOPIC = {law, tax, audit};
+enum COURSE = {Basics, Plus, Full};
+array[COURSE] of set of TOPIC: topics = [{law, tax}, {tax, audit}, {law, tax, audit}];
+array[COURSE] of var 0..1: taken;
+
+% Every topic is in at least one course that is taken.
+constraint forall(t in TOPIC)(sum(c in COURSE where t in topics[c])(taken[c]) >= 1);
+```
+
 **At most one, or none.** A variable always gets a value. When a thing may be left out ("at most one", "as many as possible", "may be rejected"), don't choose its partner: choose whether each pair happens, and forbid the pairs that aren't allowed.
 ```
 enum GUEST = {Ann, Bob, Cy};
@@ -187,6 +230,15 @@ constraint forall(r in ROOM)(sum(g in GUEST)(stays[g, r]) <= 1);
 
 % As many guests as possible get a room.
 solve maximize sum(g in GUEST, r in ROOM)(stays[g, r]);
+```
+
+**A shortage that costs.** When the request puts a price on what is missing, falling short is allowed: count it in the goal, and don't require the full number.
+```
+array[SHIFT] of int: need = [2, 1, 1, 2];
+
+% Each person missing from a shift costs 50, each shift worked 8.
+solve minimize sum(s in SHIFT)(50 * max(0, need[s] - sum(p in PERSON)(works[p, s])))
+             + 8 * sum(p in PERSON, s in SHIFT)(works[p, s]);
 ```
 
 **Different numbers for different groups.** One constraint for each number, or an array with a number for each element.
@@ -263,6 +315,39 @@ constraint all_different([day[t] | t in TASK]);
 solve minimize day[Pack];
 ```
 
+**One at a time, in an order to choose.** Of two things that share a room or a machine, one ends before the other starts: an `\/` with both orders. A condition for each order, `start[a] < start[b] -> ...`, isn't enough: both could start at the same time.
+```
+enum TALK = {Opening, Demo, Panel};
+array[TALK] of int: minutes = [40, 20, 30];
+array[TALK] of var 0..120: start;
+
+% The talks share one room.
+constraint forall(a, b in TALK where a < b)(
+    start[a] + minutes[a] <= start[b] \/ start[b] + minutes[b] <= start[a]);
+
+% End as early as possible.
+solve minimize max(t in TALK)(start[t] + minutes[t]);
+```
+
+**What is left from one period to the next.** One variable per period for what is made and one for what is left; a constraint ties each period to the one before, and the first to the start.
+```
+set of int: MONTH = 1..3;
+array[MONTH] of int: need = [30, 50, 20];
+array[MONTH] of int: price = [5, 7, 9];
+array[MONTH] of var 0..60: made;
+array[MONTH] of var 0..40: left;
+
+% The need of each month is met; 10 are there at the start.
+constraint left[1] = 10 + made[1] - need[1];
+constraint forall(m in 2..3)(left[m] = left[m - 1] + made[m] - need[m]);
+
+% Nothing is left at the end.
+constraint left[3] = 0;
+
+% Each piece costs its month's price, and 2 for each month it is kept.
+solve minimize sum(m in MONTH)(price[m] * made[m] + 2 * left[m]);
+```
+
 **Things put in places, by name.** One variable per thing: the place it goes in. The total of a place adds up the things that are in it.
 ```
 enum PARCEL = {Desk, Chair, Shelf};
@@ -323,6 +408,19 @@ constraint forall(p in PARCEL)(hired[truck[p]] = 1 /\ kg[p] <= size[truck[p]]);
 solve minimize sum(t in TRUCK)(price[t] * hired[t]);
 ```
 
+**A cost for each thing and place, and what a place costs.** The costs are a table indexed by both, looked up with the choice. Whether a place is used follows from the choices: calculate it. A separate variable for it that no constraint ties to them is free, and the solver makes it 0.
+```
+enum PARCEL = {Desk, Chair, Shelf};
+enum TRUCK = {Small, Big};
+array[PARCEL, TRUCK] of int: cost = [| 9, 6 | 3, 4 | 5, 5 |];
+array[TRUCK] of int: fee = [40, 70];
+array[PARCEL] of var TRUCK: truck;
+
+% Pay for each parcel on its truck, and the fee of the trucks that carry a parcel.
+solve minimize sum(p in PARCEL)(cost[p, truck[p]])
+             + sum(t in TRUCK)(fee[t] * (exists(p in PARCEL)(truck[p] = t)));
+```
+
 **A route: stops in order.** One variable per stop, in order: the place visited there. The distances are a table indexed by two places. The length is the sum of the legs between consecutive stops.
 
 > A van leaves the Yard, visits three shops, Baker, Smith and Cook, and comes back to the Yard. Distances in km: Yard-Baker 5, Yard-Smith 1, Yard-Cook 3, Baker-Smith 2, Baker-Cook 4, Smith-Cook 3, the same both ways.
@@ -378,10 +476,8 @@ constraint total <= 6;
 | `constraint minimize cost;` | `solve minimize cost;` |
 | two `solve` items | one, with the two goals added up or weighed |
 
-## Designing the model
+## Names and numbers
 
-- Start from what the request asks to decide. One variable for each thing to place, date or choose, as many as the request names: five parcels, five variables. What the request already fixes is a parameter, or a constraint.
-- When each thing goes to exactly one place, one variable per thing (`array[PARCEL] of var TRUCK`) already says so. When it may go to several, or to none, use one 0..1 variable per pair.
 - Give each kind of thing (people, shifts, trucks) an enum or a range of numbers, and each fact about it (a role, a weight, a price) an array indexed by it.
 - Split names into the parts the requirements talk about: a shift `MonAM` has a `day`, 1, and a `part`, `am`, so that "mornings" is `part[s] = am` and "the next day" is `day[t] = day[s] + 1`.
 - Number what has an order (days, weeks, slots) with `1..n` rather than an enum, so that `+ 1` and `<` work on it.

@@ -37,6 +37,39 @@ OBJECTIVE "As few shifts as possible for Vera."
 
 The table has one row for each person and shift: 12 rows. A row is a **possibility** ("Vera works MonAM"), and the solver decides whether it happens: `Works` is 1 if it does, 0 if not. The rows are not the assignments; the assignments are the rows whose `Works` the solver sets to 1.
 
+## From the request to the model
+
+Writing the tables right is the hard part: the statements follow from them. Go through these steps, in this order, before writing.
+
+**1. What does the plan say?** Complete the sentence "a plan says, for each ..., ...". That is the `ANSWER` table: its rows are the "for each", its `UNKNOWN` column is what is decided.
+
+| a plan says | the table |
+|---|---|
+| for each thing, the one place, day or amount it gets | a row per thing: `KNOWN Parcel IN (...)`, `UNKNOWN Truck IN (Small, Big)`, or `UNKNOWN Day IN 1..7`, or `UNKNOWN Amount IN 0..60` |
+| for each pair, whether it happens (a person works several shifts, a guest may get no room) | a row per pair: `KNOWN Person IN (...)`, `KNOWN Shift IN (...)`, `UNKNOWN Works IN 0..1` |
+| for each position, what comes there (a route, a queue) | a row per position: `KNOWN Stop IN 1..3`, `UNKNOWN Shop IN (...)` |
+| for each period, how much is made and how much is left | a row per period: `KNOWN Month IN 1..3`, `UNKNOWN Made IN 0..60`, `UNKNOWN Left IN 0..40` |
+| a few numbers of different kinds, each with limits of its own | one row, with no `KNOWN` column: `TABLE plan`, `UNKNOWN Tables IN 0..40`, `UNKNOWN Heat IN -10..30`; use them as `plan.Tables`, `plan.Heat` |
+
+Decide each thing **once**. If each task has a chosen `Day`, there is no second table where each day has a chosen task. A row always gets a value: when a thing may get none, use a row per pair.
+
+**2. What is known?** Each fact goes with the thing it is about, in one tuple: `KNOWN (Parcel, Kg) IN ((Desk, 30), (Chair, 8))`. Two separate columns, `KNOWN Parcel IN (Desk, Chair)` and `KNOWN Kg IN (30, 8)`, are every combination: 4 rows, and a Desk of 8 kg. A fact about a pair (a cost for each person and job, a distance) goes in a table of its own, with a row for each pair, and is looked up: `costs[Person = p.Person, Job = p.Job].Cost`. Don't put the costs of a thing in a list, by position.
+
+**3. Everything else is calculated.** Whether a truck is used, how many people are missing, the total cost: these follow from what is decided. Write them as expressions, where they are needed, even when the request calls them variables ("a binary variable says whether the truck is used"). **An `UNKNOWN` column is free**: the solver gives it whatever value makes the goal best, unless a `MUSTBE` ties it to the rest. So a column `Used IN 0..1` that no statement ties to the parcels is 0 in every row, and the trucks cost nothing.
+```
+# Pay the fee of each truck that carries a parcel: calculated from where the parcels go.
+MINIMIZE SUM(t.Fee * (COUNT(parcels[Truck = t.Truck]) > 0) FOR t IN trucks)
+```
+If you do declare such a column, tie it with an `=`, for every row:
+```
+FOREACH t IN trucks
+MUSTBE t.Used = (COUNT(parcels[Truck = t.Truck]) > 0)
+```
+
+**4. What must hold?** Each requirement becomes a `MUSTBE`. Leave a block without statements only when **no choice of values could break the requirement** (each parcel has one row and one `Truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `MUSTBE`. But don't state what the rows already say: `MUSTBE COUNT(parcels[Parcel = p]) = 1` has nothing to choose, and is an error. Write also what the request takes for granted, in the block it belongs to: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
+
+**5. Check it as the solver would.** The solver looks for the cheapest plan that breaks no statement, however absurd. What is it? If nothing done at all, or everything at the same time, or a cost of 0 passes, a requirement or a tie of step 3 is missing. If two requirements can't both hold (the demand must be met, and a missing person costs 100), the softer one is a cost, not a `MUSTBE`.
+
 ## Blocks
 
 A model is a sequence of blocks, each starting with its keyword and ending at the next one. Line breaks and indentation don't matter. Keywords are in capitals; comments start with `#`.
@@ -59,12 +92,12 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
-| `CONSTRAINT "exact requirement text"` | a requirement, followed by statements; none if the tables or the objective already cover it |
+| `CONSTRAINT "exact requirement text"` | a requirement, followed by statements; none only if no choice of values could break it |
 | `OBJECTIVE "exact goal text"` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
 
 Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`.
 
-Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. When the tables or the objective already cover a requirement (each box has one row and one van, so it goes in exactly one van), its block has no statements, only a comment that says why, `# each box has one row, and its Van is one van`; or leave the block out.
+Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. A block for a requirement that the tables make impossible to break has no statements, only a comment that says why, `# each box has one row, and its Van is one van`; or leave the block out.
 
 ## Lookups
 
@@ -122,31 +155,25 @@ A lookup inside an aggregate may test unknown columns: the row then counts only 
 
 ## Idioms
 
-Write each requirement's exact text in its `CONSTRAINT` line, and check that every condition in it (who, which shifts, how many) is in the block, and nothing from another requirement.
+Write each requirement's exact text in its `CONSTRAINT` line, and check that every condition in it (who, which shifts, how many) is in the block, and nothing from another requirement. Name each row after what it stands for (`wyn`, `late`, `parcel`), with a short name of its own inside an aggregate (`x`).
 
-Name each row after what it stands for (`wyn`, `late`, `review`), not `r`: the name keeps the requirement's subject in view. Inside an aggregate, use a short name of its own (`x`), different from the names around it.
+### Yes or no for each pair
 
-**One person, one shift.** Look the row up, and constrain it.
+**One row, some rows, "only".** Look up one row and constrain it; or pick the rows in a `FOREACH`, with every word of the requirement in the lookup. "Only" some means that the others are 0.
 ```
 # Zed must work Monday morning.
 MUSTBE rota[Person = Zed, Shift = MonAM].Works = 1
-```
 
-**A requirement on some rows.** Pick them in the lookup of a `FOREACH`, then constrain their chosen column. Keep every word of the requirement in the lookup: here, both the person and the day.
-```
 # Wyn can't work on Tuesday.
 FOREACH wyn IN rota[Person = Wyn, Day = 2]
 MUSTBE wyn.Works = 0
-```
 
-**"Only".** A person who only works some shifts doesn't work the others: pick the others, and set them to 0.
-```
 # Zed only works mornings.
 FOREACH zed IN rota[Person = Zed, Part <> am]
 MUSTBE zed.Works = 0
 ```
 
-**How many, per group.** Loop over the groups' values with `DOMAIN`, and `COUNT` the rows of each group that are chosen.
+**How many, per group.** Loop over the groups' values with `DOMAIN`, and `COUNT` the rows of each group that are chosen. A kind of thing goes in the lookup.
 ```
 # Every afternoon shift needs two people.
 FOREACH s IN DOMAIN(rota[Part = pm].Shift)
@@ -156,32 +183,38 @@ MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 FOREACH p IN DOMAIN(rota.Person)
 FOREACH d IN DOMAIN(rota.Day)
 MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
-```
 
-**Someone of a kind, per group.** The kind goes in the lookup.
-```
 # Every shift needs Vera or Zed.
 FOREACH s IN DOMAIN(rota.Shift)
 MUSTBE COUNT(rota[Shift = s, Person IN (Vera, Zed), Works = 1]) >= 1
+
+# Monday morning needs more people than Monday afternoon.
+MUSTBE COUNT(rota[Shift = MonAM, Works = 1]) > COUNT(rota[Shift = MonPM, Works = 1])
 ```
 
-**The same sentence for many things.** When the request repeats a sentence with other names and numbers ("Area 1 needs 2 of the sites A, B and C. Area 2 needs 1 of the sites B and D. ..."), those are data: give them a table of their own, with no `UNKNOWN` column, and write the requirement once, in a loop over its rows.
+**Two rows together.** Put both in one lookup and count them; or loop over one, look the other up, and relate them.
 ```
-TABLE sites
-    KNOWN   (Site, Cost) IN ((A, 4), (B, 2), (C, 3), (D, 5))
-    UNKNOWN Open         IN 0..1
+# Vera and Wyn never work the same shift.
+FOREACH s IN DOMAIN(rota.Shift)
+MUSTBE COUNT(rota[Person IN (Vera, Wyn), Shift = s, Works = 1]) <= 1
 
-# One row per area: how many sites it needs, and which ones can serve it.
-TABLE areas
-    KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B, D)))
+# Vera and Wyn always work together.
+FOREACH vera IN rota[Person = Vera]
+MUSTBE vera.Works = rota[Person = Wyn, Shift = vera.Shift].Works
 
-# Each area is served by as many of its sites as it needs.
-FOREACH a IN areas
-MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
+# Nobody works the Monday afternoon and then the Tuesday morning.
+FOREACH p IN DOMAIN(rota.Person)
+MUSTBE COUNT(rota[Person = p, Shift IN (MonPM, TueAM), Works = 1]) <= 1
 ```
-The same for a choice that each thing makes from a list of its own: `FOREACH p IN people`, `MUSTBE p.Car IN p.Likes`.
 
-**At most one, or none.** A row always gets a value of its `UNKNOWN` column. When a thing may be left out ("at most one", "as many as possible", "may be rejected"), don't choose its partner: make a table with one row per pair that is allowed, and choose whether each pair happens.
+**The next day, every day.** Give the table a numbered column, and look the next row up with `+ 1`. Leave out the rows that have no next one: a lookup used as one value needs exactly one row.
+```
+# Nobody works an afternoon and then the next morning.
+FOREACH late IN rota[Part = pm, Day < 2]
+MUSTBE rota[Person = late.Person, Day = late.Day + 1, Part = am].Works = 0 WHENEVER late.Works = 1
+```
+
+**Only the allowed pairs, and maybe none.** One row per pair that is allowed; the others don't exist. "At most one" is `<= 1`; if each must get one, `= 1`.
 ```
 # One row per guest and room they like.
 TABLE stays
@@ -200,68 +233,85 @@ MUSTBE COUNT(stays[Room = r, Happens = 1]) <= 1
 MAXIMIZE COUNT(stays[Happens = 1])
 ```
 
-**Different numbers for different groups.** Loop over the groups that share a number.
+**A shortage that costs.** When the request puts a price on what is missing, falling short is allowed: count it in the goal, and don't require the full number.
 ```
-# Monday shifts need two people, the others one.
-FOREACH s IN (MonAM, MonPM)
-MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 2
+TABLE needs
+    KNOWN (Shift, Need) IN ((MonAM, 2), (MonPM, 1), (TueAM, 1), (TuePM, 2))
 
-FOREACH s IN DOMAIN(rota.Shift)
-MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 1
-```
-(Two independent loops: two `CONSTRAINT` blocks with the same quoted text.)
-
-**One group's total.** A single `COUNT` of a lookup (or a `SUM`, of hours or weights), a number to compare; `LOCAL` can name it.
-```
-# Monday morning needs more people than Monday afternoon.
-MUSTBE COUNT(rota[Shift = MonAM, Works = 1]) > COUNT(rota[Shift = MonPM, Works = 1])
-
-# Vera works at least once.
-MUSTBE COUNT(rota[Person = Vera, Works = 1]) >= 1
+# Each person missing from a shift costs 50, each shift worked 8.
+MINIMIZE SUM(50 * MAX(0, n.Need - COUNT(rota[Shift = n.Shift, Works = 1])) FOR n IN needs)
+       + 8 * COUNT(rota[Works = 1])
 ```
 
-**Only some rows.** Pick the others in the lookup, and say that none of them is chosen. For "every one", say that none is left out.
-```
-# Vera only works mornings.
-MUSTBE COUNT(rota[Person = Vera, Part <> am, Works = 1]) = 0
+**Balance.** Minimize the largest total: `MINIMIZE MAX(COUNT(rota[Person = p, Works = 1]) FOR p IN DOMAIN(rota.Person))`.
 
-# Zed works every Tuesday shift.
-MUSTBE COUNT(rota[Person = Zed, Day = 2, Works = 0]) = 0
-```
+### One place for each thing
 
-**Two rows together.** Put both in one lookup and count them; or loop over one, look the other up, and relate them.
+**Totals per place, and what a place costs.** A table for the things, with their choice, and a table for the places, with what is known about them. A total per place looks the place up; a thing's place is looked up through its choice.
 ```
-# Vera and Wyn never work the same shift.
-FOREACH s IN DOMAIN(rota.Shift)
-MUSTBE COUNT(rota[Person IN (Vera, Wyn), Shift = s, Works = 1]) <= 1
+TABLE parcels
+    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
+    UNKNOWN Truck        IN (Small, Big)
 
-# Vera and Wyn always work together.
-FOREACH vera IN rota[Person = Vera]
-MUSTBE vera.Works = rota[Person = Wyn, Shift = vera.Shift].Works
-```
+TABLE trucks
+    KNOWN (Truck, Size, Fee) IN ((Small, 25, 40), (Big, 60, 70))
 
-**Not both of two shifts.** Put the two shifts in one lookup, and allow at most one of them; "and then" between two named shifts adds nothing.
-```
-# Nobody works the Monday afternoon and then the Tuesday morning.
-FOREACH p IN DOMAIN(rota.Person)
-MUSTBE COUNT(rota[Person = p, Shift IN (MonPM, TueAM), Works = 1]) <= 1
-```
+# A truck carries at most its size.
+FOREACH t IN trucks
+MUSTBE SUM(parcels[Truck = t.Truck].Kg) <= t.Size
 
-**The next day, every day.** When the rule repeats for every day, give the table a numbered column, and look the next row up with `+ 1`. Leave out the rows that have no next one: a lookup used as one value needs exactly one row.
-```
-# Nobody works an afternoon and then the next morning.
-FOREACH late IN rota[Part = pm, Day < 2]
-MUSTBE rota[Person = late.Person, Day = late.Day + 1, Part = am].Works = 0 WHENEVER late.Works = 1
+# The Desk goes in the Big truck.
+MUSTBE parcels[Parcel = Desk].Truck = Big
+
+# A parcel on the Small truck weighs at most 25 kg.
+FOREACH p IN parcels
+MUSTBE p.Kg <= 25 WHENEVER p.Truck = Small
+
+# Pay for the trucks that carry a parcel.
+MINIMIZE SUM(t.Fee * (COUNT(parcels[Truck = t.Truck]) > 0) FOR t IN trucks)
+
+# As few trucks as possible.
+MINIMIZE COUNT(COUNT(parcels[Truck = t.Truck]) > 0 FOR t IN trucks)
 ```
 
-**Balance.** Spread the work as evenly as possible: minimize the largest total.
+**A cost for each thing and place.** One row per pair, looked up with the choice.
 ```
-MINIMIZE MAX(COUNT(rota[Person = p, Works = 1]) FOR p IN DOMAIN(rota.Person))
+TABLE costs
+    KNOWN (Parcel, Truck, Cost) IN ((Desk, Small, 9), (Desk, Big, 6), (Chair, Small, 3),
+                                    (Chair, Big, 4), (Shelf, Small, 5), (Shelf, Big, 5))
+
+MINIMIZE SUM(costs[Parcel = p.Parcel, Truck = p.Truck].Cost FOR p IN parcels)
 ```
 
-**Order and dates, when the chosen column is a time.** With a table of tasks and a chosen `Day`:
+**Lists that go with things.** When the request repeats a sentence with other names and numbers ("Area 1 needs 2 of the sites A, B and C. Area 2 needs 1 of the sites B and D. ..."), those are data: a table with a list in a cell, and the requirement once, in a loop. A list goes after `IN`, never before it.
 ```
-# The draft is reviewed before it is printed, and printed on a different day from the layout.
+TABLE sites
+    KNOWN   (Site, Cost) IN ((A, 4), (B, 2), (C, 3), (D, 5))
+    UNKNOWN Open         IN 0..1
+
+TABLE areas
+    KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B, D)))
+
+# Each area is served by as many of its sites as it needs.
+FOREACH a IN areas
+MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
+```
+The other way round, the rows whose list holds a value: write the value first, in a condition. `DOMAIN` of a column of lists is all the values in them.
+```
+TABLE courses
+    KNOWN   (Course, Topics) IN ((Basics, (law, tax)), (Plus, (tax, audit)), (Full, (law, tax, audit)))
+    UNKNOWN Taken            IN 0..1
+
+# Every topic is in at least one course that is taken.
+FOREACH t IN DOMAIN(courses.Topics)
+MUSTBE COUNT(t IN x.Topics AND x.Taken = 1 FOR x IN courses) >= 1
+```
+
+### Times and order
+
+**Dates.** One row per task, with a chosen `Day`.
+```
+# The review comes before the print, and the print is on a different day from the layout.
 MUSTBE tasks[Task = Review].Day < tasks[Task = Print].Day AND tasks[Task = Print].Day <> tasks[Task = Layout].Day
 
 # At most two tasks a day.
@@ -272,62 +322,46 @@ MUSTBE COUNT(tasks[Day = d]) <= 2
 MUSTBE ALLDIFFERENT(tasks.Day)
 ```
 
-**Things put in places, by name.** One row per thing, and the place it goes in as a chosen name; a total per place looks the place up.
+**One at a time, in an order to choose.** Of two things that share a room or a machine, one ends before the other starts: an `OR` with both orders. A condition for each order, `WHENEVER a.Start < b.Start`, isn't enough: both could start at the same time.
 ```
-TABLE parcels
-    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
-    UNKNOWN Truck        IN (Small, Big)
+TABLE talks
+    KNOWN   (Talk, Minutes) IN ((Opening, 40), (Demo, 20), (Panel, 30))
+    UNKNOWN Start           IN 0..120
 
-# A truck carries at most 40 kg.
-FOREACH t IN DOMAIN(parcels.Truck)
-MUSTBE SUM(parcels[Truck = t].Kg) <= 40
+# The talks share one room.
+FOREACH a IN talks
+FOREACH b IN talks[Talk <> a.Talk]
+MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
-# The Desk goes in the Big truck.
-MUSTBE parcels[Parcel = Desk].Truck = Big
-```
-
-**Only when a choice is made.** Write the requirement, then the condition on chosen values after `WHENEVER`. Use it only for a real condition: a `MUSTBE` without it holds always.
-```
-# Whenever Vera works a morning, she also works that afternoon.
-FOREACH morning IN rota[Person = Vera, Part = am]
-MUSTBE rota[Person = Vera, Day = morning.Day, Part = pm].Works = 1 WHENEVER morning.Works = 1
-
-# A parcel on the Small truck weighs at most 25 kg.
-FOREACH p IN parcels
-MUSTBE p.Kg <= 25 WHENEVER p.Truck = Small
+# End as early as possible.
+MINIMIZE MAX(x.Start + x.Minutes FOR x IN talks)
 ```
 
-**How many groups meet a condition** ("as few trucks as possible": the trucks with any load). Count with a condition.
-```
-# Use as few trucks as possible.
-MINIMIZE COUNT(SUM(parcels[Truck = t].Kg) > 0 FOR t IN DOMAIN(parcels.Truck))
-```
-
-**A cost only past a limit** (early or late, over or under). `MAX(0, ...)` is the amount past it, and 0 on the other side: no condition needed. Put each row's rates in its table.
+**A cost only past a limit** (early or late, over or under). `MAX(0, ...)` is the amount past it, and 0 on the other side; at one rate either way, `ABS(x.Day - x.Due)`.
 ```
 TABLE tasks
     KNOWN   (Task, Due, EarlyCost, LateCost) IN ((Review, 3, 1, 5), (Print, 5, 2, 9))
     UNKNOWN Day IN 1..7
 
-# Each day early costs EarlyCost, each day late LateCost.
 MINIMIZE SUM(x.EarlyCost * MAX(0, x.Due - x.Day) + x.LateCost * MAX(0, x.Day - x.Due) FOR x IN tasks)
 ```
-The distance either way, at one rate, is `ABS(x.Day - x.Due)`: `MINIMIZE SUM(ABS(x.Day - x.Due) FOR x IN tasks)`.
 
-**Two kinds of thing, two tables.** When something is known or decided about a thing on its own (a truck's size, whether a site is open), give that thing a table of its own, and look its row up through the choice that points to it.
+**What is left from one period to the next.** One row per period; one statement ties each period to the one before, and the first to the start.
 ```
-TABLE parcels
-    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
-    UNKNOWN Truck        IN (Small, Big)
+TABLE months
+    KNOWN   (Month, Need, Price) IN ((1, 30, 5), (2, 50, 7), (3, 20, 9))
+    UNKNOWN Made                 IN 0..60
+    UNKNOWN Left                 IN 0..40
 
-TABLE trucks
-    KNOWN   (Truck, Size) IN ((Small, 25), (Big, 60))
-    UNKNOWN Hired         IN 0..1
+# The need of each month is met; 10 are there at the start.
+FOREACH m IN months
+MUSTBE m.Left = (IF m.Month = 1 THEN 10 ELSE months[Month = m.Month - 1].Left) + m.Made - m.Need
 
-# A parcel only goes on a hired truck, and fits in it.
-FOREACH p IN parcels
-LOCAL truck = trucks[Truck = p.Truck]
-MUSTBE truck.Hired = 1 AND p.Kg <= truck.Size
+# Nothing is left at the end.
+MUSTBE months[Month = 3].Left = 0
+
+# Each piece costs its month's price, and 2 for each month it is kept.
+MINIMIZE SUM(x.Price * x.Made + 2 * x.Left FOR x IN months)
 ```
 
 **A route: stops in order.** One row per stop, in order, with the place chosen for it; data that goes with pairs of places (distances) in a table of its own, with no `UNKNOWN` column, and a second one with both directions, built from it with `ROWS`. The length is the sum of the legs between consecutive stops; "before" compares the stops at which two places are.
@@ -370,42 +404,25 @@ OBJECTIVE "The shortest route."
            + legs[From = stops[Stop = 3].Shop, To = Yard].Km
 ```
 
-**A value no table has.** When a piece needs a value that no table has (hiring as few trucks as possible needs how many trucks are hired), write it where it is needed, or name it with a `GLOBAL` when several blocks need it. A `GLOBAL` only names a value; what the request asks for goes in a `CONSTRAINT`.
-```
-# The trucks that carry a parcel.
-GLOBAL hired = COUNT(COUNT(parcels[Truck = t]) > 0 FOR t IN DOMAIN(parcels.Truck))
+### Names and numbers
 
-OBJECTIVE "Hire as few trucks as possible."
-    MINIMIZE hired
-```
+- Keep the request's own names for things (`MonAM`, `Review`), in one word: "Facility 1" is `Facility1`. When the request counts from 0, so do the names and numbers: six places numbered from 0 are `0..5`, not `1..6`.
+- Split names into the parts the requirements talk about, as known columns that go together: `(MonAM, 1, am)` in rows `(Shift, Day, Part)`, so that "mornings" is `Part = am` and "the next day" is `Day = r.Day + 1`. Number what has an order.
+- Numbers are whole. Multiply both sides of a comparison: "half of A minus a quarter of B is at most 20" is `2 * A - B <= 80`.
+- The range of a column is what is possible, wide enough for every row (negative too, if the request allows it); the request's own limits are requirements: "we have four days" is a `CONSTRAINT`, so that a conflict can name it.
+- A `GLOBAL` list is only for a group the request names that is no column of a table: `GLOBAL seniors = (Vera, Zed)`, then `Person IN seniors`. A number that several blocks use is a `GLOBAL` too.
 
-## Designing the table
+## Common mistakes
 
-- The tables reflect the text. The `ANSWER` table has one row for each thing the request asks to place or decide, as many as the request names: five shops, five rows (one per shop, or one per stop). What the request already fixes (a route that starts and ends at the depot) is not a row to choose: leave it out of the table, and its requirement needs no statements.
-- One row for each combination of the things the request is about (a person and a shift; a task), and a chosen column for what is to be decided (whether the person works it; the task's day).
-- Split names into the parts the requirements talk about, as given columns that go together: a shift `MonAM` becomes `(MonAM, 1, am)` e.g., in rows `(Shift, Day, Part)`, so that "mornings" is `Part = am` and "the next day" is `Day = r.Day + 1`.
-- The table states what is possible before any requirement. Don't build a requirement into it: if the request says "we have four days", let the days go up to the number of tasks, and state the four days as that requirement's `CONSTRAINT`. Then, when the requirements can't all hold, the conflict can name it.
-- A fact about one of the things (a person's role, a skill) goes with it, as known columns that go together: `KNOWN (Person, Role) IN ((Vera, lead), (Wyn, helper), (Zed, helper))`. A separate `KNOWN Role IN (lead, helper)` would give every person every role.
-- A `GLOBAL` list is only for a group the request names that is not a column of a table, such as "the seniors" among the people. Don't list a table's own values again (the days, the parts of a day): the table already has them, and `DOMAIN(t.Col)` lists them; to name some of them, `GLOBAL weekend = DOMAIN(days[Kind = rest].Day)`.
-  ```
-  # 4. Every shift needs one of the seniors, Vera and Zed.
-  GLOBAL seniors = (Vera, Zed)
-
-  CONSTRAINT "Every shift needs one of the seniors, Vera and Zed."
-      FOREACH s IN DOMAIN(rota.Shift)
-      MUSTBE COUNT(rota[Shift = s, Person IN seniors, Works = 1]) >= 1
-  ```
-- Numbers that go with each thing (a task's hours, a parcel's weight, a price) go in the same tuple as its name, and are used as `r.Col`:
-  ```
-  TABLE jobs
-      KNOWN   (Task, Hours) IN ((Paint, 3), (Sand, 2), (Varnish, 1))
-      KNOWN   Day           IN 1..2
-      UNKNOWN Does          IN 0..1
-
-  # No more than 4 hours of work a day.
-  FOREACH d IN DOMAIN(jobs.Day)
-  MUSTBE SUM(x.Hours * x.Does FOR x IN jobs[Day = d]) <= 4
-  ```
-  Separate columns, `KNOWN Task IN (Paint, Sand, Varnish)` and `KNOWN Hours IN (3, 2, 1)`, would be a **cross product**: a row for every task with every number of hours, 9 rows instead of 3, and Paint would also take 1 hour.
-- Number what has an order (days, weeks, slots), so that `+ 1` and `<` work on it.
-- Keep the request's own names for things, spelled as it spells them (`MonAM`, `Review`), in one word: "Facility 1" is `Facility1`. Give derived values (`am`, `pm`) lowercase names.
+| wrong | right |
+|---|---|
+| `KNOWN Task IN (Paint, Sand)` and `KNOWN Hours IN (3, 2)` | `KNOWN (Task, Hours) IN ((Paint, 3), (Sand, 2))`: separate columns are every combination, and Paint would also take 2 hours |
+| `GLOBAL hours = (3, 2, 1)` and then `hours[2]` | a table, `KNOWN (Task, Hours) IN (...)`, and `jobs[Task = Sand].Hours`: nothing is looked up by its position |
+| `rota[p, s]` | `rota[Person = p, Shift = s]` |
+| `jobs[x.Task = Paint]` | `jobs[Task = Paint]`: brackets test the table's own columns, by name |
+| `parcels.Kg <= 30`, for each parcel | `FOREACH p IN parcels`, `MUSTBE p.Kg <= 30` |
+| `a => b`, `a -> b`, `IF a THEN MUSTBE b` | `MUSTBE b WHENEVER a` |
+| `0.5 * x <= 20`, `x / 2`, `x % 2` | `x <= 40`; there are no decimals, no division and no remainder |
+| `areas[Sites = A]`, `areas[Sites IN A]` | a list goes after `IN`: `COUNT(A IN x.Sites FOR x IN areas)` |
+| `SUM(e FOR x in t)` | `SUM(e FOR x IN t)`: keywords are in capitals |
+| an `UNKNOWN` for a total, or for what is used, and no `MUSTBE` that ties it | the expression itself, or a `MUSTBE ... =` for every row |

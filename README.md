@@ -48,6 +48,7 @@ Earlier experiments are in `experiments/`, which is not versioned.
 |  `bench/test_judge.py` |       the judge's tests: references pass, mutations of them fail |
 |  `bench/verdict.py` |          the plan a model found against gold, whatever its table's shape (for the playground) |
 |  `bench/run.py`, `bench/llm.py` |      the harness: prompt, LLM (Ollama), feedback rounds, report |
+|  `bench/grammar.py`, `bench/test_grammar.py` | tablemate's grammar in GBNF, for `bench.run --grammar`: the LLM can only write what reads; it also checks files against it |
 |  `bench/results/` |            runs (not versioned): per run, `results.csv` (one row of statistics per attempt) and `summary.md`; runs before December 16 are in `experiments/experiment-5/results/` |
 | `pyproject.toml` |        the benchmark's Python dependencies (uv) |
 | `LICENSE`, `THIRD_PARTY.md` | the MIT License, and the third-party material that keeps its own (swipl-wasm, CodeMirror, the fonts, the collections' problem texts) |
@@ -84,6 +85,7 @@ The benchmark also needs Ollama and Python (`make deps`, or `uv sync`):
 ```
 .venv/bin/python -m bench.judge --references              # every reference model against its gold
 .venv/bin/python -m unittest bench.test_judge             # the judge's tests
+.venv/bin/python -m unittest bench.test_grammar           # the grammar's: it accepts every model
 .venv/bin/python -m bench.run --models reference --task full    # the harness, on the references
 .venv/bin/python -m bench.run --task constraints --trials 10    # an LLM run (gemma4:12b by default)
 ```

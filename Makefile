@@ -80,8 +80,8 @@ test: ## Run every test suite
 test-prolog: ## The library's and the translator's tests (SWI-Prolog)
 	swipl -g run_tests -t halt tests/tablemate_tests.pl
 
-test-python: $(PY) ## The judge's, the server's and the release script's tests
-	$(PY) -m unittest bench.test_judge web.test_server tests.test_release
+test-python: $(PY) ## The judge's, the grammar's, the server's and the release script's tests
+	$(PY) -m unittest bench.test_judge bench.test_grammar web.test_server tests.test_release
 
 test-js: ## The playground's, the MiniZinc command line's and the VS Code extension's Node tests
 	node --test web/test_web.mjs tests/test_answer_minizinc.mjs $(VSCODE)/extension.test.js

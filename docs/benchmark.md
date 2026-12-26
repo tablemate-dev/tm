@@ -116,6 +116,24 @@ The changes: no `HOLDS` (a `CONSTRAINT` may have no statements), all of a model'
 - **The difference from MiniZinc is 4.2** (95% interval -1.2 to 9.4): no longer clear, and not gone. MiniZinc's trials are those of December 24.
 - **What is left**: fewer first replies that run (81 of 205, against 102), and models that run but are wrong (44 of 152).
 
+#### Five trials under a grammar (December 26, tablemate only)
+
+The same code and guide, but the LLM can only write what tablemate's syntax allows, with any names (`bench.run --task full --grammar`, [`bench/grammar.py`](../bench/grammar.py)). Without a grammar and with the same settings, the server used here gives the same replies as Ollama, so the trials above are the comparison.
+
+| of 41 problems, mean of 5 trials | without the grammar | with it |
+|---|---|---|
+| correct | 21.6 (19 to 23) | **21.2** (19 to 26) |
+| usable (the model runs) | 30.4 | 29.8 |
+| correct before feedback | 12.6 | 14.0 |
+| first replies that run, of 205 | 81 | 93 |
+| first reply doesn't run: right in the end | 45/124 | 36/112 |
+| output tokens per trial | 68,362 | 77,050 |
+
+- **No gain**: -0.4 problems (95% interval -3.4 to 2.6, bootstrap over the problems).
+- **The errors move**: first replies sent back mainly for their syntax fall from 55 to 19, and those for a wrong name, column or row rise from 20 to 38. A malformed line was often the sign of a model that gemma didn't know how to state.
+- **Repairs do worse**, 32% against 36%, and models that run but are wrong are as many (43 and 44).
+- **What a grammar must not do**: a first version, stopped after 131 attempts (64 correct, 72 without a grammar), allowed only code, and blocked neither long comments nor ambiguous readings. gemma can't leave the block to think again, and filled its context with comments in 14 attempts; nested lookups slowed the server to a stop. Before that, blocking decimals gave `0*0*0 + 0*0*0 + ...` in the place of `0.5`. The grammar was corrected on these same problems.
+
 ## First runs (smoke tests)
 
 gemma4:12b (Ollama, thinking off), on cloud-migration, exams, museum and ward, one trial per task:

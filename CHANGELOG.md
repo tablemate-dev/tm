@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## Unreleased
+
+- The guide ([docs/language.md](docs/language.md)) starts from the design of the tables: what the plan says, what is known, what is only calculated, what must hold, and a check for a plan that is too good to be true. New idioms: one thing at a time in an order to choose, what is left from one period to the next, a shortage that costs, a cost for each pair, the rows whose list holds a value; and a table of common mistakes. The playground's assistant is told the same about requirements with no statements. MiniZinc's guide for the benchmark (`bench/minizinc/guide.md`) has the same steps and new idioms.
+- Benchmark: `bench.run --task full --grammar` has the LLM write under a grammar of tablemate (`bench/grammar.py`, in llama.cpp's GBNF), so that a reply can't have most syntax errors. It asks the `llama-server` that Ollama runs, since Ollama has no option for a grammar. Over five trials it makes no difference: 21.2 of 41 correct, against 21.6 without it (docs/benchmark.md).
+
 ## 0.5.0 (2026-12-26)
 
 - Changed: `HOLDS` is gone. A requirement that the tables or the objective already cover is a `CONSTRAINT` with no statements, best with a comment that says why; or it is left out. A `TABLE` or `GLOBAL` written inside a `CONSTRAINT` is an error that says where it goes. In the playground such a block is shown with "no statements".

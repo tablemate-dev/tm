@@ -2,6 +2,15 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.8.0 (2026-12-27)
+
+- New: a `GLOBAL` may hold the data of a table: tuples, `GLOBAL Batches = ((Soup, 6), (Stew, 5))`, a matrix's rows, or `FILE("batches.csv")`, for `KNOWN (Batch, Litres) IN Batches`. It means the same as written in the table, and is only for a table's known columns: anywhere else, an error says to use the table.
+- Changed: the reference models name their data in `GLOBAL`s, before the tables, and so the request's numbers: `GLOBAL max_litres = 16`, then `<= max_litres`. They mean the same as before.
+- New: [docs/mzn_tm_comparison.md](docs/mzn_tm_comparison.md), the same things written in MiniZinc and in tablemate, side by side. A test runs every pair of examples and checks that they mean the same.
+- docs/language.md and docs/tutorial.md are one page, [docs/language.md](docs/language.md), for people. What the LLM is told, in the benchmark and in the playground, is now [bench/guide_tablemate.md](bench/guide_tablemate.md), with the same text as before; MiniZinc's guide moved beside it, [bench/guide_minizinc.md](bench/guide_minizinc.md).
+- Errors: `(IF c THEN a ELSE b ENDIF)` says to leave the `ENDIF` out, and `plan[x].x`, on a table with no `KNOWN` column, to write `plan.x`.
+- Fixed: a second `GLOBAL` list with the same name was ignored without a word. It is now an error, as for the other `GLOBAL`s.
+
 ## 0.7.0 (2026-12-27)
 
 - New, playground: the assistant proposes the tables first, and only them, after comparing two ways round. You correct them, in the editor or by saying what to change, and "Write the rest of the model" asks for the constraints and the objective. Tables that don't read go back to it with their errors before you see them. In five trials of gemma4:12b on 44 dev problems, models written in these two steps were right 28 times a trial; written at once, 24 in the one trial with the same guide.

@@ -11,17 +11,23 @@
 #
 # Goal: Unpack as early as possible.
 
+GLOBAL Jobs = (Pack, Paint, Move, Clean, Unpack, Internet)
+GLOBAL day_count = 5
+GLOBAL max_jobs = 2
+GLOBAL technician_day = 3
+GLOBAL paint_deadline = 2
+
 TABLE jobs
-    KNOWN   Job       IN (Pack, Paint, Move, Clean, Unpack, Internet)
+    KNOWN   Job       IN Jobs
     UNKNOWN Day       IN 1..6
 
 CONSTRAINT "We have 5 days."
     FOREACH j IN jobs
-    MUSTBE j.Day <= 5
+    MUSTBE j.Day <= day_count
 
 CONSTRAINT "We can only manage 2 jobs a day."
     FOREACH day IN DOMAIN(jobs.Day)
-    MUSTBE COUNT(jobs[Day = day]) <= 2
+    MUSTBE COUNT(jobs[Day = day]) <= max_jobs
 
 CONSTRAINT "The new flat has to be painted before the furniture moves in."
     MUSTBE jobs[Job = Paint].Day < jobs[Job = Move].Day
@@ -36,10 +42,10 @@ CONSTRAINT "The old flat is cleaned once we've moved out."
     MUSTBE jobs[Job = Move].Day < jobs[Job = Clean].Day
 
 CONSTRAINT "The internet technician only comes on day 3."
-    MUSTBE jobs[Job = Internet].Day = 3
+    MUSTBE jobs[Job = Internet].Day = technician_day
 
 CONSTRAINT "Painting must be finished by day 2."
-    MUSTBE jobs[Job = Paint].Day <= 2
+    MUSTBE jobs[Job = Paint].Day <= paint_deadline
 
 OBJECTIVE "Unpack as early as possible."
     MINIMIZE jobs[Job = Unpack].Day

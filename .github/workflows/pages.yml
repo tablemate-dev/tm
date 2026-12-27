@@ -22,7 +22,7 @@ on:
       - "tests/**"
       - "models/**"
       - "problems/**"
-      - "docs/language.md"
+      - "bench/guide_tablemate.md"
       - "LICENSE"
       - "THIRD_PARTY.md"
       - "VERSION"

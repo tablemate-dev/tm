@@ -7,20 +7,26 @@
 #
 # Goal: The least travel time in total.
 
+GLOBAL Towns = (Ash, Elm, Oak)
+GLOBAL Villages = (Dale, Ford, Holt, Kirk, Moor)
+GLOBAL TravelTimes = ((Dale, Ash, 10), (Dale, Elm, 25), (Dale, Oak, 30),
+                      (Ford, Ash, 25), (Ford, Elm, 10), (Ford, Oak, 25),
+                      (Holt, Ash, 30), (Holt, Elm, 15), (Holt, Oak, 10),
+                      (Kirk, Ash, 15), (Kirk, Elm, 20), (Kirk, Oak, 35),
+                      (Moor, Ash, 35), (Moor, Elm, 30), (Moor, Oak, 15))
+GLOBAL max_clinics = 2
+GLOBAL max_minutes = 20
+
 TABLE clinics
-    KNOWN Town   IN (Ash, Elm, Oak)
+    KNOWN Town   IN Towns
     UNKNOWN Open IN 0..1
 
 TABLE villages 
-    KNOWN Name       IN (Dale, Ford, Holt, Kirk, Moor)
-    UNKNOWN ServedBy IN (Ash, Elm, Oak)
+    KNOWN Name       IN Villages
+    UNKNOWN ServedBy IN Towns
 
 TABLE distances
-    KNOWN (Village, Town, Time) IN ((Dale, Ash, 10), (Dale, Elm, 25), (Dale, Oak, 30),
-                                    (Ford, Ash, 25), (Ford, Elm, 10), (Ford, Oak, 25),
-                                    (Holt, Ash, 30), (Holt, Elm, 15), (Holt, Oak, 10),
-                                    (Kirk, Ash, 15), (Kirk, Elm, 20), (Kirk, Oak, 35),
-                                    (Moor, Ash, 35), (Moor, Elm, 30), (Moor, Oak, 15))
+    KNOWN (Village, Town, Time) IN TravelTimes
 
 ANSWER villages
 
@@ -32,9 +38,9 @@ CONSTRAINT "A village can only be served by a clinic that is open."
     MUSTBE clinics[Town = v.ServedBy].Open = 1
 
 CONSTRAINT "At most two clinics can be opened."
-    MUSTBE COUNT(clinics[Open = 1]) <= 2
+    MUSTBE COUNT(clinics[Open = 1]) <= max_clinics
 
 CONSTRAINT "Nobody travels more than 20 minutes to their clinic."
     FOREACH v IN villages
-    MUSTBE distances[Village = v.Name, Town = v.ServedBy].Time <= 20
+    MUSTBE distances[Village = v.Name, Town = v.ServedBy].Time <= max_minutes
     

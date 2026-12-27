@@ -8,33 +8,38 @@
 #
 # Goal: The highest total rating.
 
+GLOBAL Sessions = (Mon1, Mon2, Tue1, Wed1, Wed2)
+GLOBAL Assistants = (Ana, Ben, Cy)
+GLOBAL Ratings = ((Ana, Mon1, 5),
+                  (Ana, Mon2, 3),
+                  (Ana, Tue1, 2),
+                  (Ana, Wed1, 4),
+                  (Ana, Wed2, 1),
+                  (Ben, Mon1, 2),
+                  (Ben, Mon2, 4),
+                  (Ben, Tue1, 5),
+                  (Ben, Wed1, 3),
+                  (Ben, Wed2, 3),
+                  (Cy, Mon1, 4),
+                  (Cy, Mon2, 4),
+                  (Cy, Tue1, 1),
+                  (Cy, Wed1, 2),
+                  (Cy, Wed2, 5))
+GLOBAL max_sessions = 2
+
 TABLE session
-    KNOWN Session IN (Mon1, Mon2, Tue1, Wed1, Wed2)
-    UNKNOWN Assistant IN (Ana, Ben, Cy)
+    KNOWN Session IN Sessions
+    UNKNOWN Assistant IN Assistants
 
 TABLE rating
-    KNOWN (Assistant, Session, Rating) IN ((Ana, Mon1, 5),
-                                           (Ana, Mon2, 3),
-                                           (Ana, Tue1, 2),
-                                           (Ana, Wed1, 4),
-                                           (Ana, Wed2, 1),
-                                           (Ben, Mon1, 2),
-                                           (Ben, Mon2, 4),
-                                           (Ben, Tue1, 5),
-                                           (Ben, Wed1, 3),
-                                           (Ben, Wed2, 3),
-                                           (Cy, Mon1, 4),
-                                           (Cy, Mon2, 4),
-                                           (Cy, Tue1, 1),
-                                           (Cy, Wed1, 2),
-                                           (Cy, Wed2, 5))
+    KNOWN (Assistant, Session, Rating) IN Ratings
 
 CONSTRAINT "Every session has exactly one assistant."
     # by design of table session
 
 CONSTRAINT "An assistant takes at most two sessions."
-    FOREACH a IN DOMAIN(session.Assistant)
-    MUSTBE COUNT(session[Assistant = a]) <= 2
+    FOREACH a IN Assistants
+    MUSTBE COUNT(session[Assistant = a]) <= max_sessions
 
 CONSTRAINT "Sessions that run at the same time have different assistants."
     MUSTBE session[Session = Mon1].Assistant <> session[Session = Mon2].Assistant

@@ -7,7 +7,7 @@ then open http://127.0.0.1:8765 (--open does it).
 
 It serves web/static/, and an API that the page reaches only through web/static/api.mjs:
 
-    GET  /api/config                    the language (docs/language.md), the example problems, swipl's and tablemate's versions
+    GET  /api/config                    what the assistant is told of the language (bench/guide_tablemate.md), the example problems, swipl's and tablemate's versions
     GET  /api/models                    the installed Ollama models
     POST /api/chat   {model, messages}  Ollama's streamed chat (NDJSON), passed through
     POST /api/check  {model}            src/service.pl: the model translated, or its error
@@ -87,7 +87,7 @@ def minizinc_version(package=MINIZINC):
 
 def config():
     stale = sorted(p.name for p in CODE if p.stat().st_mtime != LOADED[p])
-    return {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(), "stale": stale,
+    return {"language": (ROOT / "bench" / "guide_tablemate.md").read_text(), "examples": examples(), "stale": stale,
             "prolog": PROLOG_VERSION, "minizinc": minizinc_version(), "version": (ROOT / "VERSION").read_text().split()[0]}
 
 

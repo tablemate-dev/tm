@@ -7,9 +7,11 @@
 GLOBAL size = 4
 
 GLOBAL cvis = 6
+GLOBAL Cells = ((1,1), (1,2), (1,3), (1,4), (2,1), (2,2), (2,3), (2,4), (3,1), (3,2), (3,3), (3,4), (4,1), (4,2), (4,3), (4,4))
+GLOBAL big = 99
 
 TABLE grid
-    KNOWN (Row, Col) IN ((1,1), (1,2), (1,3), (1,4), (2,1), (2,2), (2,3), (2,4), (3,1), (3,2), (3,3), (3,4), (4,1), (4,2), (4,3), (4,4))
+    KNOWN (Row, Col) IN Cells
     UNKNOWN x IN 0..1
     UNKNOWN n IN 0..16
 
@@ -21,7 +23,7 @@ CONSTRAINT "The occupancy status of a cell is represented by 'x', where 'x' is 0
 
 CONSTRAINT "Additionally, 'n' should be greater than or equal to 6 minus 99 times the occupancy status of the cell and less than or equal to 6 plus 99 times the occupancy status of the cell."
     FOREACH g IN grid
-    MUSTBE g.n >= 6 - 99 * g.x AND g.n <= 6 + 99 * g.x
+    MUSTBE g.n >= cvis - big * g.x AND g.n <= cvis + big * g.x
 
 CONSTRAINT "the sum of vacant cells in the same row, column, and diagonals for each cell should be equal to 'n'."
     FOREACH g IN grid

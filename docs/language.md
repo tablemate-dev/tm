@@ -2,6 +2,8 @@
 
 tablemate states a problem as a **table**. A `KNOWN` column contains facts fixed in advance. An `UNKNOWN` column contains values the solver must determine so that every requirement holds. Each requirement becomes a `CONSTRAINT` block labelled with its exact text. A goal becomes the `OBJECTIVE`, labelled with its text too.
 
+This page is the whole language, for people: [a first example](#a-first-example), [how to get from a request to a model](#from-the-request-to-the-model), [the reference](#blocks), [ready-made patterns](#idioms), [several ways to say the same thing](#several-ways-to-say-it), and [common mistakes](#common-mistakes). Any form with a single meaning is accepted, so most things can be written in more than one way. [mzn_tm_comparison.md](mzn_tm_comparison.md) shows the language beside MiniZinc, and [library.md](library.md) how a model is translated and checked.
+
 ## A first example
 
 > Three people (Vera, Wyn, Zed) staff a ticket kiosk on Monday and Tuesday, mornings and afternoons.
@@ -94,12 +96,14 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
 | `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
+| `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
 | `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
 | `    UNKNOWN Col IN 0..MAX(t.Col2)` | any range `a..b` may take its ends from `GLOBAL` numbers (`1..days`, `1..days - 1`) or from known columns of another table, with `MAX`, `MIN`, `SUM`, `COUNT`; in a condition and in brackets, also from a row (`cells[X IN c.X - 1..c.X + 1]`) |
 | `    UNKNOWN Col IN (Van1, Van2, Van3)` | a name the solver determines; compare it with `=`, `<>` or `IN` |
 | `    UNKNOWN Col IN DOMAIN(t.Col2)` | one of the values of a known column of another table (also for `KNOWN`; also `DOMAIN(t[...].Col2)`) |
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
+| `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, a matrix's rows, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`. Anywhere else, look the data up in the table |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
 | `CONSTRAINT "exact requirement text"` | a requirement, followed by statements; none only if no choice of values could break it |
@@ -107,13 +111,105 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 
 Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`.
 
-Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. A block for a requirement that the tables make impossible to break has no statements, only a comment that says why, `# each box has one row, and its Van is one van`; or leave the block out.
+Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. A block for a requirement that the tables make impossible to break has no statements, only a comment that says why, `# each box has one row, and its Van is one van`. The block can also be left out; with it, a reader sees that the requirement wasn't forgotten.
+
+The goal's text is shown with the value of the best plan. `ANSWER` names the tables that hold the plan: the playground shows them first and folds the others away. Without it, every table is shown.
+
+## More about tables
+
+Many of the examples below use one more request:
+
+> Three parcels, the Desk (30 kg), the Chair (8 kg) and the Shelf (20 kg), go on two trucks, the Small one (25 kg) and the Big one (60 kg).
+> 1. A truck carries no more than its size.
+> 2. The Desk goes on the Big truck.
+> 3. The Chair and the Shelf travel together.
+>
+> Goal: hire as few trucks as possible.
+
+One row per parcel, with a chosen name:
+
+```
+TABLE parcels
+    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
+    UNKNOWN Truck        IN (Small, Big)
+```
+
+Or a table of pairs, one row per parcel and truck, with a 0/1 choice:
+
+```
+TABLE loads
+    KNOWN   (Parcel, Kg) IN ((Desk, 30), (Chair, 8), (Shelf, 20))
+    KNOWN   Truck        IN (Small, Big)
+    UNKNOWN On           IN 0..1
+```
+
+Then "every parcel on exactly one truck" is a requirement of its own (`FOREACH p IN DOMAIN(loads.Parcel)`, `MUSTBE COUNT(loads[Parcel = p, On = 1]) = 1`), where with a chosen name it holds by the table's design. A table of pairs is also the way to leave something out ("at most one truck", "as many parcels as possible"): with `COUNT(loads[Parcel = p, On = 1]) <= 1`, a parcel may have no truck. List only the pairs that are allowed, and no constraint is needed for the others.
+
+A chosen name can have a value of its own for "nowhere", `UNKNOWN Truck IN (None, Small, Big)`, but to the solver `None` is a value like the others: `ALLDIFFERENT` lets one row only have it, and a lookup through the column (`trucks[Truck = p.Truck].Size`) finds no row for it, unless `trucks` has one (see [lookups with no row](#a-things-own-row)).
+
+- **Several tables**: one per kind of thing. A table may hold data only, with no `UNKNOWN`, as long as another has one.
+- **Chosen values.** A number may come from a range or a list, `UNKNOWN Col IN (1, 3, 5)`. A name is compared with `=`, `<>` and `IN`, never ordered or added.
+- **A matrix** makes the same rows as its tuples, and a pair with `_` has no row. The values of its first two columns may also be a `GLOBAL` or a `DOMAIN(t.Col)`.
+- **Lists in cells.** With one item per column already, an inner tuple is a **list** in its cell (`()` is an empty one, a single value a list of one). A list is used after `IN` or `NOT IN` only: `sites[Site IN a.Sites, Open = 1]`, `p.Car IN p.Likes`, `t[...].Sites`; `DOMAIN(areas.Sites)` is all the values in the lists. Not supported: a loop over a cell (loop over the rows it picks, `FOREACH s IN sites[Site IN a.Sites]`), and the list of a row found through a chosen value.
+- **Nested tuples** are flattened to match the declared columns: `KNOWN (C1, C2, C3) IN (((a, b), 1))`.
+- **Two lists of tuples with one column in common** are joined on it, whatever their order: `KNOWN (Key, A) IN ((a, 1), (b, 2))` and `KNOWN (Key, B) IN ((b, 3), (a, 4))`. Each key must occur exactly once in each list, and both must have the same keys.
+- **A `GLOBAL` taken from a table**, `DOMAIN(t[...].Col)`, is computed once the tables are built, so a table's columns can't use it. No loop or `LOCAL` may take a `GLOBAL`'s name.
+
+### Limits that come from the data
+
+```
+GLOBAL days = 6
+
+TABLE transport
+    ...
+    UNKNOWN Day    IN 1..days
+    UNKNOWN Amount IN 0..MAX(zones.Demand)
+```
+
+An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - * %` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
+
+In a condition and in brackets, an end may also be a value of a row or a loop: `r.Day IN r.From..r.To`, and the cells around `c`, `cells[X IN c.X - 1..c.X + 1, Y IN c.Y - 1..c.Y + 1]`. There a range is short for two comparisons.
+
+Limits that differ from row to row don't go in an `UNKNOWN` column's range: they are usually a requirement ("lands between its earliest and latest time"), and as a `CONSTRAINT` they can be part of the explanation when there is no plan.
+
+### Data apart from the tables
+
+```
+GLOBAL Drawers = (Top, Middle, Bottom)
+GLOBAL Batches = ((Soup, 6), (Stew, 5), (Fish, 4))
+GLOBAL Costs   = FILE("costs.csv")
+
+TABLE batches
+    KNOWN   (Batch, Litres) IN Batches
+    UNKNOWN Drawer          IN Drawers
+
+TABLE costs
+    KNOWN (Batch IN (Soup, Stew, Fish), Drawer IN Drawers, Cost) IN Costs
+```
+
+Tuples, a matrix's rows and a `FILE` may have a name, and mean the same as written in the table, so the data can change without touching the rest. The `GLOBAL` may come before or after the table. The columns get their names in the table, so the data has none of its own: `Batches[...]` or `FOREACH b IN Batches` is an error, and it is the table that is looked up. Each value stays in the tuple of its thing: there is no way to give the names in one list and their numbers in another, which would depend on their order.
+
+### Values from a file
+
+```
+TABLE facilities
+    KNOWN (ID, FixedCost, Capacity) IN FILE("facilities.csv")
+
+TABLE transport
+    KNOWN (Facility IN 1..10, Zone IN 1..20, Cost) IN FILE("costs.csv")
+```
+
+The file is a CSV or, with the extension `.tsv`, has tabs between its values. A CSV may have semicolons instead of commas, as spreadsheets write it in some countries. Its path is relative to the model's directory. For now files work on the command line only, not in the playground.
+
+- **Tuples**: the first line has the columns' names, and each line after it is a tuple. The columns are found by name, in any order, and others in the file are left out. Two lines with the same values are an error.
+- **A matrix**: one line per value of the first column and one value per value of the second, and nothing else; or the same with a first line and a first column of labels, which must be the values in the header, in the same order. An empty cell is a pair with no row, as `_`.
+- Values are as in a model: whole numbers, and names of one word (letters, digits and `_`). Anything else is an error with the file's line.
 
 ## Lookups
 
 A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists) or `Col IN r.Col2` (the list in a cell of the row `r`), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
 
-A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `+ - * %`: `rota[Shift = MonAM OR Person = Zed]`, `seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]`. A bare name in it is the table's own column; other rows are written `s.Col`. There is no `WHERE`.
+The same lookup is one row or several. Used as one value (`parcels[Parcel = Desk].Truck`, `LOCAL desk = parcels[Parcel = Desk]`) it must match exactly one row, which is checked when the model runs; inside `SUM`, `COUNT`, `MAX`, `MIN` and as the source of a `FOREACH`, any number.
 
 | form | value |
 |---|---|
@@ -121,6 +217,62 @@ A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `
 | `t.Col` | the column, all rows |
 | `DOMAIN(t.Col)` | the values the column can take: the different values of a known column, the declared values of an unknown one |
 | `DOMAIN(t[...].Col)` | the values of a known column in the rows the lookup picks (its tests on known columns, with fixed values; in a lookup's brackets, also with a loop variable or a known column of a row: `COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`) |
+
+### Any condition in the brackets
+
+Brackets take any condition on the row, not only `Col = value`:
+
+```
+seats[Line = 1 OR Kind = Aisle]                              # either
+seats[NOT (Line = 1 AND Kind = Aisle)]
+seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]         # the neighbours of s
+legs[From <> To]                                             # two columns of the same row
+COUNT(p.Goes = 1 FOR p IN people[towns[Town = p.Town].Far = 1])
+```
+
+A bare name is a column of the table in the brackets; `s.Line` is another row's. The row that `FOR` or `FOREACH` names can be written too, `p IN people[p.Age > 17]`, and must be in a lookup or `COUNT` inside the brackets, whose bare names are its own table's. If a name in such a condition is also a loop's, a `LOCAL`'s, a `GLOBAL`'s or a value's, it is an error: rename one. (In `Col = e` the name before the operator is always the column, and a loop's name after it is the loop's: `seats[Line = Line]` works in `FOREACH Line IN 1..3`.) What brackets may test stays the same: known columns, except in aggregates. Looking up another row with the row's own values, as `people` does here, works in `SUM` and `COUNT`; in a `FOREACH`, put it after `WHENEVER`. There is no `WHERE`.
+
+### A list that differs from row to row
+
+A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. "Area 1 can be covered from sites 1, 2 and 5" is a list in a cell (above), or three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
+
+### A thing's own row
+
+When a truck has data or a decision of its own, it gets a table, and a parcel looks its truck's row up through its chosen `Truck`. "A parcel only goes on a hired truck":
+
+```
+TABLE trucks
+    KNOWN   (Truck, Size) IN ((Small, 25), (Big, 60))
+    UNKNOWN Hired         IN 0..1
+
+CONSTRAINT "A parcel only goes on a hired truck."
+    FOREACH p IN parcels
+    MUSTBE trucks[Truck = p.Truck].Hired = 1
+```
+```
+FOREACH truck IN trucks
+FOREACH p IN parcels
+MUSTBE truck.Hired = 1 WHENEVER p.Truck = truck.Truck
+```
+```
+FOREACH truck IN trucks
+MUSTBE truck.Hired = 1 OR COUNT(parcels[Truck = truck.Truck]) = 0
+```
+
+`trucks[Truck = p.Truck]` finds the row the parcel's chosen truck points to: the row's numbers (`Size`) and choices (`Hired`) follow the solver's choice. Its names other than the key can't be used, since they aren't known before the solver chooses. The keys must be different within the rows the rest of the lookup picks. Several keys find a row by a combination: `legs[From = a.Shop, To = b.Shop].Km`, the distance between two chosen stops.
+
+**Lookups with no row.** If the chosen value has no row (`p.Truck` can be `None`, and `trucks` has no `None`), a test on the row fails, and only that test: `MUSTBE trucks[Truck = p.Truck].Size >= p.Kg WHENEVER p.Truck <> None` leaves a parcel with no truck alone, while the same `MUSTBE` without its `WHENEVER` rules `None` out. `NOT` of such a test holds. In a sum, a `MAX` or `MIN`, or an objective, a missing row has no number, and a value with no row is an error: give the table a row for it (`(None, 0)`), or sum over the others, `SUM(trucks[Truck = p.Truck].Cost FOR p IN parcels[Truck <> None])`. With several keys, a combination with no row (`legs` from a shop to itself) is ruled out there instead.
+
+**Each, or all together.** "A parcel fits in its truck" is about each parcel, `FOREACH p IN parcels MUSTBE p.Kg <= trucks[Truck = p.Truck].Size`; "a truck carries no more than its size" is about all its parcels together:
+
+```
+FOREACH truck IN trucks
+MUSTBE SUM(parcels[Truck = truck.Truck].Kg) <= truck.Size
+```
+
+The two differ: the Chair (8) and the Shelf (20) each fit in the Small truck (25), but not together. Multiplying by the choice, `<= truck.Size * truck.Hired`, says both "no more than its size" and "nothing unless hired".
+
+Then "hire as few trucks as possible" is `MINIMIZE SUM(trucks.Hired)`.
 
 ## Statements
 
@@ -135,13 +287,66 @@ A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `
 | `MUSTBE cond WHENEVER cond2` | the requirement `cond`, only when `cond2` holds: a condition on chosen values; one `WHENEVER`, at the end |
 | `MINIMIZE e`, `MAXIMIZE e` | the goal; last statement of the `OBJECTIVE` |
 
-A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. To loop over several things, write one `FOREACH` line for each, together, before the statements they repeat. A `FOREACH` after a statement goes inside the loops before it when it, or what follows, uses their rows; otherwise, or if it takes a loop's name again, that loop has ended and it starts a new one. Each loop variable and `LOCAL` needs a new name, not a table's.
-
-A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and `n % 2`, the remainder of a division, on numbers. `n % 2 = 1` says that `n` is odd, and `s.Place % 6 + 1` is the place after `s.Place` in a circle of six, numbered from 1. What follows `%` is known and positive, and the result goes from 0 to one less, also when `n` is negative: `-1 % 6` is 5. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
+A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and [`n % m`](#remainders-odd-even-every-third-round-a-circle), the remainder of a division, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is [`(IF c THEN a ELSE b)`](#a-number-that-depends-on-a-condition). `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
 How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`, `>= n` for at least, `<= n` for at most. None of them has it: `COUNT(t[..., Col = v]) = 0`. All of them have it: none has another, `COUNT(t[..., Col <> v]) = 0`. A chosen column always goes in the brackets with its value, `COUNT(rota[Shift = s, Works = 1])`: without it, `COUNT(rota[Shift = s])` is how many rows there are, chosen or not. `COUNT(...) <= 1` over two rows allows neither or either one, and forbids only both.
 
-`ALLDIFFERENT(t[...].Col)` is a condition: the rows of the lookup all have different values of `Col`, a chosen column. Its brackets test known columns only. For two rows, `a.Col <> b.Col` is enough.
+`ALLDIFFERENT(t[...].Col)` is a condition: the rows of the lookup all have different values of `Col`, a chosen column. Its brackets test known columns only. For two rows, `a.Col <> b.Col` is enough. It goes with `AND`, `OR`, `NOT` and `WHENEVER` like the other conditions, and may take a `LOCAL` that names the column.
+
+### Loops
+
+A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. Each loop variable and `LOCAL` needs a new name, not a table's. A `FOREACH` line has one loop. For several, write a `FOREACH` line for each, together, before the statements they repeat; they nest, and each may use the names before it:
+
+```
+FOREACH t IN trucks
+FOREACH p IN parcels[Kg > t.Size]
+MUSTBE p.Truck <> t.Truck
+```
+
+A `FOREACH` may also come after a statement. It goes inside the loops before it, once for each of their rows, except those that have ended: a loop ends when a new one takes its name, or when nothing from there on uses its row (or a `LOCAL` written in it).
+
+```
+CONSTRAINT "At least 2 people on every shift, and nobody on more than 3."
+    FOREACH s IN DOMAIN(rota.Shift)
+    MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 2
+    FOREACH p IN DOMAIN(rota.Person)                # s is not used any more: a loop of its own
+    MUSTBE COUNT(rota[Person = p, Works = 1]) <= 3
+```
+
+Inside an aggregate, pairs repeat `FOR` in the same way: `SUM(e FOR x IN a FOR y IN b[...])`.
+
+### Conditions on chosen values
+
+"A parcel on the Small truck weighs at most 25 kg" is the requirement, then its condition:
+
+```
+FOREACH p IN parcels
+MUSTBE p.Kg <= 25 WHENEVER p.Truck = Small
+```
+
+These say the same:
+
+```
+FOREACH p IN parcels
+MUSTBE p.Truck <> Small OR p.Kg <= 25
+```
+```
+FOREACH p IN parcels[Kg > 25]
+MUSTBE p.Truck <> Small
+```
+
+`MUSTBE a WHENEVER b` holds when `b` fails or `a` holds: the condition comes last, as in the sentence, and guards the whole requirement before it (`MUSTBE a OR b WHENEVER c`). A `MUSTBE` has at most one `WHENEVER`. The lookup of a `FOREACH` picks rows by given columns only: a test on a chosen column there is an error that points to `WHENEVER`. In a lookup inside `SUM` and `COUNT`, a test on a chosen column decides which rows count. 
+
+A bare name that is no row, loop variable, `LOCAL` or `GLOBAL` is a value, so it is compared with something that can have that value: `p.Truck = Small`, `t <> Red`, or a `GLOBAL` of one value that switches a requirement on or off (`WHENEVER mode = Fast`). Compared with a number (`WHENEVER totl <> 0`) or with another value, it is an error: usually a name misspelt, or a column without its row.
+
+**A trap.** `MUSTBE load > 0 WHENEVER load <= 60` is accepted, and says nothing when every load is positive: the capacity is lost. Write the requirement itself (`MUSTBE load <= 60`), and use `WHENEVER` only for a real condition.
+
+### Known and unknown
+
+- `MUSTBE` must constrain an `UNKNOWN` column. It may also test `KNOWN` ones: `r.Day = 1 OR r.Works = 0`.
+- A lookup used as one value (`t[...].Col`, `LOCAL r = t[...]`) picks one row. Its brackets test **KNOWN** columns (`rota[Person = Zed, Shift = MonAM]`); or a known column against an unknown value, to find the row that value points to (`trucks[Truck = p.Truck]`); or the row's own **UNKNOWN** column against known values (`stops[Shop = Baker].Stop`, the stop at which Baker is): then exactly one row must pass, as the solver decides. A row found through an unknown value has all its columns depending on the solver. Inside `SUM`, `COUNT`, `MAX` and `MIN`, a lookup may test unknown columns.
+- The lookup of a `FOREACH` picks rows by **KNOWN** columns. For a requirement that holds only when an unknown value is something, write the requirement, then the condition after `WHENEVER`: `MUSTBE zed.Day <> 1 WHENEVER zed.Works = 1`.
+- In a lookup, a bare word after the test is a value (`Person = Wyn`), unless it is a loop variable or a column of the table (`legs[From <> To]`).
 
 ## Aggregates
 
@@ -158,12 +363,46 @@ How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`,
 
 A lookup inside an aggregate may test unknown columns: the row then counts only when the test holds, as the solver decides (`SUM(boxes[Van = Van1].Kg)`, the load of Van1). An aggregate's expression may look rows up with its own row or value: `SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..4)` adds up the legs between consecutive stops.
 
-## Known and unknown
+An aggregate can also range over pairs of rows from two tables (or twice from the same table): `SUM(x.Kg * t.Size FOR x IN parcels FOR t IN trucks[Truck = x.Truck])` has one term per parcel and its truck, and `COUNT(cond FOR x IN parcels FOR t IN trucks[...])` counts the pairs that meet a condition. The second lookup may use the first row. `MAX` and `MIN` over pairs test given columns only.
 
-- `MUSTBE` must constrain an `UNKNOWN` column. It may also test `KNOWN` ones: `r.Day = 1 OR r.Works = 0`.
-- A lookup used as one value (`t[...].Col`, `LOCAL r = t[...]`) picks one row. Its brackets test **KNOWN** columns (`rota[Person = Zed, Shift = MonAM]`); or a known column against an unknown value, to find the row that value points to (`trucks[Truck = p.Truck]`); or the row's own **UNKNOWN** column against known values (`stops[Shop = Baker].Stop`, the stop at which Baker is): then exactly one row must pass, as the solver decides. A row found through an unknown value has all its columns depending on the solver. Inside `SUM`, `COUNT`, `MAX` and `MIN`, a lookup may test unknown columns.
-- The lookup of a `FOREACH` picks rows by **KNOWN** columns. For a requirement that holds only when an unknown value is something, write the requirement, then the condition after `WHENEVER`: `MUSTBE zed.Day <> 1 WHENEVER zed.Works = 1`.
-- In a lookup, a bare word after the test is a value (`Person = Wyn`), unless it is a loop variable or a column of the table (`legs[From <> To]`).
+With a table of pairs, the totals are over the 0/1 choice: `SUM(x.Kg * x.On FOR x IN loads[Truck = t])`, or, the same row by row, `SUM(loads[Truck = t].Kg * loads[Truck = t].On)`: columns of one lookup combine row by row inside an aggregate (of two different lookups, they need `FOR`). A `LOCAL` used only inside aggregates names the rows of its lookup: `LOCAL mine = loads[Truck = t]` then `SUM(mine.Kg * mine.On)`, `COUNT(mine)`; or a column, `LOCAL kg = parcels[Truck = t].Kg` then `SUM(kg)`. Used anywhere as one value, a `LOCAL` of a lookup names its one row.
+
+A `COUNT` whose brackets test known columns only is a number of rows, fixed before the search. A requirement or a goal made only of such numbers (`COUNT(loads[Truck = Small]) <= 1`, with `On = 1` forgotten) is an error that names the column to test; next to something chosen they are fine.
+
+## Numbers
+
+### Distances
+
+`ABS(e)` is the absolute value: `MINIMIZE SUM(ABS(x.Day - x.Due) FOR x IN tasks)`; `MAX(x.Day - x.Due, x.Due - x.Day)` is the same, solved more slowly. When early and late have different costs, use `MAX(0, ...)` for each side.
+
+### Remainders: odd, even, every third, round a circle
+
+`n % m` is what is left of `n` divided by `m`:
+
+```
+MUSTBE COUNT(seats[Table = t, Taken = 1]) % 2 = 0                     # an even number at each table
+FOREACH d IN days[Day % 7 = 0]                                       # every seventh day
+MUSTBE seats[Seat = s.Seat % 8 + 1].Team <> s.Team                   # the next of 8 seats round a table, from 1
+MUSTBE seats[Seat = (s.Seat + 1) % 8].Team <> s.Team                 # the same, numbered from 0
+```
+
+`m` is known and positive: a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, or one number of a table, `COUNT(seats)`. The result goes from 0 to `m - 1`, also for a negative `n`: `-1 % 8` is 7, so `(s.Seat - 1) % 8` is the seat before, numbered from 0. (Some languages, MiniZinc among them, give -1.) `%` is read like `*`, before `+` and `-`. There is no division.
+
+### A number that depends on a condition
+
+```
+MINIMIZE SUM(x.Hours * (IF x.Group = X THEN 2 ELSE 3) FOR x IN sessions)
+
+MUSTBE r.Stock = (IF r.Period = 1 THEN 0 ELSE stock[Period = r.Period - 1].Stock) + r.Made - r.Sold
+```
+
+`(IF c THEN a ELSE b)` is `a` when `c` holds and `b` otherwise.
+
+- It is always in parentheses, its own or a function's (`SUM(IF ... FOR x IN t)`, `MAX(0, IF ...)`), so that it is clear where `b` ends. `ELSE` is required: `ELSE 0` adds nothing.
+- Several cases: `(IF c1 THEN a ELSE IF c2 THEN b ELSE d)`.
+- `a` and `b` are numbers. For names or requirements, write a `MUSTBE ... WHENEVER c` for each case.
+- When `c` is known before the solver starts, as `r.Period = 1` is, only the branch it picks is read: there is no period 0 to look up. When the solver decides it, a lookup by a chosen value needs its row only if its branch is taken: `(IF p.Van <> None THEN vans[Van = p.Van].Cost ELSE 0)`.
+- For the amount past a limit, `MAX(0, x - limit)` is simpler. `(c)` alone is still 1 or 0.
 
 ## Idioms
 
@@ -432,6 +671,122 @@ OBJECTIVE "The shortest route."
            + legs[From = stops[Stop = 3].Shop, To = Yard].Km
 ```
 
+## Several ways to say it
+
+Each group of blocks says one thing in different ways, about the parcels and the trucks. None is better for the solver, unless the text says so: take the one that reads like the request.
+
+### A total per group
+
+"A truck carries at most 60 kg":
+
+```
+FOREACH t IN DOMAIN(parcels.Truck)
+MUSTBE SUM(parcels[Truck = t].Kg) <= 60
+```
+```
+FOREACH t IN (Small, Big)
+MUSTBE SUM(parcels[Truck = t].Kg) <= 60
+```
+```
+FOREACH p IN parcels
+MUSTBE SUM(parcels[Truck = p.Truck].Kg) <= 60
+```
+```
+MUSTBE MAX(SUM(parcels[Truck = t].Kg) FOR t IN DOMAIN(parcels.Truck)) <= 60
+```
+
+The third says it for the truck of each parcel, which comes to the same, since an empty truck carries nothing. `DOMAIN(parcels.Truck)` is the values the unknown column can take; for a known column, it is its different values, and `DOMAIN(t[...].Col)` those of the rows a lookup picks: `FOREACH d IN DOMAIN(roster[Meal = dinner].Day)` goes over the days that have a dinner.
+
+### One value, one row
+
+"The Desk goes on the Big truck":
+
+```
+MUSTBE parcels[Parcel = Desk].Truck = Big
+```
+```
+LOCAL desk = parcels[Parcel = Desk]
+MUSTBE desk.Truck = Big
+```
+```
+FOREACH desk IN parcels[Parcel = Desk]
+MUSTBE desk.Truck = Big
+```
+```
+MUSTBE COUNT(parcels[Parcel = Desk, Truck = Big]) = 1
+```
+
+### Two rows
+
+"The Chair and the Shelf travel together":
+
+```
+MUSTBE parcels[Parcel = Chair].Truck = parcels[Parcel = Shelf].Truck
+```
+
+With pairs: `FOREACH t IN DOMAIN(loads.Truck)`, then `MUSTBE loads[Parcel = Chair, Truck = t].On = loads[Parcel = Shelf, Truck = t].On`.
+
+### Counting what meets a condition
+
+"At most two parcels on the Small truck":
+
+```
+MUSTBE COUNT(parcels[Truck = Small]) <= 2
+```
+```
+MUSTBE COUNT(p.Truck = Small FOR p IN parcels) <= 2
+```
+```
+MUSTBE SUM((p.Truck = Small) FOR p IN parcels) <= 2
+```
+
+A condition in parentheses is a number, 1 if it holds and 0 if not, anywhere a number goes: `SUM(x.Kg * (x.Truck = Big) FOR x IN parcels)` is the Big truck's load.
+
+### How many rows are chosen
+
+With a 0/1 choice, "the Desk and the Shelf are not both on the Small truck":
+
+```
+MUSTBE COUNT(loads[Parcel IN (Desk, Shelf), Truck = Small, On = 1]) <= 1
+```
+```
+MUSTBE SUM(loads[Parcel IN (Desk, Shelf), Truck = Small].On) <= 1
+```
+
+Both are solved the same way. "The Chair goes on no truck but the Big one" is `MUSTBE COUNT(loads[Parcel = Chair, Truck <> Big, On = 1]) = 0`. For "every row picked is chosen", say that none is not, `COUNT(loads[..., On = 0]) = 0`, or compare with the number of rows, `COUNT(loads[..., On = 1]) = COUNT(loads[...])`. The same works for any column: `COUNT(parcels[Kg > 25, Truck <> Big]) = 0`.
+
+### All different
+
+"Every parcel on a truck of its own":
+
+```
+MUSTBE ALLDIFFERENT(parcels.Truck)
+```
+```
+FOREACH t IN DOMAIN(parcels.Truck)
+MUSTBE COUNT(parcels[Truck = t]) <= 1
+```
+```
+FOREACH p IN parcels
+FOREACH q IN parcels[Parcel <> p.Parcel]
+MUSTBE p.Truck <> q.Truck
+```
+
+`ALLDIFFERENT` takes one chosen column of the rows that known tests pick (`ALLDIFFERENT(t[Day = d].Col)`, or a `LOCAL` that names the column). On its own in a `MUSTBE` it is also the strongest for the solver, which sees at once that three parcels can't have two trucks. A sum doesn't say it: `SUM(t.Order) = 6` for three rows in 1..3 also allows 2, 2, 2.
+
+### How many groups meet a condition
+
+"Hire as few trucks as possible", with the trucks with any load as the hired ones:
+
+```
+MINIMIZE COUNT(SUM(parcels[Truck = t].Kg) > 0 FOR t IN DOMAIN(parcels.Truck))
+```
+```
+MINIMIZE SUM((SUM(parcels[Truck = t].Kg) > 0) FOR t IN (Small, Big))
+```
+
+Aggregates go over the rows of a lookup or over values: a `DOMAIN`, a list (`(Small, Big)`, `1..5`) or a `GLOBAL`.
+
 ## Common mistakes
 
 | wrong | right |
@@ -466,3 +821,7 @@ OBJECTIVE "The shortest route."
       MUSTBE SUM(x.Hours * x.Does FOR x IN jobs[Day = d]) <= 4
   ```
   Separate columns, `KNOWN Task IN (Paint, Sand, Varnish)` and `KNOWN Hours IN (3, 2, 1)`, would be a **cross product**: a row for every task with every number of hours, 9 rows instead of 3, and Paint would also take 1 hour.
+
+## Spelling
+
+Keywords are upper case only. A keyword in another case is an error naming the keyword where the keyword belongs: `in`, `For`, `and`… anywhere; `Constraint`, `Foreach`, `Known`… first on a line; `count(`, `Sum(`, `abs(`… before a parenthesis. Elsewhere such a word is a name: a column `Count`, a guard `Max`, a `Table` to pack. `!=` is read as `<>`. Numbers are whole, with no division: scale a comparison instead (`0.5 * x <= 20` is `5 * x <= 200`). Names are one word (`Facility1`, not `Facility 1`), and every test in brackets names its column (`t[Facility = x.Source]`, not `t[x.Source]`); each of these mistakes has its own error message. Line breaks and indentation don't matter. `COUNT(x IN ...)` and `SUM(x IN ...)` without `FOR` are errors that say what to write.

@@ -9,21 +9,27 @@
 #
 # Goal: Spread the work as evenly as possible.
 
+GLOBAL Cooks = (Tom, Uma, Vic, Wes, Xia)
+GLOBAL Shifts = ((FriLunch, fri, lunch), (FriDinner, fri, dinner), (SatLunch, sat, lunch),
+                 (SatDinner, sat, dinner), (SunLunch, sun, lunch))
+GLOBAL min_dinner = 3
+GLOBAL min_lunch = 2
+GLOBAL max_shifts = 3
+
 # One row per cook and shift; Works is 1 if the cook works that shift.
 TABLE roster
-    KNOWN   Cook               IN (Tom, Uma, Vic, Wes, Xia)
-    KNOWN   (Shift, Day, Meal) IN ((FriLunch, fri, lunch), (FriDinner, fri, dinner), (SatLunch, sat, lunch),
-                                   (SatDinner, sat, dinner), (SunLunch, sun, lunch))
+    KNOWN   Cook               IN Cooks
+    KNOWN   (Shift, Day, Meal) IN Shifts
     UNKNOWN Works              IN 0..1
 
 # Requirement 1 has two parts, one for dinners and one for lunches: two blocks with its number.
 CONSTRAINT "Dinners need at least three cooks, lunches at least two."
     FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
-    MUSTBE COUNT(roster[Day = day, Meal = dinner, Works = 1]) >= 3
+    MUSTBE COUNT(roster[Day = day, Meal = dinner, Works = 1]) >= min_dinner
 
 CONSTRAINT "Dinners need at least three cooks, lunches at least two."
     FOREACH day IN DOMAIN(roster[Meal = lunch].Day)
-    MUSTBE COUNT(roster[Day = day, Meal = lunch, Works = 1]) >= 2
+    MUSTBE COUNT(roster[Day = day, Meal = lunch, Works = 1]) >= min_lunch
 
 CONSTRAINT "Every dinner needs at least one of the two chefs, Tom or Uma."
     FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
@@ -43,7 +49,7 @@ CONSTRAINT "Tom and Uma don't work the same shift."
 
 CONSTRAINT "Nobody works more than three shifts."
     FOREACH cook IN DOMAIN(roster.Cook)
-    MUSTBE COUNT(roster[Cook = cook, Works = 1]) <= 3
+    MUSTBE COUNT(roster[Cook = cook, Works = 1]) <= max_shifts
 
 OBJECTIVE "Spread the work as evenly as possible."
     MINIMIZE MAX(COUNT(roster[Cook = cook, Works = 1]) FOR cook IN DOMAIN(roster.Cook))

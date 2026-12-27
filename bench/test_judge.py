@@ -97,7 +97,7 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("UNKNOWN", text)
 
     def test_plan_only_judges_the_plan_whatever_the_labels(self):
-        for domain, pid, edit in (("scheduling", "chores", ("<= 2", "<= 1")), ("packing", "vans", ("<= 35", "<= 20"))):
+        for domain, pid, edit in (("scheduling", "chores", ("max_chores = 2", "max_chores = 1")), ("packing", "vans", ("max_kg = 35", "max_kg = 20"))):
             problem = J.problem_of(MODELS / domain / f"{pid}.tm")
             text = re.sub(r'CONSTRAINT "[^"]*"', lambda m: f'CONSTRAINT "in my words {len(m.group())}"',
                           (MODELS / domain / f"{pid}.tm").read_text())
@@ -125,7 +125,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_lists_in_cells(self):
         # a list of one name isn't taken for the row's own name
-        score = judged("scheduling", "chores", ("KNOWN   Chore IN (Laundry, Dishes, Shopping, Cooking)",
+        score = judged("scheduling", "chores", ("KNOWN   Chore IN Chores",
                                                 "KNOWN (Chore, Likes) IN ((Laundry, (Dishes)), (Dishes, (Laundry, Cooking)), "
                                                 "(Shopping, (Cooking)), (Cooking, (Dishes)))"))
         self.assertTrue(J.ok(score), score)
@@ -178,12 +178,12 @@ class JudgeTest(unittest.TestCase):
 
     def test_bound_on_a_sum_changes(self):
         # the bound ends up in the domain of an auxiliary variable (the sum of a dinner)
-        score = judged("rostering", "kitchen", ("Meal = dinner, Works = 1]) >= 3", "Meal = dinner, Works = 1]) >= 2"))
+        score = judged("rostering", "kitchen", ("min_dinner = 3", "min_dinner = 2"))
         self.assertEqual(score["requirements_ok"], 5)
         self.assertFalse(score["model_ok"])
 
     def test_bound_on_a_count_changes(self):
-        score = judged("scheduling", "conference", ("MUSTBE COUNT(events[Session = session]) <= 2", "MUSTBE COUNT(events[Session = session]) <= 3"))
+        score = judged("scheduling", "conference", ("room_count = 2", "room_count = 3"))
         self.assertEqual(score["requirements_ok"], 6)
 
     def test_pairing_on_the_wrong_column(self):
@@ -204,7 +204,7 @@ class JudgeTest(unittest.TestCase):
         # with a horizon of 3, release-tight has a plan. The whole model is compared on the
         # requirements gold can meet together, which leave the horizon out, so it is the answer
         # and the per-requirement check that catch it.
-        score = judged("scheduling", "release_tight", ("MUSTBE m.Sprint <= 2", "MUSTBE m.Sprint <= 3"))
+        score = judged("scheduling", "release_tight", ("sprint_count = 2", "sprint_count = 3"))
         self.assertFalse(score["answer_ok"])
         self.assertEqual(score["requirements_ok"], 4)
         self.assertFalse(J.ok(score))
@@ -259,7 +259,7 @@ class JudgeTest(unittest.TestCase):
         self.assertTrue(J.ok(score), score)
 
     def test_a_lookup_without_a_row(self):
-        score = judged("rostering", "ward", ("roster[Part = night, Day < 3]", "roster[Part = night]"))
+        score = judged("rostering", "ward", ("roster[Part = night, Day < day_count]", "roster[Part = night]"))
         self.assertFalse(score["usable"])
         self.assertRegex(score["error"], r"line \d+: roster\[Nurse = night.Nurse, Day = night.Day \+ 1, Part = day\] "
                                          r"found no row \(for .*\); a lookup used as one value needs exactly one row")
@@ -293,7 +293,7 @@ class MiniZincLanguageTest(unittest.TestCase):
     def test_every_example_of_the_guide_has_a_plan(self):
         # a block with its own data and a solve item is a whole model; the others add to the first
         # example's data, or, on trucks, to that of the last example with a fee
-        blocks = re.findall(r"^```\n(.*?)^```", (J.MZN_MODELS / "guide.md").read_text(), re.S | re.M)
+        blocks = re.findall(r"^```\n(.*?)^```", RN.LANGUAGES["minizinc"][1].read_text(), re.S | re.M)
         kiosk = blocks[0].split("% Every shift needs someone.")[0]
         fees = next(b for b in reversed(blocks) if ": fee =" in b).split("\n\n")[0] + "\narray[TRUCK] of var 0..1: used;\n"
 
@@ -376,7 +376,7 @@ class MeaningTest(unittest.TestCase):
             G.load("inventory", "paint").module.decode(rows)
 
     def test_a_bound_off_by_one(self):
-        score = judged("inventory", "cakes", ("plan[Num <= d.Num]) <= 4", "plan[Num <= d.Num]) <= 5"))
+        score = judged("inventory", "cakes", ("max_kept = 4", "max_kept = 5"))
         self.assertFalse(J.ok(score))
         self.assertEqual(score["requirements_wrong"], [3])
 
@@ -393,14 +393,14 @@ class MeaningTest(unittest.TestCase):
 
     def test_rewritings_pass(self):
         for old, new in [
-                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))",
+                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN Vans)",
                  "MINIMIZE COUNT(SUM(boxes[Van = v].Kg) > 0 FOR v IN DOMAIN(boxes.Van))"),
-                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))",
+                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN Vans)",
                  "MINIMIZE SUM((SUM(boxes[Van = v].Kg) > 0) FOR v IN DOMAIN(boxes.Van))"),
-                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))",
+                ("MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN Vans)",
                  "LOCAL used = COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN DOMAIN(boxes.Van))\n    MINIMIZE used"),
-                ("FOREACH van IN DOMAIN(boxes.Van)\n    MUSTBE SUM(boxes[Van = van].Kg) <= 35",
-                 "FOREACH van IN (Van1, Van2, Van3)\n    MUSTBE SUM(boxes[Van = van].Kg) <= 35")]:
+                ("FOREACH van IN Vans\n    MUSTBE SUM(boxes[Van = van].Kg) <= max_kg",
+                 "FOREACH van IN (Van1, Van2, Van3)\n    MUSTBE SUM(boxes[Van = van].Kg) <= max_kg")]:
             score = judged("packing", "vans", (old, new))
             self.assertTrue(J.ok(score), (new, score))
 

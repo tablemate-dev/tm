@@ -56,7 +56,7 @@ def build(dist=DIST):
     for f in PROLOG:
         shutil.copy(ROOT / "src" / f, dist / "prolog" / f)
     (dist / "prolog" / "files.json").write_text(json.dumps(PROLOG))
-    config = {"language": (ROOT / "docs" / "language.md").read_text(), "examples": examples(),
+    config = {"language": (ROOT / "bench" / "guide_tablemate.md").read_text(), "examples": examples(),
               "minizinc": json.loads((MINIZINC / "package.json").read_text())["version"],
               "version": (ROOT / "VERSION").read_text().split()[0]}
     (dist / "config.json").write_text(json.dumps(config, ensure_ascii=False))

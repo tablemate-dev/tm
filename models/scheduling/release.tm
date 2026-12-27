@@ -8,13 +8,17 @@
 #
 # Goal: I want Analytics finished as early as possible.
 
+GLOBAL Modules = (Auth, Billing, Core, UI, Analytics)
+GLOBAL sprint_count = 3
+GLOBAL max_modules = 2
+
 TABLE modules
-    KNOWN   Module    IN (Auth, Billing, Core, UI, Analytics)
+    KNOWN   Module    IN Modules
     UNKNOWN Sprint    IN 1..5
 
 CONSTRAINT "Everything must be released within 3 sprints."
     FOREACH m IN modules
-    MUSTBE m.Sprint <= 3
+    MUSTBE m.Sprint <= sprint_count
 
 CONSTRAINT "Core must be done before Auth and Billing."
     FOREACH m IN modules[Module IN (Auth, Billing)]
@@ -29,7 +33,7 @@ CONSTRAINT "Analytics cannot be in the same sprint as Billing (they use the same
 
 CONSTRAINT "I can do at most 2 modules per sprint."
     FOREACH sprint IN DOMAIN(modules.Sprint)
-    MUSTBE COUNT(modules[Sprint = sprint]) <= 2
+    MUSTBE COUNT(modules[Sprint = sprint]) <= max_modules
 
 OBJECTIVE "I want Analytics finished as early as possible."
     MINIMIZE modules[Module = Analytics].Sprint

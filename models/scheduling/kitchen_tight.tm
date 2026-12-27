@@ -9,17 +9,21 @@
 #
 # Goal: Plate as early as possible.
 
+GLOBAL Jobs = (Chop, Boil, Fry, Sauce, Bake, Plate)
+GLOBAL slot_count = 3
+GLOBAL max_jobs = 2
+
 TABLE jobs
-    KNOWN   Job       IN (Chop, Boil, Fry, Sauce, Bake, Plate)
+    KNOWN   Job       IN Jobs
     UNKNOWN Slot      IN 1..6
 
 CONSTRAINT "All the jobs must fit within 3 slots."
     FOREACH j IN jobs
-    MUSTBE j.Slot <= 3
+    MUSTBE j.Slot <= slot_count
 
 CONSTRAINT "I can handle at most 2 jobs in the same slot."
     FOREACH slot IN DOMAIN(jobs.Slot)
-    MUSTBE COUNT(jobs[Slot = slot]) <= 2
+    MUSTBE COUNT(jobs[Slot = slot]) <= max_jobs
 
 CONSTRAINT "Boiling can only start once the chopping is done."
     MUSTBE jobs[Job = Chop].Slot < jobs[Job = Boil].Slot

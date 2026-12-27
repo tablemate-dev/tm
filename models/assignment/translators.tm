@@ -7,12 +7,14 @@
 #
 # Goal: As few hours of work as possible in total.
 
+GLOBAL TranslationHours = ((Iris, Contract, 6), (Iris, Manual, 8), (Iris, Leaflet, 5),
+                           (Jon, Contract, 4), (Jon, Manual, 6), (Jon, Leaflet, 7),
+                           (Kemal, Contract, 7), (Kemal, Manual, 5), (Kemal, Leaflet, 6),
+                           (Lea, Contract, 5), (Lea, Manual, 7), (Lea, Leaflet, 4))
+
 # One row per translator and document, with the hours it takes; Takes is 1 if the translator takes it.
 TABLE plan
-    KNOWN   (Translator, Document, Hours) IN ((Iris, Contract, 6), (Iris, Manual, 8), (Iris, Leaflet, 5),
-                                              (Jon, Contract, 4), (Jon, Manual, 6), (Jon, Leaflet, 7),
-                                              (Kemal, Contract, 7), (Kemal, Manual, 5), (Kemal, Leaflet, 6),
-                                              (Lea, Contract, 5), (Lea, Manual, 7), (Lea, Leaflet, 4))
+    KNOWN   (Translator, Document, Hours) IN TranslationHours
     UNKNOWN Takes IN 0..1
 
 CONSTRAINT "Every document is translated by exactly one translator."

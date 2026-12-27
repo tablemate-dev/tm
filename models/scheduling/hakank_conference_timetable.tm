@@ -15,9 +15,12 @@
 #   8, 9
 #   10
 
+GLOBAL session_count = 11
+GLOBAL max_parallel = 3
+
 TABLE sessions
-    KNOWN   S IN 1..11
-    UNKNOWN Slot IN 1..11
+    KNOWN   S IN 1..session_count
+    UNKNOWN Slot IN 1..session_count
 
 ANSWER sessions
 
@@ -59,7 +62,7 @@ CONSTRAINT "Session 8 must not be in parallel with Session 10."
 
 CONSTRAINT "a slot can take up to 3 parallel sessions."
     FOREACH s IN DOMAIN(sessions.Slot)
-    MUSTBE COUNT(sessions[Slot = s]) <= 3
+    MUSTBE COUNT(sessions[Slot = s]) <= max_parallel
 
 OBJECTIVE "Minimize the number of slots."
     MINIMIZE MAX(sessions.Slot)

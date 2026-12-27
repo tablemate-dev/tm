@@ -1,4 +1,4 @@
-// What the assistant is told: the language (docs/language.md, the benchmark's prompt) and how to
+// What the assistant is told: the language (bench/guide_tablemate.md, as in the benchmark) and how to
 // help in the playground; and a file's chat as the LLM's messages. Pure: no DOM.
 
 import { DECIDING, STEPS } from "./tables-first.mjs";

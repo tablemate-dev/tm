@@ -20,27 +20,31 @@
 #
 # The problem requires determining the best combination of assignments to maximize the total number of satisfied participants, given the specific preferences and constraints outlined above.
 
+GLOBAL Participants = (0, 1, 2, 3, 4, 5)
+GLOBAL Cars = (0, 1, 2, 3, 4)
+GLOBAL Interests = ((0, 0),
+                    (1, 2),
+                    (2, 2), (2, 4),
+                    (3, 0), (3, 1), (3, 2),
+                    (4, 0), (4, 3),
+                    (5, 1))
+
 TABLE assignments
-    KNOWN   Participant IN (0, 1, 2, 3, 4, 5)
-    KNOWN   Car        IN (0, 1, 2, 3, 4)
+    KNOWN   Participant IN Participants
+    KNOWN   Car        IN Cars
     UNKNOWN Assigned    IN 0..1
 
 ANSWER assignments
 
 TABLE interests 
-    KNOWN (Participant, Car) IN ((0, 0),
-                                 (1, 2),
-                                 (2, 2), (2, 4),
-                                 (3, 0), (3, 1), (3, 2),
-                                 (4, 0), (4, 3),
-                                 (5, 1))
+    KNOWN (Participant, Car) IN Interests
 
 CONSTRAINT "Each participant can be assigned to at most one car."
-    FOREACH p IN DOMAIN(assignments.Participant)
+    FOREACH p IN Participants
     MUSTBE COUNT(assignments[Participant = p, Assigned = 1]) <= 1
 
 CONSTRAINT "Each car can be assigned to at most one participant."
-    FOREACH c IN DOMAIN(assignments.Car)
+    FOREACH c IN Cars
     MUSTBE COUNT(assignments[Car = c, Assigned = 1]) <= 1
 
 CONSTRAINT "Each participant can only be assigned to a car they are interested in."

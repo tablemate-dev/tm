@@ -14,7 +14,7 @@ errors that stop the model from running are fed back, up to 3 replies in all. Th
 read as prose: the model labels its constraints in the request's words, and is judged by its
 plan and answer only (judge.py, plan_only), or for the collections' problems by its optimal
 value. In MiniZinc, only the collections' problems can be judged, and the prompt has a guide to it
-(bench/minizinc/guide.md) in the place of tablemate's. The last usable model is judged, and the first one too, to see what the feedback changed.
+(bench/guide_minizinc.md) in the place of tablemate's (bench/guide_tablemate.md). The last usable model is judged, and the first one too, to see what the feedback changed.
 
 A run records statistics only: results.csv (one row per attempt), summary.md (the table, by
 domain) and config.txt. With --keep, also the replies and the errors sent back, in replies/, for the
@@ -38,10 +38,8 @@ from . import llm as LLM
 
 RESULTS = Path(__file__).resolve().parent / "results"
 
-DOCS = Path(__file__).resolve().parent.parent / "docs"
-
-
-LANGUAGES = {"tablemate": ("tablemate", DOCS / "language.md"), "minizinc": ("MiniZinc", J.MZN_MODELS / "guide.md")}
+GUIDES = Path(__file__).resolve().parent
+LANGUAGES = {"tablemate": ("tablemate", GUIDES / "guide_tablemate.md"), "minizinc": ("MiniZinc", GUIDES / "guide_minizinc.md")}
 
 
 def guide(language="tablemate"):
@@ -58,6 +56,7 @@ TASKS = {
 MZN_TASK = ("Write its data (keep the names the request uses for things), its decision variables, a constraint for each of its "
             "requirements, with the requirement in a comment, in the request's words, and its solve item, with the goal if the "
             "request has one.")
+REPLY = " Reply with only the model, in one ``` code block."
 
 
 # --- references, tables and prompts -------------------------------------------------------
@@ -70,8 +69,9 @@ def reference_path(problem, language="tablemate"):
 
 
 def split_reference(problem):
-    """(table, rest): the reference's TABLE block with the comments just above it, and everything
-    else but the request (the comments at the model's top, up to the first blank line)."""
+    """(table, rest): the reference's TABLE block with the comments just above it, after the GLOBALs
+    that its columns take their values from, and everything else but the request (the comments at the
+    model's top, up to the first blank line)."""
     lines = reference_path(problem).read_text().splitlines()
     if lines and lines[0].startswith("#"):
         lines = lines[next((i for i, line in enumerate(lines) if not line.strip()), len(lines)):]
@@ -81,22 +81,27 @@ def split_reference(problem):
     end = start
     while end < len(lines) and lines[end].strip():
         end += 1
-    table = "\n".join(lines[start:end])
-    rest = lines[:start] + lines[end:]
-    return table, "\n".join(rest).strip()
+    table = lines[start:end]
+    used = {m[1] for line in table if (m := re.search(r"\bIN\s+([A-Za-z_]\w*)\s*(#.*)?$", line))}
+    data, before, own = [], [], False
+    for line in lines[:start]:
+        if re.match(r"[A-Z]", line):
+            own = line.startswith("GLOBAL") and line.split()[1] in used
+        (data if own and line.strip() else before).append(line)
+    return "\n".join(data + [""] * bool(data) + table), "\n".join(before + lines[end:]).strip()
 
 
 def prompt(problem, task, language="tablemate"):
     if isinstance(problem, G.AnswerProblem):
         assert task == "full", "the collections' problems have the full task only"
         return "\n\n".join([guide(language), "--- Request ---\n" + problem.text(),
-                             (MZN_TASK if language == "minizinc" else TASKS["full"]) + " Reply with only the model, in one ``` code block."])
+                             (MZN_TASK if language == "minizinc" else TASKS["full"]) + REPLY])
     assert language == "tablemate", "only the collections' problems can be judged in MiniZinc"
     if problem.domain not in G.EXAMPLES:
         # the new domains: no worked example of their own, only the language's
         assert task == "full", "the new domains have the full task only"
         return "\n\n".join([guide(), "--- Request ---\n" + problem.text(),
-                             TASKS[task] + " Reply with only the model, in one ``` code block."])
+                             TASKS[task] + REPLY])
     example = G.load(problem.domain, G.EXAMPLES[problem.domain])
     ex_table, ex_rest = split_reference(example)
     table, _ = split_reference(problem)
@@ -108,7 +113,7 @@ def prompt(problem, task, language="tablemate"):
     parts.append("--- Request ---\n" + problem.text())
     if task == "constraints":
         parts.append("Its table:\n```\n" + table + "\n```")
-    parts.append(TASKS[task] + " Reply with only the model, in one ``` code block.")
+    parts.append(TASKS[task] + REPLY)
     return "\n\n".join(parts)
 
 
@@ -118,15 +123,16 @@ def code_block(text):
 
 
 def assemble(problem, task, code):
-    """The model file: for the constraints task, the reply (any TABLE block it repeats dropped)
-    followed by the given table, so that the lines of errors are those of the reply."""
+    """The model file: for the constraints task, the reply (any TABLE block it repeats dropped, and
+    the GLOBALs given with the table) followed by the given table, so that the lines of errors are those of the reply."""
     if task == "full":
         return code
     table, _ = split_reference(problem)
+    given = set(re.findall(r"^GLOBAL\s+(\w+)", table, re.M))
     kept, skipping = [], False
     for line in code.splitlines():
         word = line.split()[0] if line.split() else ""
-        if word == "TABLE":
+        if word == "TABLE" or word == "GLOBAL" and line.split()[1:2] and line.split()[1] in given:
             skipping = True
         elif word in ("GLOBAL", "CONSTRAINT", "OBJECTIVE"):
             skipping = False

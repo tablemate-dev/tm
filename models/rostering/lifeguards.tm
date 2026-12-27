@@ -8,25 +8,32 @@
 #
 # Goal: Spread the days as evenly as possible.
 
+GLOBAL Lifeguards = (Ana, Bea, Cal, Dan)
+GLOBAL Days = (Mon, Tue, Wed, Thu, Fri, Sat, Sun)
+GLOBAL min_guards = 1
+GLOBAL min_weekend = 2
+GLOBAL min_days = 2
+GLOBAL max_days = 3
+
 # One row per lifeguard and day; Works is 1 if the lifeguard is on duty that day.
 TABLE roster
-    KNOWN   Lifeguard IN (Ana, Bea, Cal, Dan)
-    KNOWN   Day       IN (Mon, Tue, Wed, Thu, Fri, Sat, Sun)
+    KNOWN   Lifeguard IN Lifeguards
+    KNOWN   Day       IN Days
     UNKNOWN Works     IN 0..1
 
 # Requirement 1 has two parts: every day, and the weekend.
 CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
     FOREACH day IN DOMAIN(roster.Day)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 1
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_guards
 
 CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
     FOREACH day IN (Sat, Sun)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= 2
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_weekend
 
 CONSTRAINT "Each lifeguard works between two and three days."
     FOREACH lifeguard IN DOMAIN(roster.Lifeguard)
     LOCAL days = COUNT(roster[Lifeguard = lifeguard, Works = 1])
-    MUSTBE days >= 2 AND days <= 3
+    MUSTBE days >= min_days AND days <= max_days
 
 CONSTRAINT "Ana and Bea must not be on duty on the same day."
     FOREACH ana IN roster[Lifeguard = Ana]

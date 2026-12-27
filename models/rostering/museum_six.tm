@@ -9,17 +9,21 @@
 #
 # Goal: Spread the shifts as evenly as possible.
 
+GLOBAL Guards = (Gil, Hal, Ivy, Jo, Kai, Lou)
+GLOBAL Shifts = ((SatMorning, sat, morning), (SatAfternoon, sat, afternoon),
+                 (SatEvening, sat, evening), (SunMorning, sun, morning),
+                 (SunAfternoon, sun, afternoon), (SunEvening, sun, evening))
+GLOBAL guards_per_shift = 2
+
 TABLE roster
-    KNOWN   Guard              IN (Gil, Hal, Ivy, Jo, Kai, Lou)
-    KNOWN   (Shift, Day, Part) IN ((SatMorning, sat, morning), (SatAfternoon, sat, afternoon),
-                                   (SatEvening, sat, evening), (SunMorning, sun, morning),
-                                   (SunAfternoon, sun, afternoon), (SunEvening, sun, evening))
+    KNOWN   Guard              IN Guards
+    KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT "Each shift needs exactly two guards."
     FOREACH day IN DOMAIN(roster.Day)
     FOREACH part IN DOMAIN(roster.Part)
-    MUSTBE COUNT(roster[Day = day, Part = part, Works = 1]) = 2
+    MUSTBE COUNT(roster[Day = day, Part = part, Works = 1]) = guards_per_shift
 
 CONSTRAINT "Nobody works two shifts on the same day."
     FOREACH guard IN DOMAIN(roster.Guard)

@@ -92,10 +92,11 @@ ir_prolog_(File, Text) :-
     nb_setval(ir_directory, Directory),                 % the FILEs are relative to it
     read_file_to_string(Path, String, []),
     split_string(String, "\n", "", Lines),
-    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists]), nb_setval(Key, [])),
+    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named]), nb_setval(Key, [])),
     nb_setval(ir_partial, false),
     file_tokens(Lines, 1, Tokens),
-    blocks(Tokens, Blocks),
+    blocks(Tokens, Blocks0),
+    with_named_data(Blocks0, Blocks),
     maplist(read_declaration, Blocks, Declarations),
     module_name(Path, Module),
     translate(Declarations, Clauses),
@@ -397,6 +398,133 @@ plain(Lined, Tokens) :-
     maplist(arg(2), Lined, Tokens).
 
 
+% --- data with a name ----------------------------------------------------------------
+%
+% GLOBAL name = ((a, 1), (b, 2)) or FILE("data.csv"): the tuples of known columns, or a matrix's rows,
+% for KNOWN (A, B) IN name. The value is put in the name's place, before the columns are read, so it
+% means the same as written there. It has no columns of its own, so it can't be used anywhere else.
+
+% with_named_data(+Parts0, -Parts): the blocks with the data in place of its name. ir_named is then
+% Name-Kind for each GLOBAL: data(Value), list, expression or unread.
+with_named_data(Parts0, Parts) :-
+    findall(N-(Name-Kind), ( member(part(N, Lined), Parts0), named_global(Lined, Name, Kind) ), Found),
+    findall(Name-Kind, member(_-(Name-Kind), Found), Named),
+    nb_setval(ir_named, Named),
+    forall(( append(Before, [N-(Name-_)|_], Found), once(member(_-(Name-_), Before)) ),
+           ( format(string(Message), "there is already a table or GLOBAL ~w: give this one another name", [Name]),
+             note(N, Message) )),
+    findall(Name-Value, member(Name-data(Value), Named), Data),
+    (   Data == []
+    ->  Parts = Parts0
+    ;   findall(T, member(part(_, [t(_, id('TABLE')), t(_, id(T))|_]), Parts0), Tables),
+        maplist(data_in_columns(Data), Parts0, Parts),
+        forall(( member(part(_, Lined), Parts), misused_data(Lined, Data, Tables, N, Name, Message) ),
+               ( note(N, Message), break_name(Name) ))
+    ).
+
+named_global([t(_, id('GLOBAL')), t(_, id(Name)), t(_, p('='))|Lined], Name, Kind) :-
+    plain(Lined, Ts),
+    (   memberchk(bad, Ts) -> Kind = unread
+    ;   data_value(Ts) -> Kind = data(Ts)
+    ;   phrase(set_declaration(_, _), [id('GLOBAL'), id(Name), p('=')|Ts]) -> Kind = list
+    ;   phrase(expression(_), Ts) -> Kind = expression
+    ;   Kind = unread
+    ).
+
+% ((1 + 2) * 3) and ((5)) are expressions.
+data_value(Ts) :-
+    (   phrase(file(_), Ts)
+    ->  true
+    ;   Ts = [p('('), p('(')|_],
+        \+ phrase(expression(_), Ts),
+        phrase(data_tuples, Ts)
+    ),
+    !.
+
+data_tuples --> [p('(')], tuples(_), [p(')')].
+
+data_in_columns(Data, part(N, Lined0), part(N, Lined)) :-
+    (   Lined0 = [t(_, id('TABLE'))|_]
+    ->  columns_with_data(Lined0, none, Data, Lined)
+    ;   Lined = Lined0
+    ).
+
+% The name is the last word of a KNOWN column.
+columns_with_data([], _, _, []).
+columns_with_data([t(M, id('IN')), t(N, id(Name))|Ts], 'KNOWN', Data, Lined) :-
+    memberchk(Name-Value, Data),
+    ( Ts = [] ; Ts = [t(_, T)|_], column_keyword(T) ),
+    !,
+    findall(t(N, V), member(V, Value), Tuples),
+    append([t(M, id('IN'))|Tuples], Lined1, Lined),
+    columns_with_data(Ts, none, Data, Lined1).
+columns_with_data([t(N, T)|Ts], Kind0, Data, [t(N, T)|Lined]) :-
+    ( T = id(Kind), column_keyword(T) -> true ; Kind = Kind0 ),
+    columns_with_data(Ts, Kind, Data, Lined).
+
+% misused_data(+Lined, +Data, +Tables, -N, -Name, -Message): the name of data where a table, a list or a
+% value goes. A table of the same name is what it means there; so is a column, r.Name or [Name = v].
+misused_data(Lined, Data, Tables, N, Name, Message) :-
+    append(Before, [t(N, id(Name))|After], Lined),
+    memberchk(Name-_, Data),
+    \+ memberchk(Name, Tables),
+    Before \= [t(_, id('GLOBAL'))],
+    ( last(Before, t(_, Last)) -> true ; Last = none ),
+    ( After = [t(_, Next)|_] -> true ; Next = none ),
+    (   memberchk(Last, [id('FOREACH'), id('FOR'), id('LOCAL')])
+    ->  format(string(Message), "~w is a GLOBAL: give the loop or LOCAL another name", [Name])
+    ;   append(_, [t(_, id(Loop)), t(_, id(Name))|_], Lined), memberchk(Loop, ['FOREACH', 'FOR', 'LOCAL'])
+    ->  fail                                                % that is the mistake
+    ;   Before = [t(_, id('TABLE'))|_], Last == id('IN')
+    ->  format(string(Message), "~w is a GLOBAL of tuples, for KNOWN columns that go together: KNOWN (Name, Name) IN ~w. \c
+                                 For the values of one column of that table, write DOMAIN(t.Name)", [Name, Name])
+    ;   (   Last == id('IN')
+        ;   Last \== p('.'), memberchk(Next, [p('['), p('.')])
+        ;   append(_, [t(_, id('COUNT')), t(_, p('('))], Before), Next == p(')')
+        ;   Before = [t(_, id('GLOBAL')), _, _]
+        )
+    ->  format(string(Message), "~w is data for a TABLE's columns, KNOWN (Name, Name) IN ~w, and has no columns of its own: \c
+                                 use that table here", [Name, Name])
+    ).
+
+% What is wrong with KNOWN (A, B) IN name, when name is no data.
+not_data(Ts, N) :-
+    Ts = [id('KNOWN'), p('(')|Ts1],
+    append(Header, [p(')'), id('IN'), id(Name)], Ts1),
+    \+ keyword(Name),
+    nb_getval(ir_named, Named),
+    (   memberchk(Name-Kind, Named)
+    ->  (   Kind == list, Header = [id(Column)|_]
+        ->  error(N, "~w is a list of single values, for one column: KNOWN ~w IN ~w. Columns that go together take tuples, \c
+                      with a value for each: GLOBAL ~w = ((value, value), (value, value), ...)", [Name, Column, Name, Name])
+        ;   Kind == expression
+        ->  error(N, "~w is one value, and columns that go together take tuples: GLOBAL ~w = ((value, value), (value, value), ...)",
+                  [Name, Name])
+        ;   skip(N)
+        )
+    ;   nb_getval(ir_broken, Broken), ( memberchk(Name, Broken) ; memberchk('$all', Broken) )
+    ->  skip(N)
+    ;   error(N, "there is no GLOBAL ~w: write GLOBAL ~w = ((value, value), (value, value), ...), or the tuples here. For the rows \c
+                  of another table, write ROWS (Col, Col) OF t", [Name, Name])
+    ).
+
+% What is wrong with GLOBAL name = ((a, 1), ...) or FILE("data.csv"), as for the same values in a column.
+data_mistake([_, _, p('=')|Value], N) :-
+    (   Value = [p('('), p('(')|_], memberchk(p(','), Value)
+    ;   Value = [V|_], ( V == id('FILE') ; V = quoted(_) )
+    ),
+    Ts = [id('KNOWN'), p('('), id('Name'), p(','), id('Name'), p(')'), id('IN')|Value],
+    \+ ( Value = [p('(')|_], member(p(O), Value), memberchk(O, [+, *, '[', '%', '<', '>', '=']) ),
+    (   Value = [T|_], T \= p(_)
+    ->  error(N, "values from a file are GLOBAL name = FILE(\"name.csv\"), with the file's name in quotes and nothing else", [])
+    ;   two_word_value(Value, A, B)
+    ->  error(N, "a value is one word: write ~w~w or ~w_~w, not ~w ~w (names have no spaces). \c
+                  If they are two values, a comma is missing between them", [A, B, A, B, A, B])
+    ;   column_mistake(Ts, Format, Args)
+    ->  error(N, Format, Args)
+    ).
+
+
 % --- declarations: GLOBAL, TABLE, constraints and the objective ------------------
 
 % read_declaration(+Part, -D): D is broken if it can't be read: its errors are noted.
@@ -436,13 +564,17 @@ declaration(part(N, Lined), D) :-
         ->  D = set(N, Name, Values)
         ;   phrase(global_declaration(Name, E), Ts)
         ->  D = global(N, Name, E)
+        ;   Ts = [_, id(Name), p('=')|Value], \+ keyword(Name), data_value(Value)
+        ->  D = data(N, Name)
         ;   Ts = [id('GLOBAL'), id(Name), id('IN')|_]
         ->  error(N, "a GLOBAL names something with =: GLOBAL ~w = (value, value, ...); IN is for \c
                       columns (KNOWN Col IN ~w)", [Name, Name])
         ;   Ts = [_, _, p('=')|Value], memberchk(p('..'), Value), joined_text(Value, Shown)
         ->  error(N, "a GLOBAL is a list, a value or an expression, not a range: write the range where it is \c
                       used, KNOWN Col IN ~w or FOREACH i IN ~w, with a GLOBAL for its end if you like", [Shown, Shown])
-        ;   error(N, "a GLOBAL is written GLOBAL name = e: a list (value, value, ...), \c
+        ;   data_mistake(Ts, N)
+        ->  true
+        ;   error(N, "a GLOBAL is written GLOBAL name = e: a list (value, value, ...), tuples ((value, value), ...), \c
                       DOMAIN(t[...].Col), a value or an expression", [])
         )
     ;   Ts = [id('TABLE'), id(Name)|_]
@@ -556,6 +688,8 @@ column_declaration(part(N, Lined), Column) :-
     ;   member(id('ROWS'), Ts)
     ->  error(N, "rows from another table are KNOWN (Col, Col, ...) IN ROWS (col, col, ...) OF t, \c
                   ROWS (...) OF t[tests], ...: one expression of t's columns per declared column", [])
+    ;   not_data(Ts, N)
+    ->  true
     ;   column_mistake(Ts, Format, Args)
     ->  error(N, Format, Args)
     ;   stopped_at(column(_), Ts, Where),
@@ -954,6 +1088,12 @@ unreadable(N, Ts) :-
     ).
 
 % if_mistake(+Tokens, -Format, -Args): what is wrong with a statement that can't be read and has an IF.
+if_mistake(Ts, "an IF has no ~w: it ends with its closing parenthesis, (IF c THEN a ELSE b). Leave the ~w out", [End, End]) :-
+    append(Before, [id(End)|After], Ts),
+    \+ last(Before, p('.')), \+ After = [p('.')|_], \+ After = [p('[')|_],
+    upcase_atom(End, Upper), memberchk(Upper, ['ENDIF', 'END']),
+    memberchk(id('IF'), Before),
+    !.
 if_mistake(Ts, "an IF is a value, not a statement. To require something of some rows only, pick them in brackets, \c
                 as in FOREACH r IN t[Col = value]; for a condition on chosen values, write MUSTBE \c
                 requirement WHENEVER condition", []) :-
@@ -1268,6 +1408,14 @@ bare_test_hint(Ts, Table, Value, Hint) :-
     atomic_list_concat(Columns, ', ', Known),
     format(string(Hint), "in brackets, each test names the column it tests: write ~w[~w], not ~w[~w...] (the KNOWN \c
                           columns of ~w: ~w)", [Table, Shown, Table, Value, Table, Known]).
+% a table with no KNOWN column has one row: nothing to pick
+bare_test_hint(_, Table, Value, Hint) :-
+    nb_getval(ir_declared, Tables), memberchk(Table-[], Tables),
+    nb_getval(ir_chosen, Others), memberchk(Table-Chosen, Others),
+    !,
+    ( memberchk(Value, Chosen) -> Column = Value ; Column = 'Col' ),
+    format(string(Hint), "~w has no KNOWN column, so it is one row, and needs no brackets: write ~w.~w, not ~w[~w]",
+           [Table, Table, Column, Table, Value]).
 bare_test_hint(_, Table, Value, Hint) :-
     format(string(Hint), "in brackets, each test names the column it tests: write ~w[Col = ~w], not ~w[~w]",
            [Table, Value, Table, Value]).

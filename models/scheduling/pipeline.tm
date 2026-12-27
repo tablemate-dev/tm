@@ -11,17 +11,22 @@
 #
 # Goal: The report should be ready as early as possible.
 
+GLOBAL Jobs = (Extract, Validate, Transform, Load, Index, Report, Backup)
+GLOBAL stage_count = 5
+GLOBAL worker_count = 2
+GLOBAL backup_deadline = 2
+
 TABLE jobs
-    KNOWN   Job       IN (Extract, Validate, Transform, Load, Index, Report, Backup)
+    KNOWN   Job       IN Jobs
     UNKNOWN Stage     IN 1..7
 
 CONSTRAINT "The maintenance window has 5 stages."
     FOREACH j IN jobs
-    MUSTBE j.Stage <= 5
+    MUSTBE j.Stage <= stage_count
 
 CONSTRAINT "We have two workers, so at most 2 jobs run in the same stage."
     FOREACH stage IN DOMAIN(jobs.Stage)
-    MUSTBE COUNT(jobs[Stage = stage]) <= 2
+    MUSTBE COUNT(jobs[Stage = stage]) <= worker_count
 
 CONSTRAINT "Validate only runs once Extract has finished."
     MUSTBE jobs[Job = Extract].Stage < jobs[Job = Validate].Stage
@@ -40,7 +45,7 @@ CONSTRAINT "Backup must not run in the same stage as Load, because of disk conte
     MUSTBE jobs[Job = Backup].Stage <> jobs[Job = Load].Stage
 
 CONSTRAINT "Backup has to be finished by stage 2."
-    MUSTBE jobs[Job = Backup].Stage <= 2
+    MUSTBE jobs[Job = Backup].Stage <= backup_deadline
 
 OBJECTIVE "The report should be ready as early as possible."
     MINIMIZE jobs[Job = Report].Stage

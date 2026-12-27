@@ -7,19 +7,25 @@
 #
 # Goal: The lowest total cost, opening and carrying together.
 
+GLOBAL Towns = ((Alton, 4), (Brent, 3), (Corby, 5), (Dunn, 2))
+GLOBAL Sites = (Ridge, Shore, Vale)
+GLOBAL OpeningCosts = ((Ridge, 20), (Shore, 15), (Vale, 18))
+GLOBAL CarryingCosts = ((Alton, Ridge, 1), (Alton, Shore, 3), (Alton, Vale, 2),
+                         (Brent, Ridge, 2), (Brent, Shore, 1), (Brent, Vale, 3),
+                         (Corby, Ridge, 3), (Corby, Shore, 2), (Corby, Vale, 1),
+                         (Dunn, Ridge, 2), (Dunn, Shore, 2), (Dunn, Vale, 1))
+GLOBAL max_tonnes = 9
+
 TABLE towns
-    KNOWN   (Town, Tonnes) IN ((Alton, 4), (Brent, 3), (Corby, 5), (Dunn, 2))
-    UNKNOWN Depot        IN (Ridge, Shore, Vale)
+    KNOWN   (Town, Tonnes) IN Towns
+    UNKNOWN Depot        IN Sites
 
 TABLE depots
-    KNOWN   (Site, OpeningCost) IN ((Ridge, 20), (Shore, 15), (Vale, 18))
+    KNOWN   (Site, OpeningCost) IN OpeningCosts
     UNKNOWN Open          IN 0..1
 
 TABLE costs
-    KNOWN   (Town, Site, Cost) IN ((Alton, Ridge, 1), (Alton, Shore, 3), (Alton, Vale, 2),
-                                    (Brent, Ridge, 2), (Brent, Shore, 1), (Brent, Vale, 3),
-                                    (Corby, Ridge, 3), (Corby, Shore, 2), (Corby, Vale, 1),
-                                    (Dunn, Ridge, 2), (Dunn, Shore, 2), (Dunn, Vale, 1))
+    KNOWN   (Town, Site, Cost) IN CarryingCosts
 
 ANSWER towns
 
@@ -31,8 +37,8 @@ CONSTRAINT "A town can only send to a depot that is open."
     MUSTBE depots[Site = t.Depot].Open = 1
 
 CONSTRAINT "A depot takes at most 9 tonnes a week."
-    FOREACH s IN DOMAIN(depots.Site)
-    MUSTBE SUM(x.Tonnes * 1 FOR x IN towns[Depot = s]) <= 9
+    FOREACH s IN Sites
+    MUSTBE SUM(x.Tonnes * 1 FOR x IN towns[Depot = s]) <= max_tonnes
 
 CONSTRAINT "Brent can't use the Vale depot: there's no road."
     FOREACH b IN towns[Town = Brent]

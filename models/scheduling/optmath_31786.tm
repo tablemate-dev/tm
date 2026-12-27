@@ -2,13 +2,16 @@
 #
 # The landing order of the aircraft must be determined using binary decision variables, ensuring that for any two aircraft, one lands before the other. Separation times between landings must be enforced: 3 minutes between Aircraft 0 and 1, Aircraft 0 and 3, Aircraft 1 and 2, and Aircraft 2 and 3; and 4 minutes between Aircraft 0 and 2, and Aircraft 1 and 3. The landing times must be within the bounds of 55 to 75 minutes for all aircraft. The constraints link the landing times to the early and late penalties, ensuring that the penalties are calculated correctly based on the deviation from the target landing times. The objective is to minimize the sum of the early and late penalties for all aircraft while respecting the separation and landing time constraints.
 
+GLOBAL Planes = (
+    (0, 59, 55, 75, 26, 26),
+    (1, 72, 55, 75, 31, 33),
+    (2, 68, 55, 75, 28, 31),
+    (3, 75, 55, 75, 33, 28)
+)
+GLOBAL Separations = ((0, 1, 3), (0, 3, 3), (1, 2, 3), (2, 3, 3), (0, 2, 4), (1, 3, 4))
+
 TABLE aircraft
-    KNOWN   (ID, Target, Earliest, Latest, EarlyPenalty, LatePenalty) IN (
-      (0, 59, 55, 75, 26, 26),
-      (1, 72, 55, 75, 31, 33),
-      (2, 68, 55, 75, 28, 31),
-      (3, 75, 55, 75, 33, 28)
-    )
+    KNOWN   (ID, Target, Earliest, Latest, EarlyPenalty, LatePenalty) IN Planes
     UNKNOWN Time  IN 55..75
     UNKNOWN Early IN 0..20
     UNKNOWN Late  IN 0..20
@@ -16,7 +19,7 @@ TABLE aircraft
 # One row per pair of aircraft, with the separation the request gives it;
 # First is the binary order variable: 1 if A lands before B, 0 if B lands before A.
 TABLE pairs
-    KNOWN   (A, B, Separation) IN ((0, 1, 3), (0, 3, 3), (1, 2, 3), (2, 3, 3), (0, 2, 4), (1, 3, 4))
+    KNOWN   (A, B, Separation) IN Separations
     UNKNOWN First IN 0..1
 
 CONSTRAINT "The landing times must be within the bounds of 55 to 75 minutes for all aircraft."

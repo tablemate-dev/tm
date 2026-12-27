@@ -7,13 +7,17 @@
 # - Array of skier heights (skier_heights): 3, 4, 7, 11, 18
 
 
+GLOBAL Skis = ((1, 1), (2, 2), (3, 5), (4, 7), (5, 13), (6, 21))
+GLOBAL Skiers = ((1, 3), (2, 4), (3, 7), (4, 11), (5, 18))
+GLOBAL ski_count = 6
+
 TABLE ski
-    KNOWN   (Ski, Height) IN ((1, 1), (2, 2), (3, 5), (4, 7), (5, 13), (6, 21))
+    KNOWN   (Ski, Height) IN Skis
 
 # Ski: the ski the skier gets.
 TABLE skier
-    KNOWN   (Skier, Height) IN ((1, 3), (2, 4), (3, 7), (4, 11), (5, 18))
-    UNKNOWN Ski IN 1..6
+    KNOWN   (Skier, Height) IN Skiers
+    UNKNOWN Ski IN 1..ski_count
 
 CONSTRAINT "The objective is to find an assignment of skis to skiers such that the sum of disparities is minimized."
     FOREACH k IN ski

@@ -9,11 +9,15 @@
 # Goal: Spread the shifts as evenly as possible.
 
 GLOBAL pharmacists = (Pat, Ray)
+GLOBAL Employees = (Pat, Ray, Sam, Tia, Uli)
+GLOBAL Shifts = ((MonAM, mon, am), (MonPM, mon, pm), (TueAM, tue, am), (TuePM, tue, pm))
+GLOBAL min_staff = 2
+GLOBAL max_shifts = 2
 
 # One row per member of staff and shift; Works is 1 if they work that shift.
 TABLE roster
-    KNOWN   Staff              IN (Pat, Ray, Sam, Tia, Uli)
-    KNOWN   (Shift, Day, Part) IN ((MonAM, mon, am), (MonPM, mon, pm), (TueAM, tue, am), (TuePM, tue, pm))
+    KNOWN   Staff              IN Employees
+    KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT "A pharmacist must be present on every shift."
@@ -22,11 +26,11 @@ CONSTRAINT "A pharmacist must be present on every shift."
 
 CONSTRAINT "Each shift needs at least two staff in total."
     FOREACH shift IN DOMAIN(roster.Shift)
-    MUSTBE COUNT(roster[Shift = shift, Works = 1]) >= 2
+    MUSTBE COUNT(roster[Shift = shift, Works = 1]) >= min_staff
 
 CONSTRAINT "Nobody works more than two shifts."
     FOREACH staff IN DOMAIN(roster.Staff)
-    MUSTBE COUNT(roster[Staff = staff, Works = 1]) <= 2
+    MUSTBE COUNT(roster[Staff = staff, Works = 1]) <= max_shifts
 
 CONSTRAINT "Pat only works in the afternoons."
     FOREACH r IN roster[Staff = Pat, Part <> pm]

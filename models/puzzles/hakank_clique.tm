@@ -53,12 +53,15 @@
 #   1, 0, 1, 0, 1
 #   0, 0, 1, 1, 0
 
+GLOBAL Edges = ((1, 2), (1, 3), (1, 4), (2, 3), (3, 4), (3, 5), (4, 5))
+GLOBAL vertex_count = 5
+
 TABLE vertices
-    KNOWN   ID IN 1..5
+    KNOWN   ID IN 1..vertex_count
     UNKNOWN InClique IN 0..1
 
 TABLE adj
-    KNOWN   (U, V) IN ((1, 2), (1, 3), (1, 4), (2, 3), (3, 4), (3, 5), (4, 5))
+    KNOWN   (U, V) IN Edges
 
 ANSWER vertices
 

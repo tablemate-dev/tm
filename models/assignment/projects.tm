@@ -8,31 +8,32 @@
 #
 # Goal: The highest total of the students' rankings.
 
+GLOBAL Rankings = (
+    (Dan, Robot, 3), (Dan, Garden, 1), (Dan, Radio, 2),
+    (Eva, Robot, 3), (Eva, Garden, 2), (Eva, Radio, 1),
+    (Finn, Robot, 2), (Finn, Garden, 3), (Finn, Radio, 1),
+    (Gia, Robot, 3), (Gia, Garden, 1), (Gia, Radio, 2),
+    (Hal, Robot, 1), (Hal, Garden, 2), (Hal, Radio, 3)
+)
+GLOBAL Students = (Dan, Eva, Finn, Gia, Hal)
+GLOBAL Projects = (Robot, Garden, Radio)
+GLOBAL max_students = 2
+
 TABLE project_points
-    KNOWN (Student, Project, Points) IN (
-      (Dan, Robot, 3), (Dan, Garden, 1), (Dan, Radio, 2),
-      (Eva, Robot, 3), (Eva, Garden, 2), (Eva, Radio, 1),
-      (Finn, Robot, 2), (Finn, Garden, 3), (Finn, Radio, 1),
-      (Gia, Robot, 3), (Gia, Garden, 1), (Gia, Radio, 2),
-      (Hal, Robot, 1), (Hal, Garden, 2), (Hal, Radio, 3)
-    )
+    KNOWN (Student, Project, Points) IN Rankings
 
 TABLE assignments
-    KNOWN Student IN (Dan, Eva, Finn, Gia, Hal)
-    UNKNOWN Project IN (Robot, Garden, Radio)
+    KNOWN Student IN Students
+    UNKNOWN Project IN Projects
 
 ANSWER assignments
-
-GLOBAL Students = DOMAIN(assignments.Student)
-
-GLOBAL Projects = DOMAIN(assignments.Project)
 
 CONSTRAINT "Every student works on exactly one project."
     # each student has exactly one row in assignments
 
 CONSTRAINT "A project has at most two students."
     FOREACH p IN Projects
-    MUSTBE COUNT(assignments[Project = p]) <= 2
+    MUSTBE COUNT(assignments[Project = p]) <= max_students
 
 CONSTRAINT "Every project has at least one student."
     FOREACH p IN Projects

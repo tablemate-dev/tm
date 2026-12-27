@@ -8,9 +8,13 @@
 #
 # Goal: Spread the shifts as evenly as possible.
 
+GLOBAL People = (Kim, Lee, Mia)
+GLOBAL Shifts = ((SatAM, sat, am), (SatPM, sat, pm), (SunAM, sun, am), (SunPM, sun, pm))
+GLOBAL max_shifts = 2
+
 TABLE desk
-    KNOWN   Person             IN (Kim, Lee, Mia)
-    KNOWN   (Shift, Day, Part) IN ((SatAM, sat, am), (SatPM, sat, pm), (SunAM, sun, am), (SunPM, sun, pm))
+    KNOWN   Person             IN People
+    KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT "Every shift needs at least one person."
@@ -33,7 +37,7 @@ CONSTRAINT "Kim and Lee never work together."
 
 CONSTRAINT "Everyone works at most two shifts."
     FOREACH person IN DOMAIN(desk.Person)
-    MUSTBE COUNT(desk[Person = person, Works = 1]) <= 2
+    MUSTBE COUNT(desk[Person = person, Works = 1]) <= max_shifts
 
 OBJECTIVE "Spread the shifts as evenly as possible."
     MINIMIZE MAX(COUNT(desk[Person = person, Works = 1]) FOR person IN DOMAIN(desk.Person))

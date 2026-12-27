@@ -20,8 +20,10 @@
 #
 # This problem is particularly relevant in scenarios where resources (in this case, cars) are limited, and user satisfaction (participant preferences) must be maximized. The goal is to achieve the highest possible number of successful assignments without violating any of the stated constraints.
 
+GLOBAL Interests = ((0, 1), (0, 3), (0, 5), (2, 2), (2, 3), (3, 6))
+
 TABLE valid_pairs
-    KNOWN   (Participant, Car) IN ((0, 1), (0, 3), (0, 5), (2, 2), (2, 3), (3, 6))
+    KNOWN   (Participant, Car) IN Interests
     UNKNOWN Assigned           IN 0..1
 
 ANSWER valid_pairs

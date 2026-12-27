@@ -456,6 +456,13 @@ test(foreach_lines_nest) :-
     ir_plans(T2, P2),
     P2 =:= 6.
 
+test(one_row_needs_no_brackets) :-
+    forall(member(Lookup-Hint, ["plan[x1].x1"-"write plan.x1, not plan[x1]", "plan[1].x1"-"write plan.Col, not plan[1]"]),
+           (   format(string(Text), "TABLE plan\n  UNKNOWN x1 IN 0..9\n  UNKNOWN x2 IN 0..9\nCONSTRAINT \"a\"\n  MUSTBE ~w + plan.x2 <= 9\n", [Lookup]),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )).
+
 % From the replies of the benchmark's pilot against MiniZinc.
 test(errors_say_what_is_wrong) :-
     forall(member(Line-Hint,
@@ -479,6 +486,9 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
                    "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
                    "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write ... FOR d IN ..., not ..., d IN ...",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 ENDIF)"-"an IF has no ENDIF: it ends with its closing parenthesis",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 endif) + 1"-"Leave the endif out",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= IF c.Chore = cooking THEN 2 ELSE 3 END IF"-"an IF has no END",
                    "MUSTBE chores[Chore = cooking].Day"-"a MUSTBE needs a condition",
                    "MUSTBE chores[Chore = cooking].Day == 1"-"one =, not ==",
                    "MUSTBE chores[Chore = cooking].Day = 1 IMPLIES chores[Chore = laundry].Day = 1"-"there is no IMPLIES",
@@ -1231,6 +1241,54 @@ test(mistakes_in_a_file_are_named) :-
                        with_file('t.csv', "A,B\np,5\n", T, _, Forbidden),
                        set_prolog_flag(tablemate_files, true)),
     contains(Forbidden, "the playground can't read files yet").
+
+% Data with a name means the same as written in the table, wherever its GLOBAL is.
+test(data_with_a_name) :-
+    forall(member(Columns-Value,
+                  [ "(A, B)"-"((p, 5), (q, -7))", "(A, B)"-"((p, 5))", "(A, B)"-"((p, (x, y)), (q, (x)))",
+                    "(A IN 1..2, B IN (x, y), C)"-"((1, 2), (3, _))", "(A IN 1..2, B IN (x), C)"-"((1), (2))" ]),
+           (   format(string(Named), "GLOBAL Data = ~w\nTABLE t\n  KNOWN ~w IN Data\n  UNKNOWN X IN 0..1\n", [Value, Columns]),
+               format(string(After), "TABLE t\n  KNOWN ~w IN Data\n  UNKNOWN X IN 0..1\nGLOBAL Data = ~w\n", [Columns, Value]),
+               format(string(Written), "TABLE t\n  KNOWN ~w IN ~w\n  UNKNOWN X IN 0..1\n", [Columns, Value]),
+               maplist([Text, P]>>( translation(Text, Prolog), after_header(Prolog, P) ), [Named, After, Written], [P1, P2, P3]),
+               assertion(Value-P1 == Value-P3), assertion(Value-P2 == Value-P3)
+           )),
+    forall(member(Name-Content-Columns, ['t.csv'-"B,A\n5,p\n-7,q\n"-"(A, B)", 't.csv'-"A\np\nq\n"-"A",
+                                         'm.csv'-"1,2\n3,\n"-"(A IN 1..2, B IN (x, y), C)"]),
+           (   format(string(Named), "~w IN Data\nGLOBAL Data = FILE(\"~~w\")\nTABLE u\n  KNOWN Z IN 1..2", [Columns]),
+               format(string(Written), "~w IN FILE(\"~~w\")\nTABLE u\n  KNOWN Z IN 1..2", [Columns]),
+               with_file(Name, Content, Named, P1, M1), with_file(Name, Content, Written, P2, M2),
+               assertion(M1-M2 == none-none), assertion(P1 == P2)
+           )),
+    % a table or a column may have the same name, and an expression in parentheses is no tuple
+    translation("GLOBAL t = ((p, 5))\nGLOBAL v = ((1 + 2) * 3)\nTABLE t\n  KNOWN (v1, t) IN t\n  UNKNOWN X IN 0..v\n\c
+                    CONSTRAINT \"c\"\n  MUSTBE t[t = 5].X = v\n", _).
+
+test(mistakes_with_named_data) :-
+    D = "GLOBAL Data = ((p, 5), (q, 7))\nGLOBAL List = (p, q)\n",
+    T = "TABLE t\n  KNOWN (A, B) IN Data\n  UNKNOWN X IN 0..1\n",
+    C = "CONSTRAINT \"c\"\n  ",
+    forall(member(Parts-E,
+                  [ [D, T, C, "FOREACH r IN Data\n  MUSTBE r.B = 5\n"]-"line 7: Data is data for a TABLE's columns",
+                    [D, T, C, "MUSTBE Data[A = p].B = 5\n"]-"line 7: Data is data for a TABLE's columns",
+                    [D, T, C, "MUSTBE COUNT(Data) = 5\n"]-"line 7: Data is data for a TABLE's columns",
+                    [D, "GLOBAL Other = Data\n", T]-"line 3: Data is data for a TABLE's columns",
+                    [D, T, C, "FOREACH Data IN t\n  MUSTBE Data.X = 1\n"]-"line 7: Data is a GLOBAL: give the loop",
+                    [D, "TABLE t\n  KNOWN (A, B) IN Data\n  UNKNOWN X IN Data\n"]-"line 5: Data is a GLOBAL of tuples, for KNOWN columns",
+                    [D, "TABLE t\n  KNOWN (A, B, C) IN Data\n  UNKNOWN X IN 0..1\n"]-"line 4: every tuple must have 3 values",
+                    [D, "TABLE t\n  KNOWN (A, B) IN List\n  UNKNOWN X IN 0..1\n"]-"line 4: List is a list of single values",
+                    [D, "TABLE t\n  KNOWN (A, B) IN Dat\n  UNKNOWN X IN 0..1\n"]-"line 4: there is no GLOBAL Dat",
+                    [D, "GLOBAL Data = ((r, 1))\n", T]-"line 3: there is already a table or GLOBAL Data",
+                    [D, "GLOBAL List = (r)\n", T]-"line 3: there is already a table or GLOBAL List",
+                    ["GLOBAL Data = ((p, 5) (q, 7))\n", T]-"line 1: a comma is missing between (p, 5) and (q, 7)",
+                    ["GLOBAL Data = ((p, 5), (q 7))\n", T]-"line 1: a value is one word",
+                    ["GLOBAL Data = ((p, 5), (q, 7)\n", T]-"line 1: a ( is never closed",
+                    ["GLOBAL Data = FILE(t.csv)\n", T]-"line 1: values from a file are GLOBAL name = FILE"
+                  ]),
+           (   atomics_to_string(Parts, Text),
+               ir_error(Text, Message),
+               assertion(( contains(Message, E), \+ sub_string(Message, _, _, _, "\n") ))
+           )).
 
 test(tuple_join_reports_missing_and_duplicate_keys) :-
     ir_error("TABLE t\n  KNOWN (Key, A) IN ((a, 1), (b, 2))\n\c

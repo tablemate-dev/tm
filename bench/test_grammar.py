@@ -46,6 +46,13 @@ class TestGrammar(unittest.TestCase):
                 self.assertIsNotNone(stop)
                 self.assertIn(at, text[stop - 1:stop + len(at) + 5])
 
+    def test_a_tables_data_may_have_a_name(self):
+        for header, data in [("(Shift, Day)", "((MonAM, 1), (TueAM, 2))"), ("(Shift, Day)", 'FILE("shifts.csv")'), ("(Shift, Day)", "((MonAM, (1, 2)))"),
+                             ("(Shift IN (MonAM, TueAM), Day IN 1..2, Pay)", "((5, _), (6, 7))")]:
+            with self.subTest(data):
+                text = f"GLOBAL Shifts = {data}\n\n" + MODEL.replace("(Shift, Day) IN ((MonAM, 1), (TueAM, 2))", f"{header} IN Shifts")
+                self.assertIsNone(READER.accepts(Grammar.reply(text)))
+
     def test_what_the_translator_explains_is_let_through(self):
         for new in (">= 0.5", "% 2 = 1", "/ 2 >= 1", ""):
             with self.subTest(new):

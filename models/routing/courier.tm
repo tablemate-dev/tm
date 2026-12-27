@@ -7,20 +7,24 @@
 #
 # Goal: The shortest route in total.
 
+GLOBAL Shops = (Butcher,Florist,Grocer,Chemist,Tailor)
+GLOBAL Roads = (
+    (Depot, Butcher, 4), (Depot, Florist, 3), (Depot, Grocer, 6), (Depot, Chemist, 7), (Depot, Tailor, 5),
+    (Butcher, Florist, 2), (Butcher, Grocer, 5), (Butcher, Chemist, 6), (Butcher, Tailor, 4),
+    (Florist, Grocer, 4), (Florist, Chemist, 5), (Florist, Tailor, 6),
+    (Grocer, Chemist, 2), (Grocer, Tailor, 3),
+    (Chemist, Tailor, 4)
+)
+GLOBAL stop_count = 5
+
 ANSWER Visits
 
 TABLE Visits
-    KNOWN shop IN (Butcher,Florist,Grocer,Chemist,Tailor)
-    UNKNOWN order IN 1..5
+    KNOWN shop IN Shops
+    UNKNOWN order IN 1..stop_count
 
 TABLE Legs
-    KNOWN (from, to, km) IN (
-      (Depot, Butcher, 4), (Depot, Florist, 3), (Depot, Grocer, 6), (Depot, Chemist, 7), (Depot, Tailor, 5),
-      (Butcher, Florist, 2), (Butcher, Grocer, 5), (Butcher, Chemist, 6), (Butcher, Tailor, 4),
-      (Florist, Grocer, 4), (Florist, Chemist, 5), (Florist, Tailor, 6),
-      (Grocer, Chemist, 2), (Grocer, Tailor, 3),
-      (Chemist, Tailor, 4)
-    )
+    KNOWN (from, to, km) IN Roads
 
 TABLE Distances
     KNOWN (from, to, km) IN
@@ -42,6 +46,6 @@ CONSTRAINT "The Florist is one of the first two stops."
 OBJECTIVE "The shortest route in total."
     LOCAL total_distance =
         Distances[from = Depot, to = Visits[order = 1].shop].km +
-        SUM(Distances[from = Visits[order = i].shop, to = Visits[order = i + 1].shop].km FOR i IN 1..4) +
-        Distances[from = Visits[order = 5].shop, to = Depot].km
+        SUM(Distances[from = Visits[order = i].shop, to = Visits[order = i + 1].shop].km FOR i IN 1..stop_count - 1) +
+        Distances[from = Visits[order = stop_count].shop, to = Depot].km
     MINIMIZE total_distance

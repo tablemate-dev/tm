@@ -13,20 +13,25 @@
 #
 # Goal: Leave the press kit as late as possible.
 
+GLOBAL Items = (Research, Design, Prototype, Testing, Marketing, Pricing, Website, Docs, Training, PressKit, Launch)
+GLOBAL week_count = 8
+GLOBAL max_items = 2
+GLOBAL research_week = 1
+
 TABLE items
-    KNOWN   Item      IN (Research, Design, Prototype, Testing, Marketing, Pricing, Website, Docs, Training, PressKit, Launch)
+    KNOWN   Item      IN Items
     UNKNOWN Week      IN 1..11
 
 CONSTRAINT "The plan spans eight weeks."
     FOREACH i IN items
-    MUSTBE i.Week <= 8
+    MUSTBE i.Week <= week_count
 
 CONSTRAINT "The team can work on at most two of these items in a given week."
     FOREACH week IN DOMAIN(items.Week)
-    MUSTBE COUNT(items[Week = week]) <= 2
+    MUSTBE COUNT(items[Week = week]) <= max_items
 
 CONSTRAINT "Research has to be finished in week one."
-    MUSTBE items[Item = Research].Week = 1
+    MUSTBE items[Item = Research].Week = research_week
 
 CONSTRAINT "Design starts only after research is complete, and the prototype only after the design."
     LOCAL design = items[Item = Design]

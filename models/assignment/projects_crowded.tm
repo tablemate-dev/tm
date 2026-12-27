@@ -8,18 +8,22 @@
 #
 # Goal: The highest total of the students' rankings.
 
+GLOBAL Rankings = (
+    (Dan, 3, 1, 2),
+    (Eva, 3, 2, 1),
+    (Finn, 2, 3, 1),
+    (Gia, 3, 1, 2),
+    (Hal, 1, 2, 3)
+)
+GLOBAL Students = (Dan, Eva, Finn, Gia, Hal)
+GLOBAL Projects = (Robot, Garden, Radio)
+
 TABLE students
-    KNOWN (Name, Robot, Garden, Radio) IN (
-        (Dan, 3, 1, 2),
-        (Eva, 3, 2, 1),
-        (Finn, 2, 3, 1),
-        (Gia, 3, 1, 2),
-        (Hal, 1, 2, 3)
-    )
+    KNOWN (Name, Robot, Garden, Radio) IN Rankings
 
 TABLE projects
-    KNOWN Student   IN (Dan, Eva, Finn, Gia, Hal)
-    UNKNOWN Project IN (Robot, Garden, Radio)
+    KNOWN Student   IN Students
+    UNKNOWN Project IN Projects
 
 ANSWER projects
 

@@ -60,7 +60,7 @@ python -m bench.run --language minizinc           --split dev --trials 5 --domai
 
 - **The collections' problems only**: compare MiniZinc's run with the "answer" rows of tablemate's.
 - **The solver is HiGHS for both**, so only the language differs.
-- **A guide for both**: [bench/minizinc/guide.md](../bench/minizinc/guide.md) in the place of [language.md](language.md), with the same steps, idioms and invented examples. When one changes, change the other.
+- **A guide for each**: [bench/guide_tablemate.md](../bench/guide_tablemate.md) and [bench/guide_minizinc.md](../bench/guide_minizinc.md), with the same steps, idioms and invented examples. When one changes, change the other. The first is also what the playground gives its assistant.
 
 Two things to keep in mind:
 - text2zinc's MiniZinc models are public, so an LLM may have seen them: report its 32 problems apart from OptMATH's 48.

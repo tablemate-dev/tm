@@ -4,9 +4,10 @@
 # - requ: 121
 
 GLOBAL requ = 121
+GLOBAL Coins = ((Coin15, 15), (Coin16, 16), (Coin17, 17))
 
 TABLE coins
-    KNOWN   (Type, Value) IN ((Coin15, 15), (Coin16, 16), (Coin17, 17))
+    KNOWN   (Type, Value) IN Coins
     UNKNOWN Count IN 0..requ
 
 ANSWER coins

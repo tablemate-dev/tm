@@ -86,6 +86,7 @@ The benchmark also needs Ollama and Python (`make deps`, or `uv sync`):
 ```
 .venv/bin/python -m bench.judge --references              # every reference model against its gold
 .venv/bin/python -m unittest bench.test_judge             # the judge's tests
+.venv/bin/python -m unittest bench.test_comparison        # the MiniZinc and tablemate examples mean the same
 .venv/bin/python -m unittest bench.test_grammar           # the grammar's: it accepts every model
 .venv/bin/python -m bench.run --models reference --task full    # the harness, on the references
 .venv/bin/python -m bench.run --task constraints --trials 10    # an LLM run (gemma4:12b by default)
@@ -109,8 +110,9 @@ checks that the version is above the current one, that its tag is new and that t
 
 ## Documentation
 
-- [docs/language.md](docs/language.md): **the language**, with its idioms. It is self-contained and is what the benchmark gives the LLM, so its examples are invented ones, never the benchmark's problems.
-- [docs/tutorial.md](docs/tutorial.md): every form the translator accepts, need by need (language.md teaches one per idiom).
+- [docs/language.md](docs/language.md): **the language**: a first example, how to get from a request to a model, the reference, idioms, and every form the translator accepts.
+- [docs/mzn_tm_comparison.md](docs/mzn_tm_comparison.md): the same things written in MiniZinc and in tablemate, side by side, for those who know MiniZinc. Every pair of examples is tested to mean the same.
+- [bench/guide_tablemate.md](bench/guide_tablemate.md): the language as the LLM is told it, shorter, with one form for each idiom: for the benchmark and for the playground's assistant. [bench/guide_minizinc.md](bench/guide_minizinc.md) is MiniZinc's, for the benchmark.
 - [docs/library.md](docs/library.md): how a tablemate model is translated into Prolog and checked (with its error messages), the Prolog library and the 10 problems written in it by hand, notes on CLP(FD), SICStus and Picat, and the planned API that mirrors the language.
 - [docs/benchmark.md](docs/benchmark.md): the LLM benchmark: reference models, gold, judge, harness, the dev/held-out split. No result yet.
 

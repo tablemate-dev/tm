@@ -9,9 +9,16 @@
 # - Upper bound for number of courses per period (courses_per_period_ub): 4
 # - Array representing the academic load of each course (course_load): 5, 10, 15, 10, 5, 10
 
+GLOBAL CourseLoads = ((C1, 5), (C2, 10), (C3, 15), (C4, 10), (C5, 5), (C6, 10))
+GLOBAL period_count = 3
+GLOBAL min_load = 10
+GLOBAL max_load = 30
+GLOBAL min_courses = 2
+GLOBAL max_courses = 4
+
 TABLE courses
-    KNOWN   (Course, Load) IN ((C1, 5), (C2, 10), (C3, 15), (C4, 10), (C5, 5), (C6, 10))
-    KNOWN   Period         IN 1..3
+    KNOWN   (Course, Load) IN CourseLoads
+    KNOWN   Period         IN 1..period_count
     UNKNOWN Assigned       IN 0..1
 
 ANSWER courses
@@ -22,12 +29,12 @@ GLOBAL Courses = DOMAIN(courses.Course)
 CONSTRAINT "the academic load per period is within the upper and lower bounds mentioned."
     FOREACH p IN Periods
     LOCAL load = SUM(x.Load * x.Assigned FOR x IN courses[Period = p])
-    MUSTBE load >= 10 AND load <= 30
+    MUSTBE load >= min_load AND load <= max_load
 
 CONSTRAINT "the number of courses for each period is within the upper and lower bounds mentioned."
     FOREACH p IN Periods
     LOCAL assigned = COUNT(courses[Period = p, Assigned = 1])
-    MUSTBE assigned >= 2 AND assigned <= 4
+    MUSTBE assigned >= min_courses AND assigned <= max_courses
 
 CONSTRAINT "devises a schedule that meets these constraints."
     FOREACH c IN Courses

@@ -22,23 +22,23 @@ TABLE pairs
     KNOWN   (A, B, Separation) IN Separations
     UNKNOWN First IN 0..1
 
-CONSTRAINT "The landing times must be within the bounds of 55 to 75 minutes for all aircraft."
-    # Time is already constrained in 55..75 for all aircraft
-    # The above is fine in this case because the Time variable is defined with the domain 55..75 for all aircraft, otherwise:
-    # FOREACH x IN aircraft
-    # MUSTBE x.Time >= x.Earliest AND x.Time <= x.Latest
+# The landing times must be within the bounds of 55 to 75 minutes for all aircraft.
+# Time is already constrained in 55..75 for all aircraft
+# The above is fine in this case because the Time variable is defined with the domain 55..75 for all aircraft, otherwise:
+# FOREACH x IN aircraft
+# MUSTBE x.Time >= x.Earliest AND x.Time <= x.Latest
 
-CONSTRAINT "The landing order of the aircraft must be determined using binary decision variables, ensuring that for any two aircraft, one lands before the other. Separation times between landings must be enforced."
+CONSTRAINT separation_in_landing_order
     FOREACH p IN pairs
     MUSTBE aircraft[ID = p.B].Time >= aircraft[ID = p.A].Time + p.Separation WHENEVER p.First = 1
     MUSTBE aircraft[ID = p.A].Time >= aircraft[ID = p.B].Time + p.Separation WHENEVER p.First = 0
 
-CONSTRAINT "The constraints link the landing times to the early and late penalties, ensuring that the penalties are calculated correctly based on the deviation from the target landing times."
+CONSTRAINT early_and_late
     FOREACH x IN aircraft
     MUSTBE x.Time = x.Target - x.Early + x.Late
     MUSTBE x.Early = 0 OR x.Late = 0
 
-OBJECTIVE "Minimize the sum of the early and late penalties for all aircraft."
+OBJECTIVE lowest_penalty
     MINIMIZE SUM(x.EarlyPenalty * x.Early + x.LatePenalty * x.Late FOR x IN aircraft)
 
 ANSWER aircraft, pairs

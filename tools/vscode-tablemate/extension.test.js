@@ -12,10 +12,10 @@ test('declared names keep their type everywhere; a block\'s names stay in their 
         'TABLE Legs  # Legs in a comment',
         '  KNOWN (From, To) IN ((A, B))',
         '  UNKNOWN Used IN 0..1',
-        'CONSTRAINT "Legs, quoted"',
+        'CONSTRAINT Legs',
         '  FOREACH l IN Legs',
         '  MUSTBE SUM(x.Used FOR x IN Legs[From = l.To]) <= 1',
-        'OBJECTIVE',
+        'OBJECTIVE Used',
         '  MINIMIZE COUNT(Legs[Used = 1]) + l',
     ].join('\n');
     assert.deepStrictEqual(types(text), [

@@ -15,17 +15,16 @@ ANSWER aircraft
 
 GLOBAL target = 213
 
-CONSTRAINT "Each aircraft must land within a time window of 183 to 243 minutes."
-    # The unknown column LandingTime is restricted to earliest..latest
+# Each aircraft must land within a time window of 183 to 243 minutes: The unknown column LandingTime is restricted to earliest..latest
 
-CONSTRAINT "The order of landings must be determined."
+CONSTRAINT landing_order
     MUSTBE ALLDIFFERENT(aircraft.Order)
 
-CONSTRAINT "If aircraft_0 lands before aircraft_1, the separation time between their landings must be at least 5 minutes."
+CONSTRAINT gap_if_0_lands_first
     MUSTBE aircraft[Name = aircraft_1].LandingTime >= aircraft[Name = aircraft_0].LandingTime + gap_0_1 WHENEVER aircraft[Name = aircraft_0].Order = 1
 
-CONSTRAINT "If aircraft_1 lands before aircraft_0, the separation time must be at least 60 minutes."
+CONSTRAINT gap_if_1_lands_first
     MUSTBE aircraft[Name = aircraft_0].LandingTime >= aircraft[Name = aircraft_1].LandingTime + gap_1_0 WHENEVER aircraft[Name = aircraft_1].Order = 1
 
-OBJECTIVE "Minimize the total penalty costs associated with deviations from the target landing times."
+OBJECTIVE lowest_penalty
     MINIMIZE SUM(a.EarlyCost * MAX(0, target - a.LandingTime) + a.LateCost * MAX(0, a.LandingTime - target) FOR a IN aircraft)

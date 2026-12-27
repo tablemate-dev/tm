@@ -22,13 +22,13 @@ TABLE capacity
 
 ANSWER assignments
 
-CONSTRAINT "the sum of assignments for each aircraft type does not exceed its availability"
+CONSTRAINT aircraft_available
     FOREACH a IN DOMAIN(assignments.Aircraft)
       MUSTBE SUM(assignments[Aircraft = a].Count) <= availability[Aircraft = a].Available
 
-CONSTRAINT "the combined capacity contributions meet or exceed the demand for each route"
+CONSTRAINT demand_met
     FOREACH r IN DOMAIN(assignments.Route)
       MUSTBE SUM(x.Count * x.Capacity FOR x IN assignments[Route = r]) >= capacity[Route = r].Units
 
-OBJECTIVE "Minimize the total cost of assigning aircraft to routes."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(assignments.Count * assignments.Cost) # or: SUM(x.Count * x.Cost FOR x IN assignments)

@@ -34,26 +34,25 @@ TABLE session
 TABLE rating
     KNOWN (Assistant, Session, Rating) IN Ratings
 
-CONSTRAINT "Every session has exactly one assistant."
-    # by design of table session
+# Every session has exactly one assistant: by design of table session
 
-CONSTRAINT "An assistant takes at most two sessions."
+CONSTRAINT max_two_sessions_each
     FOREACH a IN Assistants
     MUSTBE COUNT(session[Assistant = a]) <= max_sessions
 
-CONSTRAINT "Sessions that run at the same time have different assistants."
+CONSTRAINT no_overlapping_sessions
     MUSTBE session[Session = Mon1].Assistant <> session[Session = Mon2].Assistant
     MUSTBE session[Session = Wed1].Assistant <> session[Session = Wed2].Assistant
 
-CONSTRAINT "Ben can't teach on Wednesday."
+CONSTRAINT ben_off_wednesday
     FOREACH s IN session[Session IN (Wed1, Wed2)]
     MUSTBE s.Assistant <> Ben
 
-CONSTRAINT "Ana and Cy each take at least one session."
+CONSTRAINT ana_and_cy_at_least_one
     MUSTBE COUNT(session[Assistant = Ana]) >= 1
     MUSTBE COUNT(session[Assistant = Cy]) >= 1
 
-OBJECTIVE "The highest total rating."
+OBJECTIVE highest_rating
     MAXIMIZE SUM(rating[Assistant = s.Assistant, Session = s.Session].Rating FOR s IN session)
 
 ANSWER session

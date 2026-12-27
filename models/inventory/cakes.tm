@@ -19,23 +19,23 @@ TABLE plan
     UNKNOWN Bake IN 0..12
 
 # The cakes kept at the end of a day: all baked so far, less all wanted so far.
-CONSTRAINT "Every day, the customers get all the cakes they want, from that day's baking or from the cakes kept."
+CONSTRAINT customers_get_their_cakes
     FOREACH d IN plan
     MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) >= 0
 
-CONSTRAINT "The oven bakes at most 6 cakes a day."
+CONSTRAINT max_six_baked_a_day
     FOREACH d IN plan
     MUSTBE d.Bake <= max_baked
 
-CONSTRAINT "At most 4 cakes can be kept overnight."
+CONSTRAINT max_four_kept_overnight
     FOREACH d IN plan[Num < day_count]
     MUSTBE SUM(x.Bake - x.Want FOR x IN plan[Num <= d.Num]) <= max_kept
 
-CONSTRAINT "The oven is serviced on Day3: no baking that day."
+CONSTRAINT no_baking_on_day3
     MUSTBE plan[Day = Day3].Bake = 0
 
-CONSTRAINT "No cakes are left at the end of Day4."
+CONSTRAINT nothing_left_at_the_end
     MUSTBE SUM(x.Bake - x.Want FOR x IN plan) = 0
 
-OBJECTIVE "Spend as little as possible on baking."
+OBJECTIVE lowest_baking_cost
     MINIMIZE SUM(x.Bake * x.Cost FOR x IN plan)

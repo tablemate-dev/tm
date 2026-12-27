@@ -18,22 +18,22 @@ TABLE chores
     KNOWN   Chore IN Chores
     UNKNOWN Day   IN 1..4
 
-CONSTRAINT "Everything has to be done within 3 days."
+CONSTRAINT within_three_days
     FOREACH c IN chores
     MUSTBE c.Day <= day_count
 
-CONSTRAINT "At most 2 chores a day."
+CONSTRAINT max_two_a_day
     FOREACH day IN DOMAIN(chores.Day)
     MUSTBE COUNT(chores[Day = day]) <= max_chores
 
-CONSTRAINT "I can only cook once the shopping is done."
+CONSTRAINT shopping_before_cooking
     MUSTBE chores[Chore = Shopping].Day < chores[Chore = Cooking].Day
 
-CONSTRAINT "Laundry and dishes on different days."
+CONSTRAINT laundry_and_dishes_apart
     MUSTBE chores[Chore = Laundry].Day <> chores[Chore = Dishes].Day
 
-CONSTRAINT "The dishes have to be done by day 2."
+CONSTRAINT dishes_by_day_2
     MUSTBE chores[Chore = Dishes].Day <= dishes_deadline
 
-OBJECTIVE "Cooking as early as possible."
+OBJECTIVE earliest_cooking
     MINIMIZE chores[Chore = Cooking].Day

@@ -33,9 +33,9 @@ TABLE serves
 
 ANSWER facilities
 
-CONSTRAINT "Each region is served by at least the number of facilities it requires."
+CONSTRAINT regions_covered
     FOREACH r IN regions
     MUSTBE COUNT(facilities[ID IN DOMAIN(serves[Region = r.Region].Facility), Active = 1]) >= r.Required
 
-OBJECTIVE "the total operational cost is minimized."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.Cost * x.Active FOR x IN facilities)

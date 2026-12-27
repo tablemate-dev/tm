@@ -17,27 +17,27 @@ TABLE desk
     KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
-CONSTRAINT "Every shift needs at least one person."
+CONSTRAINT every_shift_staffed
     FOREACH day IN DOMAIN(desk.Day)
     FOREACH part IN DOMAIN(desk.Part)
     MUSTBE COUNT(desk[Day = day, Part = part, Works = 1]) >= 1
 
-CONSTRAINT "Mia can't work on Sunday."
+CONSTRAINT mia_off_sunday
     FOREACH d IN desk[Person = Mia, Day = sun]
     MUSTBE d.Works = 0
 
-CONSTRAINT "Nobody works both shifts of the same day."
+CONSTRAINT one_shift_a_day
     FOREACH person IN DOMAIN(desk.Person)
     FOREACH day IN DOMAIN(desk.Day)
     MUSTBE COUNT(desk[Person = person, Day = day, Works = 1]) <= 1
 
-CONSTRAINT "Kim and Lee never work together."
+CONSTRAINT kim_and_lee_apart
     FOREACH kim IN desk[Person = Kim]
     MUSTBE kim.Works + desk[Person = Lee, Day = kim.Day, Part = kim.Part].Works <= 1
 
-CONSTRAINT "Everyone works at most two shifts."
+CONSTRAINT max_two_shifts
     FOREACH person IN DOMAIN(desk.Person)
     MUSTBE COUNT(desk[Person = person, Works = 1]) <= max_shifts
 
-OBJECTIVE "Spread the shifts as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(desk[Person = person, Works = 1]) FOR person IN DOMAIN(desk.Person))

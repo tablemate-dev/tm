@@ -18,14 +18,13 @@ TABLE schedule
     KNOWN   Shift IN 1..shift_count
     UNKNOWN Nurse IN 1..nurse_count
 
-CONSTRAINT "Every day, each shift is assigned to a single nurse."
-    # by design: each row is a day and a shift, with one Nurse
+# Every day, each shift is assigned to a single nurse: by design: each row is a day and a shift, with one Nurse
 
-CONSTRAINT "Every day, no nurse works more than one shift."
+CONSTRAINT one_shift_a_day
     FOREACH day IN DOMAIN(schedule.Day)
     FOREACH nurse IN DOMAIN(schedule.Nurse)
     MUSTBE COUNT(schedule[Day = day, Nurse = nurse]) <= 1
 
-CONSTRAINT "Each nurse is assigned to at least two shifts during the three-day period."
+CONSTRAINT at_least_two_shifts
     FOREACH nurse IN DOMAIN(schedule.Nurse)
     MUSTBE COUNT(schedule[Nurse = nurse]) >= min_shifts

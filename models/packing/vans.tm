@@ -18,22 +18,20 @@ TABLE boxes
 
 ANSWER boxes
 
-CONSTRAINT "Every box goes in exactly one van."
-# 1. Every box goes in exactly one van.
-    # each box has one row, and its Van is one van
+# Every box goes in exactly one van: each box has one row, and its Van is one van
 
-CONSTRAINT "A van carries at most 35 kg."
+CONSTRAINT max_35_kg
 # 2. A van carries at most 35 kg.
     FOREACH van IN Vans
     MUSTBE SUM(boxes[Van = van].Kg) <= max_kg
 
-CONSTRAINT "The Lamp and the Plants are fragile and must not travel in the same van."
+CONSTRAINT lamp_and_plants_apart
 # 3. The Lamp and the Plants are fragile and must not travel in the same van.
     MUSTBE boxes[Box = Lamp].Van <> boxes[Box = Plants].Van
 
-CONSTRAINT "The Tools go in Van1, which has a rack for them."
+CONSTRAINT tools_in_van1
 # 4. The Tools go in Van1, which has a rack for them.
     MUSTBE boxes[Box = Tools].Van = Van1
 
-OBJECTIVE "Use as few vans as possible."
+OBJECTIVE fewest_vans
     MINIMIZE COUNT(COUNT(boxes[Van = v]) > 0 FOR v IN Vans) # The vans that carry a box.

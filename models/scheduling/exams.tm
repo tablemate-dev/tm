@@ -20,28 +20,28 @@ TABLE exams
     KNOWN   Exam      IN Exams
     UNKNOWN Day       IN 1..6
 
-CONSTRAINT "The session lasts 4 days."
+CONSTRAINT four_days
     FOREACH e IN exams
     MUSTBE e.Day <= day_count
 
-CONSTRAINT "No more than 2 exams can be held on the same day."
+CONSTRAINT max_two_a_day
     FOREACH day IN DOMAIN(exams.Day)
     MUSTBE COUNT(exams[Day = day]) <= max_exams
 
-CONSTRAINT "Math and Physics share most students, so they can't be on the same day."
+CONSTRAINT math_and_physics_apart
     MUSTBE exams[Exam = Math].Day <> exams[Exam = Physics].Day
 
-CONSTRAINT "Chemistry has to come after Math."
+CONSTRAINT chemistry_after_math
     MUSTBE exams[Exam = Math].Day < exams[Exam = Chemistry].Day
 
-CONSTRAINT "Biology and Chemistry are taught together, so their exams are on the same day."
+CONSTRAINT biology_and_chemistry_together
     MUSTBE exams[Exam = Biology].Day = exams[Exam = Chemistry].Day
 
-CONSTRAINT "English must be done by day 2."
+CONSTRAINT english_by_day_2
     MUSTBE exams[Exam = English].Day <= english_deadline
 
-CONSTRAINT "History is on day 1, when the big hall is free."
+CONSTRAINT history_on_day_1
     MUSTBE exams[Exam = History].Day = history_day
 
-OBJECTIVE "We'd like Physics as late as possible."
+OBJECTIVE latest_physics
     MAXIMIZE exams[Exam = Physics].Day

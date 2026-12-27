@@ -11,7 +11,7 @@
 The protocol: gemma4:12b through Ollama, thinking off; a prompt with the language (the same text
 for every domain), a worked example of the same domain where there is one, and the request;
 errors that stop the model from running are fed back, up to 3 replies in all. The request is
-read as prose: the model labels its constraints in the request's words, and is judged by its
+read as prose: the model names its constraints as it likes, and is judged by its
 plan and answer only (judge.py, plan_only), or for the collections' problems by its optimal
 value. In MiniZinc, only the collections' problems can be judged, and the prompt has a guide to it
 (bench/guide_minizinc.md) in the place of tablemate's (bench/guide_tablemate.md). The last usable model is judged, and the first one too, to see what the feedback changed.
@@ -47,11 +47,11 @@ def guide(language="tablemate"):
     return f"Write the request as a model in {name}. This is its language:\n\n" + path.read_text().strip()
 
 
-LABELS = "a CONSTRAINT block for each of its requirements, labelled with the requirement in quotes, in the request's words"
+LABELS = "a CONSTRAINT block for each of its requirements, named after what it requires"
 TASKS = {
-    "constraints": f"Its table is given above. Write {LABELS}, any GLOBAL you need, and its OBJECTIVE, labelled with the goal in quotes, if the request has one.",
+    "constraints": f"Its table is given above. Write {LABELS}, any GLOBAL you need, and its OBJECTIVE, named after the goal, if the request has one.",
     "full": f"Write its TABLE (keep the names the request uses for things), {LABELS}, any GLOBAL you need, "
-            "and its OBJECTIVE, labelled with the goal in quotes, if the request has one.",
+            "and its OBJECTIVE, named after the goal, if the request has one.",
 }
 MZN_TASK = ("Write its data (keep the names the request uses for things), its decision variables, a constraint for each of its "
             "requirements, with the requirement in a comment, in the request's words, and its solve item, with the goal if the "

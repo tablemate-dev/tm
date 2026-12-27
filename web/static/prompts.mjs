@@ -7,9 +7,9 @@ export const GUIDANCE = `--- How you help ---
 
 The user writes a tablemate model in an editor, and asks you for help when they want it. With a message you may get the model as it stands in the editor, its error, and the last time it was solved: each only when it is new to you. The request (the problem in words) is in the comments at the top of the model; keep them as they are.
 
-The request is prose: find its requirements yourself. Each becomes a CONSTRAINT labelled with the requirement in quotes, in the request's words; one that no choice of values could break gets no statements, only a comment that says why (# each box has one row). The tables come first, with the ANSWER; a goal becomes the OBJECTIVE, labelled with the goal in quotes, in the request's words.
+The request is prose: find its requirements yourself. Each becomes a CONSTRAINT, named after what it requires; one that no choice of values could break gets no block, only a comment that says why (# each box has one row). The tables come first, with the ANSWER; a goal becomes the OBJECTIVE, named after the goal.
 
-The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT label, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
+The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT name, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
 
 When the model is solved you see the result, and for an example problem whether the plan is right against the correct answer.`;
 
@@ -32,8 +32,7 @@ export function testText(t, what = "The proposal") {
             ? `With it, no plan meets every block. These can't hold together:\n${t.conflict.map((c) => `- ${c}`).join("\n")}\nThat is right if the request has no plan; otherwise one of them forbids too much.`
             : "With it, no plan meets every block, even with no requirement: check the tables.");
     if (t.rules_out === true) out.push("It rules out some plans that the other blocks allow.");
-    if (t.rules_out === false) out.push("It rules out no plan that the other blocks allow: as written, it adds nothing. That is right only if the tables already make it hold (then a comment in place of the statements says why).");
-    if (t.empty) out.push("It has no statements: nothing to test. That is right only if the tables or the objective already cover the requirement.");
+    if (t.rules_out === false) out.push("It rules out no plan that the other blocks allow: as written, it adds nothing. That is right only if the tables already make it hold (then leave the block out, with a comment that says why).");
     if (t.objective != null) out.push(`The best plan has objective ${t.objective}.`);
     return out.join("\n");
 }

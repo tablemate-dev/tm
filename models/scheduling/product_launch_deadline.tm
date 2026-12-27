@@ -22,41 +22,41 @@ TABLE items
     KNOWN   Item      IN Items
     UNKNOWN Week      IN 1..11
 
-CONSTRAINT "The plan spans eight weeks."
+CONSTRAINT eight_weeks
     FOREACH i IN items
     MUSTBE i.Week <= week_count
 
-CONSTRAINT "The team can work on at most two of these items in a given week."
+CONSTRAINT max_two_items_a_week
     FOREACH week IN DOMAIN(items.Week)
     MUSTBE COUNT(items[Week = week]) <= max_items
 
-CONSTRAINT "Research has to be finished in week one."
+CONSTRAINT research_in_week_1
     MUSTBE items[Item = Research].Week = research_week
 
-CONSTRAINT "Design starts only after research is complete, and the prototype only after the design."
+CONSTRAINT research_then_design_then_prototype
     LOCAL design = items[Item = Design]
     MUSTBE items[Item = Research].Week < design.Week AND design.Week < items[Item = Prototype].Week
 
-CONSTRAINT "Testing follows the prototype."
+CONSTRAINT testing_after_prototype
     MUSTBE items[Item = Prototype].Week < items[Item = Testing].Week
 
-CONSTRAINT "Pricing and marketing are decided in the same week."
+CONSTRAINT pricing_with_marketing
     MUSTBE items[Item = Pricing].Week = items[Item = Marketing].Week
 
-CONSTRAINT "The website needs the pricing and the design."
+CONSTRAINT website_after_pricing_and_design
     FOREACH i IN items[Item IN (Pricing, Design)]
     MUSTBE i.Week < items[Item = Website].Week
 
-CONSTRAINT "The docs are written once testing is done, and the training needs the docs."
+CONSTRAINT testing_then_docs_then_training
     LOCAL docs = items[Item = Docs]
     MUSTBE items[Item = Testing].Week < docs.Week AND docs.Week < items[Item = Training].Week
 
-CONSTRAINT "The launch comes after the training, the website and the press kit."
+CONSTRAINT launch_after_its_needs
     FOREACH i IN items[Item IN (Training, Website, PressKit)]
     MUSTBE i.Week < items[Item = Launch].Week
 
-CONSTRAINT "The press kit can't be prepared in the same week as the marketing: it's the same writer."
+CONSTRAINT press_kit_apart_from_marketing
     MUSTBE items[Item = PressKit].Week <> items[Item = Marketing].Week
 
-CONSTRAINT "Sales insists on launching by week six at the latest."
+CONSTRAINT launch_by_week_6
     MUSTBE items[Item = Launch].Week <= launch_deadline

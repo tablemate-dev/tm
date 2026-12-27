@@ -4,14 +4,16 @@
 const KEYWORD = /^\s*(GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE)\b\s*(.*)$/;
 const ORDER = { GLOBAL: 1, TABLE: 2, ANSWER: 3, CONSTRAINT: 4, OBJECTIVE: 6 };
 
-// The block's identity: TABLE/GLOBAL by name, CONSTRAINT by its quoted label.
+// The block's identity: TABLE/GLOBAL by name, CONSTRAINT by its name.
 export function blockKey(kind, rest) {
     if (kind === "TABLE" || kind === "GLOBAL") return `${kind} ${(rest.match(/^[A-Za-z_][\w]*/) || [""])[0]}`;
-    if (kind === "CONSTRAINT") {
-        const label = rest.match(/^"([^"]*)"/);
-        return `${kind} ${label ? label[1].trim() : rest.trim()}`;
-    }
+    if (kind === "CONSTRAINT") return `${kind} ${labelOf(rest) ?? rest.trim()}`;
     return kind;
+}
+
+// What names a CONSTRAINT or OBJECTIVE in what follows the keyword, or null.
+function labelOf(rest) {
+    return rest.match(/^\s*(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\b)([A-Za-z_]\w*)/)?.[1] ?? null;
 }
 
 // {preamble: lines before the first block, blocks: [{kind, key, lines}]}. Comment lines just
@@ -110,7 +112,7 @@ export function proposalOf(codes) {
 // The proposal's blocks against the model: {text, shown, blocks, whole}. A proposal with a TABLE is
 // the whole model (whole: true): text is it, and the model's blocks it lacks are removed. Otherwise
 // it is a few blocks, which replace those of the same name: text is them, to merge(). shown is
-// what changes (the new and changed blocks). Each block: {key, kind, label, empty, status}, status
+// what changes (the new and changed blocks). Each block: {key, kind, label, status}, status
 // "new", "changed" (it replaces a block of the model), "adds-columns" (a TABLE with UNKNOWN columns
 // added, columns: their names), "renamed" (from: its old key; the same block under another name)
 // or "removed" (whole proposals only); blocks the model already has as they are are left out.
@@ -156,12 +158,10 @@ export function applied(model, proposal) {
     return proposal.whole ? proposal.text : merge(model, proposal.text).text;
 }
 
-// What a test needs to know of a block: {key, kind, label (its quoted text, or null), empty}; empty is
-// true for a CONSTRAINT with no statements: the tables or the objective are said to cover it.
+// What a test needs to know of a block: {key, kind, label (a CONSTRAINT's or OBJECTIVE's name, or null)}.
 function blockInfo(b) {
-    const label = (b.lines[b.lines.findIndex((l) => /\S/.test(l) && !/^\s*#/.test(l))].match(/"([^"]*)"/) || [])[1];
-    return { key: b.key, kind: b.kind, label: label?.trim() ?? null,
-             empty: b.kind === "CONSTRAINT" && !/\b(FOREACH|LOCAL|MUSTBE)\b/.test(significant(b).join(" ").replace(/"[^"]*"/g, "")) };
+    const [, kind, rest] = b.lines.find((l) => KEYWORD.test(l)).match(KEYWORD);
+    return { key: b.key, kind: b.kind, label: kind === "CONSTRAINT" || kind === "OBJECTIVE" ? labelOf(rest) : null };
 }
 
 // The blocks of a model's text with their lines (from 1): [{key, kind, from, to, last}], from the

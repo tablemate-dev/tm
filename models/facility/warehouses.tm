@@ -26,24 +26,24 @@ TABLE supply
 
 ANSWER sites, supply
 
-CONSTRAINT "Every store is supplied by exactly one warehouse."
+CONSTRAINT one_warehouse_per_store
 # 1. Every store is supplied by exactly one warehouse.
     FOREACH store IN DOMAIN(supply.Store)
     MUSTBE COUNT(supply[Store = store, Supplies = 1]) = 1
 
-CONSTRAINT "A store can only be supplied by a warehouse that is open."
+CONSTRAINT only_open_warehouses
 # 2. A store can only be supplied by a warehouse that is open.
     FOREACH link IN supply
     MUSTBE link.Supplies <= sites[Site = link.Site].Open
 
-CONSTRAINT "A warehouse supplies at most three stores."
+CONSTRAINT max_three_stores
 # 3. A warehouse supplies at most three stores.
     FOREACH site IN DOMAIN(supply.Site)
     MUSTBE COUNT(supply[Site = site, Supplies = 1]) <= max_stores
 
-CONSTRAINT "Avon and Cobb can't both be open: they share a permit."
+CONSTRAINT avon_or_cobb_not_both
 # 4. Avon and Cobb can't both be open: they share a permit.
     MUSTBE sites[Site = Avon].Open + sites[Site = Cobb].Open <= 1
 
-OBJECTIVE "The lowest total cost, opening and supplying together."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(s.Opening * s.Open FOR s IN sites) + SUM(x.Cost * x.Supplies FOR x IN supply)

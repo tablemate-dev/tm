@@ -62,7 +62,7 @@ function scan(text) {
     // block's own names come first, as they hide global ones.
     const found = [];
     tokens.forEach((t, i) => {
-        if (!word(i)) return;
+        if (!word(i) || is(i - 1, 'CONSTRAINT') || is(i - 1, 'OBJECTIVE')) return;      // a block's name is its own
         const type = is(i - 1, '.')
             ? (global.get(t.text) === 'column' ? 'column' : null)
             : t.block.names.get(t.text) || global.get(t.text);

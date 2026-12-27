@@ -12,8 +12,8 @@ TABLE coins
 
 ANSWER coins
 
-CONSTRAINT "The coins must sum up to the required value."
+CONSTRAINT sums_to_the_value
     MUSTBE SUM(coins.Value * coins.Count) = requ
 
-OBJECTIVE "The minimum number of coins needed to sum up to a required value of 121."
+OBJECTIVE fewest_coins
     MINIMIZE SUM(coins.Count)

@@ -18,25 +18,25 @@ TABLE jobs
     KNOWN   Job       IN Jobs
     UNKNOWN Day       IN 1..6
 
-CONSTRAINT "We have 5 days."
+CONSTRAINT five_days
     FOREACH j IN jobs
     MUSTBE j.Day <= day_count
 
-CONSTRAINT "We can only manage 2 jobs a day."
+CONSTRAINT max_two_jobs_a_day
     FOREACH day IN DOMAIN(jobs.Day)
     MUSTBE COUNT(jobs[Day = day]) <= max_jobs
 
-CONSTRAINT "The paint is delivered late: painting can only happen on day 4."
+CONSTRAINT painting_on_day_4
     MUSTBE jobs[Job = Paint].Day = paint_day
 
-CONSTRAINT "The new flat has to be painted before the furniture moves in."
+CONSTRAINT painting_before_move
     MUSTBE jobs[Job = Paint].Day < jobs[Job = Move].Day
 
-CONSTRAINT "We unpack after the move, of course."
+CONSTRAINT unpacking_after_move
     MUSTBE jobs[Job = Move].Day < jobs[Job = Unpack].Day
 
-CONSTRAINT "Everything must be packed before the move."
+CONSTRAINT packing_before_move
     MUSTBE jobs[Job = Pack].Day < jobs[Job = Move].Day
 
-CONSTRAINT "The internet technician only comes on day 3."
+CONSTRAINT internet_on_day_3
     MUSTBE jobs[Job = Internet].Day = technician_day

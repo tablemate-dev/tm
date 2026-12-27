@@ -20,32 +20,32 @@ TABLE jobs
     KNOWN   Job       IN Jobs
     UNKNOWN Stage     IN 1..7
 
-CONSTRAINT "The maintenance window has 4 stages."
+CONSTRAINT four_stages
     FOREACH j IN jobs
     MUSTBE j.Stage <= stage_count
 
-CONSTRAINT "We have two workers, so at most 2 jobs run in the same stage."
+CONSTRAINT max_two_jobs_per_stage
     FOREACH stage IN DOMAIN(jobs.Stage)
     MUSTBE COUNT(jobs[Stage = stage]) <= worker_count
 
-CONSTRAINT "Validate only runs once Extract has finished."
+CONSTRAINT validate_after_extract
     MUSTBE jobs[Job = Extract].Stage < jobs[Job = Validate].Stage
 
-CONSTRAINT "Transform needs validated data."
+CONSTRAINT transform_after_validate
     MUSTBE jobs[Job = Validate].Stage < jobs[Job = Transform].Stage
 
-CONSTRAINT "Load comes after Transform."
+CONSTRAINT load_after_transform
     MUSTBE jobs[Job = Transform].Stage < jobs[Job = Load].Stage
 
-CONSTRAINT "Index and Report both need the data loaded first."
+CONSTRAINT index_and_report_after_load
     FOREACH j IN jobs[Job IN (Index, Report)]
     MUSTBE jobs[Job = Load].Stage < j.Stage
 
-CONSTRAINT "Backup must not run in the same stage as Load, because of disk contention."
+CONSTRAINT backup_apart_from_load
     MUSTBE jobs[Job = Backup].Stage <> jobs[Job = Load].Stage
 
-CONSTRAINT "Backup has to be finished by stage 2."
+CONSTRAINT backup_by_stage_2
     MUSTBE jobs[Job = Backup].Stage <= backup_deadline
 
-OBJECTIVE "The report should be ready as early as possible."
+OBJECTIVE earliest_report
     MINIMIZE jobs[Job = Report].Stage

@@ -28,22 +28,21 @@ TABLE assignments
 
 ANSWER assignments
 
-CONSTRAINT "Every student works on exactly one project."
-    # each student has exactly one row in assignments
+# Every student works on exactly one project: each student has exactly one row in assignments
 
-CONSTRAINT "A project has at most two students."
+CONSTRAINT max_two_students
     FOREACH p IN Projects
     MUSTBE COUNT(assignments[Project = p]) <= max_students
 
-CONSTRAINT "Every project has at least one student."
+CONSTRAINT no_empty_project
     FOREACH p IN Projects
     MUSTBE COUNT(assignments[Project = p]) >= 1
 
-CONSTRAINT "Dan and Eva don't get along: they can't be on the same project."
+CONSTRAINT dan_and_eva_apart
     MUSTBE assignments[Student = Dan].Project <> assignments[Student = Eva].Project
 
-CONSTRAINT "Gia only knows about electronics: she works on the Robot or the Radio."
+CONSTRAINT gia_on_robot_or_radio
     MUSTBE assignments[Student = Gia].Project IN (Robot, Radio)
 
-OBJECTIVE "The highest total of the students' rankings."
+OBJECTIVE highest_rankings
     MAXIMIZE SUM(project_points[Student = s, Project = assignments[Student = s].Project].Points FOR s IN Students)

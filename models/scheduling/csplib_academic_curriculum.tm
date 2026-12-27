@@ -26,19 +26,19 @@ ANSWER courses
 GLOBAL Periods = DOMAIN(courses.Period)
 GLOBAL Courses = DOMAIN(courses.Course)
 
-CONSTRAINT "the academic load per period is within the upper and lower bounds mentioned."
+CONSTRAINT load_within_bounds
     FOREACH p IN Periods
     LOCAL load = SUM(x.Load * x.Assigned FOR x IN courses[Period = p])
     MUSTBE load >= min_load AND load <= max_load
 
-CONSTRAINT "the number of courses for each period is within the upper and lower bounds mentioned."
+CONSTRAINT courses_within_bounds
     FOREACH p IN Periods
     LOCAL assigned = COUNT(courses[Period = p, Assigned = 1])
     MUSTBE assigned >= min_courses AND assigned <= max_courses
 
-CONSTRAINT "devises a schedule that meets these constraints."
+CONSTRAINT every_course_once
     FOREACH c IN Courses
     MUSTBE COUNT(courses[Course = c, Assigned = 1]) = 1
 
-OBJECTIVE "Minimize the maximum courseload across all periods."
+OBJECTIVE lowest_maximum_load
     MINIMIZE MAX(SUM(x.Load * x.Assigned FOR x IN courses[Period = p]) FOR p IN Periods)

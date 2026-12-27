@@ -27,10 +27,9 @@ TABLE projects
 
 ANSWER projects
 
-CONSTRAINT "Every student works on exactly one project."
-    # by design of the projects table
+# Every student works on exactly one project: by design of the projects table
 
-CONSTRAINT "A project has at most one student."
+CONSTRAINT max_one_student
     MUSTBE ALLDIFFERENT(projects.Project)
 
 # Already here this problem has no solution: we cannot assign 3 single-student courses to 5 students

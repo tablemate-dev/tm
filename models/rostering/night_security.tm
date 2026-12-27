@@ -15,13 +15,13 @@ TABLE roster
     KNOWN   (Night, Number) IN Nights
     UNKNOWN Works           IN 0..1
 
-CONSTRAINT "At least two guards every night."
+CONSTRAINT at_least_two_guards
     FOREACH night IN DOMAIN(roster.Night)
     MUSTBE COUNT(roster[Night = night, Works = 1]) >= min_guards
 
-CONSTRAINT "Nobody works two nights in a row."
+CONSTRAINT no_two_nights_in_a_row
     FOREACH this IN roster[Number < night_count]
     MUSTBE this.Works + roster[Guard = this.Guard, Number = this.Number + 1].Works <= 1
 
-CONSTRAINT "Oz can't do Night1."
+CONSTRAINT oz_off_night1
     MUSTBE roster[Guard = Oz, Night = Night1].Works = 0

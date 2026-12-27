@@ -43,19 +43,19 @@ TABLE rota
 
 ANSWER rota
 
-CONSTRAINT "Every shift needs someone."
+CONSTRAINT every_shift_staffed
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 1
 
-CONSTRAINT "Wyn can't work on Tuesday."
+CONSTRAINT wyn_off_tuesday
     FOREACH r IN rota[Person = Wyn, Day = 2]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Nobody works more than 2 shifts."
+CONSTRAINT max_two_shifts
     FOREACH p IN DOMAIN(rota.Person)
     MUSTBE COUNT(rota[Person = p, Works = 1]) <= 2
 
-OBJECTIVE "As few shifts as possible for Vera."
+OBJECTIVE fewest_shifts_for_vera
     MINIMIZE COUNT(rota[Person = Vera, Works = 1])
 ```
 
@@ -67,9 +67,9 @@ What differs:
 | what is decided | arrays of `var` | `UNKNOWN` columns: the solver chooses the value in each row |
 | all the combinations | an array with two indexes, `[PERSON, SHIFT]` | two `KNOWN` lines: every value of one with every value of the other |
 | one value | `works[Vera, MonAM]`, by its indexes | `rota[Person = Vera, Shift = MonAM].Works`, by the values of named columns |
-| a requirement | `constraint ...;`, with its text in a comment | `CONSTRAINT "its text"`, then `FOREACH` lines, then `MUSTBE` |
+| a requirement | `constraint ...;`, with its text in a comment | `CONSTRAINT name`, then `FOREACH` lines, then `MUSTBE` |
 | for each | `forall(s in SHIFT)(...)` | `FOREACH s IN DOMAIN(rota.Shift)`, for the values of a column, or `FOREACH r IN rota[...]`, for the rows; it holds for the lines after it, to the end of the block |
-| the goal | `solve minimize e;`, `solve maximize e;`; without one, `solve satisfy;` | `OBJECTIVE "its text"` and `MINIMIZE e` or `MAXIMIZE e`; without one, nothing |
+| the goal | `solve minimize e;`, `solve maximize e;`; without one, `solve satisfy;` | `OBJECTIVE name` and `MINIMIZE e` or `MAXIMIZE e`; without one, nothing |
 | the order | `include`, sets, data, variables, constraints, `solve` | `GLOBAL`s, `TABLE`s, `ANSWER` (the table with the plan), `CONSTRAINT`s, `OBJECTIVE` |
 | form | every item ends with `;`; comments start with `%` | nothing ends a line; keywords are in capitals; comments start with `#` |
 
@@ -105,10 +105,10 @@ constraint forall(s in SHIFT where part[s] != am)(works[Vera, s] = 0);
 ```
 
 ```tablemate
-CONSTRAINT "Zed must work Monday morning."
+CONSTRAINT zed_monday_morning
     MUSTBE rota[Person = Zed, Shift = MonAM].Works = 1
 
-CONSTRAINT "Vera only works mornings."
+CONSTRAINT vera_only_mornings
     FOREACH r IN rota[Person = Vera, Part <> am]
     MUSTBE r.Works = 0
 ```
@@ -130,16 +130,16 @@ constraint forall(s in SHIFT)(sum(p in seniors)(works[p, s]) >= 1);
 ```tablemate
 GLOBAL seniors = (Vera, Zed)
 
-CONSTRAINT "Every afternoon shift needs two people."
+CONSTRAINT two_each_afternoon
     FOREACH s IN DOMAIN(rota[Part = pm].Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
-CONSTRAINT "Nobody works twice on the same day."
+CONSTRAINT one_shift_a_day
     FOREACH p IN DOMAIN(rota.Person)
     FOREACH d IN DOMAIN(rota.Day)
     MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 
-CONSTRAINT "Every shift needs a senior: Vera or Zed."
+CONSTRAINT senior_on_every_shift
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Person IN seniors, Works = 1]) >= 1
 ```
@@ -152,7 +152,7 @@ constraint forall(s in SHIFT)(works[Vera, s] + works[Wyn, s] <= 1);
 ```
 
 ```tablemate
-CONSTRAINT "Vera and Wyn never work the same shift."
+CONSTRAINT vera_and_wyn_apart
     FOREACH v IN rota[Person = Vera]
     MUSTBE v.Works + rota[Person = Wyn, Shift = v.Shift].Works <= 1
 ```
@@ -163,7 +163,7 @@ constraint forall(s in SHIFT)(works[Vera, s] = works[Wyn, s]);
 ```
 
 ```tablemate
-CONSTRAINT "Vera and Wyn always work together."
+CONSTRAINT vera_and_wyn_together
     FOREACH v IN rota[Person = Vera]
     MUSTBE v.Works = rota[Person = Wyn, Shift = v.Shift].Works
 ```
@@ -177,7 +177,7 @@ constraint forall(p in PERSON, s, t in SHIFT where part[s] = pm /\ part[t] = am 
 ```
 
 ```tablemate
-CONSTRAINT "Nobody works an afternoon and then the next morning."
+CONSTRAINT no_morning_after_afternoon
     FOREACH r IN rota[Part = pm, Day < 2]
     MUSTBE r.Works + rota[Person = r.Person, Day = r.Day + 1, Part = am].Works <= 1
 ```
@@ -190,7 +190,7 @@ constraint forall(s in SHIFT where day[s] = 1)(works[Zed, MonAM] = 1 -> works[Wy
 ```
 
 ```tablemate
-CONSTRAINT "If Zed works Monday morning, Wyn doesn't work that day."
+CONSTRAINT wyn_off_if_zed_works
     FOREACH r IN rota[Person = Wyn, Day = 1]
     MUSTBE r.Works = 0 WHENEVER rota[Person = Zed, Shift = MonAM].Works = 1
 ```
@@ -209,7 +209,7 @@ solve minimize sum(s in SHIFT)(50 * max(0, need[s] - sum(p in PERSON)(works[p, s
 TABLE needs
     KNOWN (Shift, Need) IN ((MonAM, 2), (MonPM, 1), (TueAM, 1), (TuePM, 2))
 
-OBJECTIVE "The lowest cost: each person missing from a shift costs 50, each shift worked 8."
+OBJECTIVE lowest_cost_of_missing_and_worked
     MINIMIZE SUM(50 * MAX(0, n.Need - COUNT(rota[Shift = n.Shift, Works = 1])) FOR n IN needs)
            + 8 * COUNT(rota[Works = 1])
 ```
@@ -225,11 +225,11 @@ solve minimize max(p in PERSON)(sum(s in SHIFT)(works[p, s]));
 ```
 
 ```tablemate
-CONSTRAINT "Every shift needs two people."
+CONSTRAINT two_people_per_shift
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
-OBJECTIVE "The work is spread as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(rota[Person = p, Works = 1]) FOR p IN DOMAIN(rota.Person))
 ```
 
@@ -262,18 +262,15 @@ TABLE stays
 
 ANSWER stays
 
-CONSTRAINT "A guest only gets a room they like."
-    # the table has no other rows
-
-CONSTRAINT "A guest gets at most one room."
+CONSTRAINT one_room_per_guest
     FOREACH g IN DOMAIN(stays.Guest)
     MUSTBE COUNT(stays[Guest = g, Happens = 1]) <= 1
 
-CONSTRAINT "A room takes at most one guest."
+CONSTRAINT one_guest_per_room
     FOREACH r IN DOMAIN(stays.Room)
     MUSTBE COUNT(stays[Room = r, Happens = 1]) <= 1
 
-OBJECTIVE "As many guests as possible get a room."
+OBJECTIVE most_guests_with_a_room
     MAXIMIZE COUNT(stays[Happens = 1])
 ```
 
@@ -319,17 +316,17 @@ TABLE costs
 
 ANSWER parcels
 
-CONSTRAINT "A truck carries at most its size."
+CONSTRAINT truck_size
     FOREACH t IN trucks
     MUSTBE SUM(parcels[Truck = t.Truck].Kg) <= t.Size
 
-CONSTRAINT "The Desk goes in the Big truck."
+CONSTRAINT desk_in_big_truck
     MUSTBE parcels[Parcel = Desk].Truck = Big
 
-CONSTRAINT "The Desk and the Chair go in different trucks."
+CONSTRAINT desk_and_chair_apart
     MUSTBE parcels[Parcel = Desk].Truck <> parcels[Parcel = Chair].Truck
 
-OBJECTIVE "The lowest cost: each parcel's cost in its truck, and the fee of each truck that carries a parcel."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(costs[Parcel = p.Parcel, Truck = p.Truck].Cost FOR p IN parcels)
            + SUM(t.Fee * (COUNT(parcels[Truck = t.Truck]) > 0) FOR t IN trucks)
 ```
@@ -342,7 +339,7 @@ solve minimize sum(t in TRUCK)(exists(p in PARCEL)(truck[p] = t));
 ```
 
 ```tablemate
-OBJECTIVE "As few trucks as possible."
+OBJECTIVE fewest_trucks
     MINIMIZE COUNT(COUNT(parcels[Truck = t.Truck]) > 0 FOR t IN trucks)
 ```
 
@@ -374,11 +371,11 @@ TABLE areas
 
 ANSWER sites
 
-CONSTRAINT "Each area is served by as many of its sites as it needs."
+CONSTRAINT enough_sites_per_area
     FOREACH a IN areas
     MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
 
-OBJECTIVE "The lowest cost of the open sites."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.Cost * x.Open FOR x IN sites)
 ```
 
@@ -406,11 +403,11 @@ TABLE courses
 
 ANSWER courses
 
-CONSTRAINT "Every topic is in at least one course that is taken."
+CONSTRAINT every_topic_taken
     FOREACH t IN DOMAIN(courses.Topics)
     MUSTBE COUNT(t IN x.Topics AND x.Taken = 1 FOR x IN courses) >= 1
 
-OBJECTIVE "The lowest price."
+OBJECTIVE lowest_price
     MINIMIZE SUM(x.Price * x.Taken FOR x IN courses)
 ```
 
@@ -450,14 +447,14 @@ TABLE uses
 
 ANSWER products
 
-CONSTRAINT "A machine works at most its hours."
+CONSTRAINT within_hours
     FOREACH m IN machines
     MUSTBE SUM(uses[Product = p.Product, Machine = m.Machine].Hours * p.Made FOR p IN products) <= m.Hours
 
-CONSTRAINT "At least twice as many lamps as vases."
+CONSTRAINT twice_as_many_lamps
     MUSTBE products[Product = Lamp].Made >= 2 * products[Product = Vase].Made
 
-OBJECTIVE "The highest profit."
+OBJECTIVE highest_profit
     MAXIMIZE SUM(p.Profit * p.Made FOR p IN products)
 ```
 
@@ -495,15 +492,15 @@ TABLE roads
 
 ANSWER roads
 
-CONSTRAINT "A farm sends at most its stock."
+CONSTRAINT within_stock
     FOREACH f IN farms
     MUSTBE SUM(roads[Farm = f.Farm].Sent) <= f.Stock
 
-CONSTRAINT "A shop receives what it needs."
+CONSTRAINT needs_met
     FOREACH s IN shops
     MUSTBE SUM(roads[Shop = s.Shop].Sent) = s.Need
 
-OBJECTIVE "The lowest cost."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.Cost * x.Sent FOR x IN roads)
 ```
 
@@ -535,14 +532,14 @@ TABLE months
 
 ANSWER months
 
-CONSTRAINT "The need of each month is met; 10 are there at the start."
+CONSTRAINT stock_from_month_to_month
     FOREACH m IN months
     MUSTBE m.Left = (IF m.Month = 1 THEN 10 ELSE months[Month = m.Month - 1].Left) + m.Made - m.Need
 
-CONSTRAINT "Nothing is left at the end."
+CONSTRAINT nothing_left_at_end
     MUSTBE months[Month = 3].Left = 0
 
-OBJECTIVE "The lowest cost: each piece costs its month's price, and 2 for each month it is kept."
+OBJECTIVE lowest_cost_of_making_and_keeping
     MINIMIZE SUM(x.Price * x.Made + 2 * x.Left FOR x IN months)
 ```
 
@@ -575,14 +572,14 @@ TABLE tasks
 
 ANSWER tasks
 
-CONSTRAINT "The Review is at least 2 days before the Print."
+CONSTRAINT review_before_print
     MUSTBE tasks[Task = Review].Day + 2 <= tasks[Task = Print].Day
 
-CONSTRAINT "At most two tasks a day."
+CONSTRAINT max_two_tasks_a_day
     FOREACH d IN DOMAIN(tasks.Day)
     MUSTBE COUNT(tasks[Day = d]) <= 2
 
-OBJECTIVE "The lowest cost of being early or late."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.EarlyCost * MAX(0, x.Due - x.Day) + x.LateCost * MAX(0, x.Day - x.Due) FOR x IN tasks)
 ```
 
@@ -599,10 +596,10 @@ solve minimize max(t in TASK)(day[t]);
 ```
 
 ```tablemate
-CONSTRAINT "Every task is on a different day."
+CONSTRAINT tasks_on_different_days
     MUSTBE ALLDIFFERENT(tasks.Day)
 
-OBJECTIVE "Everything is finished as early as possible."
+OBJECTIVE earliest_finish
     MINIMIZE MAX(tasks.Day)
 ```
 
@@ -629,12 +626,12 @@ TABLE talks
 
 ANSWER talks
 
-CONSTRAINT "The talks share one room."
+CONSTRAINT one_talk_at_a_time
     FOREACH a IN talks
     FOREACH b IN talks[Talk <> a.Talk]
     MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
-OBJECTIVE "End as early as possible."
+OBJECTIVE earliest_end
     MINIMIZE MAX(x.Start + x.Minutes FOR x IN talks)
 ```
 
@@ -658,12 +655,12 @@ TABLE tickets
 
 ANSWER tickets
 
-CONSTRAINT "Each ticket costs at least 3 more than the one before."
+CONSTRAINT three_more_each_step
     FOREACH t IN tickets
     FOREACH next IN tickets[Place = t.Place + 1]
     MUSTBE next.Price >= t.Price + 3
 
-OBJECTIVE "The lowest total."
+OBJECTIVE lowest_total
     MINIMIZE SUM(tickets.Price)
 ```
 
@@ -703,13 +700,13 @@ TABLE legs
 
 ANSWER stops
 
-CONSTRAINT "The van visits each shop once."
+CONSTRAINT each_shop_once
     MUSTBE ALLDIFFERENT(stops.Shop)
 
-CONSTRAINT "Baker comes before Cook."
+CONSTRAINT baker_before_cook
     MUSTBE stops[Shop = Baker].Stop < stops[Shop = Cook].Stop
 
-OBJECTIVE "The shortest route from the Yard and back to it."
+OBJECTIVE shortest_route
     MINIMIZE legs[From = Yard, To = stops[Stop = 1].Shop].Km
            + SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..2)
            + legs[From = stops[Stop = 3].Shop, To = Yard].Km

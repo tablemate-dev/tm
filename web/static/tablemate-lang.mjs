@@ -50,7 +50,11 @@ const tablemateLanguage = StreamLanguage.define({
         const w = word[0], after = state.after;
         state.after = null;
         if (after === "dot") return "propertyName";
-        if (BLOCKS.has(w) || STATEMENTS.has(w) || CONNECTIVES.has(w)) return "keyword";
+        if (BLOCKS.has(w) || STATEMENTS.has(w) || CONNECTIVES.has(w)) {
+            if (w === "CONSTRAINT" || w === "OBJECTIVE") state.after = "label";
+            return "keyword";
+        }
+        if (after === "label") return "string";         // its name
         if (FUNCTIONS.has(w) && stream.match(/^\s*(?=\()/, false)) return "keyword";
         if (mistyped(w, !stream.string.slice(0, stream.start).trim(), stream.string.slice(stream.pos))) return "invalid";
         return /^[A-Z]/.test(w) ? "atom" : "variableName";
@@ -105,7 +109,7 @@ export function scan(text) {
     });
     const found = [];
     tokens.forEach((t, i) => {
-        if (!word(i)) return;
+        if (!word(i) || is(i - 1, "CONSTRAINT") || is(i - 1, "OBJECTIVE")) return;     // a block's name is its own
         const type = is(i - 1, ".") ? (global.get(t.text) === "column" ? "column" : null)
             : t.block.names.get(t.text) || global.get(t.text);
         if (type) found.push({ token: t, type, declaration: declarations.has(i) });

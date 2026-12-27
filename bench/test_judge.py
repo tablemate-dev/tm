@@ -21,12 +21,7 @@ MODELS = J.MODELS
 
 
 def constraint_label(domain, pid, number):
-    text = G.load(domain, pid.replace("_", "-")).text()
-    match = re.search(rf"^{number}\.\s+([^\n]+)", text, re.M)
-    if match is None:
-        raise ValueError(f"{domain}/{pid} has no requirement {number}")
-    requirement = match.group(1)
-    return "CONSTRAINT " + json.dumps(requirement, ensure_ascii=False)
+    return "CONSTRAINT " + json.loads(J.NAMES.read_text())[f"{domain}/{pid.replace('_', '-')}"][number - 1]
 
 
 def judged(domain, pid, edit):
@@ -68,39 +63,46 @@ class JudgeTest(unittest.TestCase):
         score = judged("scheduling", "chores", ("", ""))
         self.assertTrue(J.ok(score), score)
 
-    def test_quoted_requirement_is_judged_like_its_number(self):
-        label = constraint_label("scheduling", "chores", 1)
-        score = judged("scheduling", "chores", (label, f"{label} part 1/1"))
-        self.assertTrue(J.ok(score), score)
-
-    def test_quoted_requirement_must_match_and_conflicts_are_mapped(self):
-        problem = G.load("scheduling", "chores")
-        requirement = problem.requirements[0]["text"]
-        exported = {"status": "ok", "constraints": {requirement: {}},
-                    "answer": {"status": "unsat", "conflict": [requirement]}}
+    def test_a_name_is_judged_as_its_requirement_and_conflicts_are_mapped(self):
+        problem = G.load("facility", "clinics")                       # the tables make its first requirement hold
+        exported = {"status": "ok", "constraints": {"max_two_clinics": {}, "only_open_clinics": {}},
+                    "answer": {"status": "unsat", "conflict": ["max_two_clinics"]}}
         resolved = J.resolve_requirements(problem, exported)
-        self.assertEqual(list(resolved["constraints"]), ["1"])
-        self.assertEqual(resolved["answer"]["conflict"], [1])
-        exported["constraints"] = {"not a requirement": {}}
-        self.assertIn("matches 0 requirements", J.resolve_requirements(problem, exported)["error"])
-        exported["constraints"] = {requirement: {}, requirement.upper(): {}}
-        self.assertIn("different labels", J.resolve_requirements(problem, exported)["error"])
+        self.assertEqual((list(resolved["constraints"]), resolved["held"], resolved["answer"]["conflict"]), (["3", "2"], [1], [3]))
+        exported["constraints"]["another"] = {}
+        self.assertIn("another: not a name of facility/clinics", J.resolve_requirements(problem, exported)["error"])
 
-    def test_benchmark_rejects_numbered_labels_and_exports_quoted_blocks(self):
+    def test_the_names_are_those_of_the_problems_requirements(self):
+        for key, names in json.loads(J.NAMES.read_text()).items():
+            if key == "rostering/nurses":                               # it has no gold
+                continue
+            problem = G.load(*key.split("/"))
+            stated = [name for name in names if name]
+            self.assertEqual(len(stated), len(set(stated)), key)
+            if key != "assignment/projects-crowded":                    # its reference stops at the second: no plan already
+                self.assertEqual(len(names), len(problem.numbers), key)
+
+    def test_a_missing_requirement_is_told(self):
+        text = (MODELS / "scheduling" / "chores.tm").read_text()
+        block = re.search(r"^CONSTRAINT dishes_by_day_2\n(?:[ ]+.*\n)+", text, re.M).group()
+        score = judged("scheduling", "chores", (block, ""))
+        self.assertIn("the model has constraints [1, 2, 3, 4]", score["numbers"])
+        self.assertFalse(J.ok(score))
+
+    def test_benchmark_wants_names(self):
         problem = G.load("scheduling", "chores")
         text = (MODELS / "scheduling" / "chores.tm").read_text()
         label = constraint_label("scheduling", "chores", 1)
-        self.assertIn("requirement text in quotes", RN.evaluate(problem, text.replace(label, "CONSTRAINT 1"))["error"])
+        self.assertIn("needs a name", RN.evaluate(problem, text.replace(label, "CONSTRAINT 1"))["error"])
+        self.assertIn("not a text in quotes", RN.evaluate(problem, text.replace(label, 'CONSTRAINT "Within 3 days."'))["error"])
         exported = RN.evaluate(problem, text)
         self.assertEqual(exported["status"], "ok", exported)
-        self.assertIn("KNOWN", text)
-        self.assertIn("UNKNOWN", text)
 
-    def test_plan_only_judges_the_plan_whatever_the_labels(self):
+    def test_plan_only_judges_the_plan_whatever_the_names(self):
         for domain, pid, edit in (("scheduling", "chores", ("max_chores = 2", "max_chores = 1")), ("packing", "vans", ("max_kg = 35", "max_kg = 20"))):
             problem = J.problem_of(MODELS / domain / f"{pid}.tm")
-            text = re.sub(r'CONSTRAINT "[^"]*"', lambda m: f'CONSTRAINT "in my words {len(m.group())}"',
-                          (MODELS / domain / f"{pid}.tm").read_text())
+            text = re.sub(r"^CONSTRAINT (\w+)", lambda m: f"CONSTRAINT my_{m.group(1)}",
+                          (MODELS / domain / f"{pid}.tm").read_text(), flags=re.M)
             self.assertTrue(J.ok(J.judge(problem, RN.evaluate(problem, text), plan_only=True)), pid)
             wrong = text.replace(*edit, 1)
             self.assertNotEqual(wrong, text)
@@ -420,7 +422,7 @@ class NamesTest(unittest.TestCase):
             path = Path(tmp) / "m.tm"
             path.write_text("TABLE jobs\n    KNOWN Job IN (J0, J1)\n    UNKNOWN Day IN (Mon, Tue)\n"
                             "TABLE extra\n    KNOWN Spot IN 1..1\n    UNKNOWN Day IN (Sat, Sun)\n"
-                            'CONSTRAINT "a"\n    MUSTBE extra[Spot = 1].Day = Sun\n')
+                            'CONSTRAINT a\n    MUSTBE extra[Spot = 1].Day = Sun\n')
             exported = J.export(path)
         self.assertEqual(exported["names"], {"jobs": {"Day": ["Mon", "Tue"]}, "extra": {"Day": ["Sat", "Sun"]}})
         rows = rows_of(exported, {"r0": 1, "r1": 2, "r2": 2})

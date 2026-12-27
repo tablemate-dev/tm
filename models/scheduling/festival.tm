@@ -21,35 +21,35 @@ TABLE acts
     KNOWN   Act       IN Acts
     UNKNOWN Slot      IN 1..10
 
-CONSTRAINT "The evening has five slots."
+CONSTRAINT five_slots
     FOREACH a IN acts
     MUSTBE a.Slot <= slot_count
 
-CONSTRAINT "With two stages, at most two acts can play in the same slot."
+CONSTRAINT max_two_acts_per_slot
     FOREACH slot IN DOMAIN(acts.Slot)
     MUSTBE COUNT(acts[Slot = slot]) <= stage_count
 
-CONSTRAINT "The opener plays in slot 1."
+CONSTRAINT opener_first
     MUSTBE acts[Act = Opener].Slot = 1
 
-CONSTRAINT "The headliner closes the night in the last slot."
+CONSTRAINT headliner_last
     MUSTBE acts[Act = Headliner].Slot = slot_count
 
-CONSTRAINT "The support act plays right before the headliner's slot, so in slot 4."
+CONSTRAINT support_before_headliner
     MUSTBE acts[Act = Support].Slot = slot_count - 1
 
-CONSTRAINT "Jazz and Blues share a drummer, so they can't play in the same slot, and neither can Rock and Punk, who share the backline."
+CONSTRAINT shared_drummer_and_backline
     MUSTBE acts[Act = Jazz].Slot <> acts[Act = Blues].Slot AND acts[Act = Rock].Slot <> acts[Act = Punk].Slot
 
-CONSTRAINT "Folk must play before both Indie and the Reunion."
+CONSTRAINT folk_before_indie_and_reunion
     FOREACH a IN acts[Act IN (Indie, Reunion)]
     MUSTBE acts[Act = Folk].Slot < a.Slot
 
-CONSTRAINT "The Reunion and Rock play at the same time, to split the crowd."
+CONSTRAINT reunion_with_rock
     MUSTBE acts[Act = Reunion].Slot = acts[Act = Rock].Slot
 
-CONSTRAINT "Blues has to be over by slot 2."
+CONSTRAINT blues_by_slot_2
     MUSTBE acts[Act = Blues].Slot <= blues_deadline
 
-OBJECTIVE "Put Indie as late as possible."
+OBJECTIVE latest_indie
     MAXIMIZE acts[Act = Indie].Slot

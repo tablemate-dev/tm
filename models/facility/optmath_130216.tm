@@ -8,20 +8,20 @@ TABLE facilities
 
 ANSWER facilities
 
-CONSTRAINT "Facility 4 must be selected at least once to satisfy constraints for certain elements."
+CONSTRAINT facility_4_once
     MUSTBE COUNT(facilities[ID = 4, Selected = 1]) >= 1
 
-CONSTRAINT "Facilities 1, 2, and 3 must collectively be selected at least three times to satisfy constraints for other elements."
+CONSTRAINT facilities_1_2_3_three_times
     MUSTBE SUM(x.Selected FOR x IN facilities[ID IN (1, 2, 3)]) >= 3
 
-CONSTRAINT "Facilities 1 and 3 must collectively be selected at least twice to satisfy constraints for additional elements."
+CONSTRAINT facilities_1_3_twice
     MUSTBE SUM(x.Selected FOR x IN facilities[ID IN (1, 3)]) >= 2
 
-CONSTRAINT "Facilities 2 and 3 must collectively be selected at least once to satisfy constraints for another element."
+CONSTRAINT facilities_2_3_once
     MUSTBE SUM(x.Selected FOR x IN facilities[ID IN (2, 3)]) >= 1
 
-CONSTRAINT "Facilities 3 and 4 must collectively be selected at least twice to satisfy constraints for a final element."
+CONSTRAINT facilities_3_4_twice
     MUSTBE SUM(x.Selected FOR x IN facilities[ID IN (3, 4)]) >= 2
 
-OBJECTIVE "The objective is to minimize the total operational cost of the selected facilities while ensuring all coverage requirements are met."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.Cost * x.Selected FOR x IN facilities)

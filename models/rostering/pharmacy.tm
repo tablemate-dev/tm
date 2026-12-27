@@ -20,24 +20,24 @@ TABLE roster
     KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
-CONSTRAINT "A pharmacist must be present on every shift."
+CONSTRAINT pharmacist_on_every_shift
     FOREACH shift IN DOMAIN(roster.Shift)
     MUSTBE COUNT(roster[Shift = shift, Staff IN pharmacists, Works = 1]) >= 1
 
-CONSTRAINT "Each shift needs at least two staff in total."
+CONSTRAINT at_least_two_staff
     FOREACH shift IN DOMAIN(roster.Shift)
     MUSTBE COUNT(roster[Shift = shift, Works = 1]) >= min_staff
 
-CONSTRAINT "Nobody works more than two shifts."
+CONSTRAINT max_two_shifts
     FOREACH staff IN DOMAIN(roster.Staff)
     MUSTBE COUNT(roster[Staff = staff, Works = 1]) <= max_shifts
 
-CONSTRAINT "Pat only works in the afternoons."
+CONSTRAINT pat_only_afternoons
     FOREACH r IN roster[Staff = Pat, Part <> pm]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Ray has a training course on Tuesday afternoon."
+CONSTRAINT ray_off_tuesday_afternoon
     MUSTBE roster[Staff = Ray, Shift = TuePM].Works = 0
 
-OBJECTIVE "Spread the shifts as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(roster[Staff = staff, Works = 1]) FOR staff IN DOMAIN(roster.Staff))

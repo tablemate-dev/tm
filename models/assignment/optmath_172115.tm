@@ -14,17 +14,17 @@ TABLE interest
 
 ANSWER assignments
 
-CONSTRAINT "Each participant can be assigned to at most one car."
+CONSTRAINT one_car_per_participant
     FOREACH p IN DOMAIN(assignments.Participant)
     MUSTBE COUNT(assignments[Participant = p, Assigned = 1]) <= 1
 
-CONSTRAINT "each car can be assigned to at most one participant."
+CONSTRAINT one_participant_per_car
     FOREACH c IN DOMAIN(assignments.Car)
     MUSTBE COUNT(assignments[Car = c, Assigned = 1]) <= 1
 
-CONSTRAINT "no participant is assigned to a car they are not interested in."
+CONSTRAINT only_cars_of_interest
     FOREACH a IN assignments
     MUSTBE a.Assigned = 0 WHENEVER COUNT(interest[Participant = a.Participant, Car = a.Car]) = 0
 
-OBJECTIVE "maximize the total number of valid assignments."
+OBJECTIVE most_assignments
     MAXIMIZE SUM(assignments.Assigned)

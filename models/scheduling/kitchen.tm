@@ -17,27 +17,27 @@ TABLE jobs
     KNOWN   Job       IN Jobs
     UNKNOWN Slot      IN 1..6
 
-CONSTRAINT "All the jobs must fit within 4 slots."
+CONSTRAINT four_slots
     FOREACH j IN jobs
     MUSTBE j.Slot <= slot_count
 
-CONSTRAINT "I can handle at most 2 jobs in the same slot."
+CONSTRAINT max_two_jobs_per_slot
     FOREACH slot IN DOMAIN(jobs.Slot)
     MUSTBE COUNT(jobs[Slot = slot]) <= max_jobs
 
-CONSTRAINT "Boiling can only start once the chopping is done."
+CONSTRAINT boiling_after_chopping
     MUSTBE jobs[Job = Chop].Slot < jobs[Job = Boil].Slot
 
-CONSTRAINT "The sauce depends on both the fried onions and the boiled pasta."
+CONSTRAINT sauce_after_onions_and_pasta
     FOREACH j IN jobs[Job IN (Fry, Boil)]
     MUSTBE j.Slot < jobs[Job = Sauce].Slot
 
-CONSTRAINT "Plating comes after the sauce and after the baking."
+CONSTRAINT plating_after_sauce_and_baking
     FOREACH j IN jobs[Job IN (Sauce, Bake)]
     MUSTBE j.Slot < jobs[Job = Plate].Slot
 
-CONSTRAINT "Baking and frying both need the oven area, so not in the same slot."
+CONSTRAINT baking_and_frying_apart
     MUSTBE jobs[Job = Bake].Slot <> jobs[Job = Fry].Slot
 
-OBJECTIVE "Plate as early as possible."
+OBJECTIVE earliest_plating
     MINIMIZE jobs[Job = Plate].Slot

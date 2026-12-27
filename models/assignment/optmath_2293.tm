@@ -12,23 +12,23 @@ TABLE assignment
 
 ANSWER assignment
 
-CONSTRAINT "Each participant can be assigned to at most one car."
+CONSTRAINT one_car_per_participant
     FOREACH p IN Participants
     MUSTBE COUNT(assignment[Participant = p, Assigned = 1]) <= 1
 
-CONSTRAINT "Each car can be assigned to at most one participant."
+CONSTRAINT one_participant_per_car
     FOREACH c IN Cars
     MUSTBE COUNT(assignment[Car = c, Assigned = 1]) <= 1
 
-CONSTRAINT "Participants 0, 1, and 3 are not interested in any car."
+CONSTRAINT no_car_for_0_1_and_3
     FOREACH p IN (participant_0, participant_1, participant_3)
     FOREACH c IN Cars
     MUSTBE assignment[Participant = p, Car = c].Assigned = 0
 
-CONSTRAINT "Participants 2 and 4 are only interested in car_0."
+CONSTRAINT only_car_0_for_2_and_4
     FOREACH p IN (participant_2, participant_4)
     FOREACH c IN Cars
     MUSTBE assignment[Participant = p, Car = c].Assigned = 0 WHENEVER c <> car_0
 
-OBJECTIVE "maximize the sum of all assignment variables"
+OBJECTIVE most_assignments
     MAXIMIZE SUM(x.Assigned FOR x IN assignment)

@@ -35,10 +35,10 @@ ANSWER project
 
 GLOBAL MaxProjectsPerConsultant = 3
 
-CONSTRAINT "Each consultant can be assigned to at most MaxProjectsPerConsultant projects."
+CONSTRAINT max_projects_per_consultant
     FOREACH j IN DOMAIN(project.J)
     MUSTBE COUNT(project[J = j]) <= MaxProjectsPerConsultant
 
-OBJECTIVE "Determine the assignment of consultants to projects that minimize the total cost."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(data_additionalcost[I = p.I, J = p.J].AdditionalCosts FOR p IN project)
            + SUM(data_fixedcost[J = j].FixedCosts * (COUNT(project[J = j]) > 0) FOR j IN DOMAIN(project.J))

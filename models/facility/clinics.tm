@@ -30,17 +30,16 @@ TABLE distances
 
 ANSWER villages
 
-CONSTRAINT "Every village is served by exactly one clinic."
-    # by design of the villages table
+# Every village is served by exactly one clinic: by design of the villages table
 
-CONSTRAINT "A village can only be served by a clinic that is open."
+CONSTRAINT only_open_clinics
     FOREACH v IN villages
     MUSTBE clinics[Town = v.ServedBy].Open = 1
 
-CONSTRAINT "At most two clinics can be opened."
+CONSTRAINT max_two_clinics
     MUSTBE COUNT(clinics[Open = 1]) <= max_clinics
 
-CONSTRAINT "Nobody travels more than 20 minutes to their clinic."
+CONSTRAINT max_20_minutes
     FOREACH v IN villages
     MUSTBE distances[Village = v.Name, Town = v.ServedBy].Time <= max_minutes
     

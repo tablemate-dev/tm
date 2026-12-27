@@ -79,7 +79,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn("the playground can't read files yet", result["error"])
 
     def test_solve_returns_the_plan(self):
-        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT "x first"\n' \
+        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT x_first\n' \
                 '  MUSTBE t[A = x].B = 1\n'
         status, result = self.call("POST", "/api/solve", {"model": model})
         self.assertEqual(result["answer"]["status"], "sat")
@@ -91,16 +91,16 @@ class ServerTest(unittest.TestCase):
         table = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n'
         def test(block, label):
             return self.call("POST", "/api/test", {"model": table + block, "labels": [label]})[1]
-        self.assertTrue(test('CONSTRAINT "x first"\n  MUSTBE t[A = x].B = 1\n', "x first")["rules_out"])
-        self.assertFalse(test('CONSTRAINT "x early"\n  MUSTBE t[A = x].B <= 2\n', "x early")["rules_out"])
-        none = test('CONSTRAINT "x late"\n  MUSTBE t[A = x].B = 3\n', "x late")
-        self.assertEqual((none["answer"]["status"], none["answer"]["conflict"]), ("unsat", ["x late"]))
-        error = test('CONSTRAINT "z"\n  MUSTBE u.B = 1\n', "z")
+        self.assertTrue(test('CONSTRAINT x_first\n  MUSTBE t[A = x].B = 1\n', "x_first")["rules_out"])
+        self.assertFalse(test('CONSTRAINT x_early\n  MUSTBE t[A = x].B <= 2\n', "x_early")["rules_out"])
+        none = test('CONSTRAINT x_late\n  MUSTBE t[A = x].B = 3\n', "x_late")
+        self.assertEqual((none["answer"]["status"], none["answer"]["conflict"]), ("unsat", ["x_late"]))
+        error = test('CONSTRAINT z\n  MUSTBE u.B = 1\n', "z")
         self.assertEqual((error["status"], error["line"]), ("error", 5))
 
     def test_a_model_goes_to_minizinc_and_its_plan_comes_back(self):
-        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT "sum"\n  MUSTBE SUM(t.B) = 3\n' \
-                'OBJECTIVE "x low"\n  MINIMIZE t[A = x].B\n'
+        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT sum\n  MUSTBE SUM(t.B) = 3\n' \
+                'OBJECTIVE x_low\n  MINIMIZE t[A = x].B\n'
         sent = self.call("POST", "/api/minizinc", {"model": model, "keep": None, "goal": True})[1]
         self.assertIn("solve minimize goal;", sent["minizinc"])
         self.assertIn("solve satisfy;", self.call("POST", "/api/minizinc", {"model": model, "keep": [0], "goal": False})[1]["minizinc"])
@@ -120,11 +120,11 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.call("GET", "/minizinc/../package.json")[0], 404)
 
     # 12 rows with different values among 11: no plan, but it takes CLP(FD) far too long to say so.
-    ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT "different"\n  FOREACH x IN t\n' \
-              '  FOREACH y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE "low"\n  MINIMIZE SUM(t.B)\n'
+    ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT different\n  FOREACH x IN t\n' \
+              '  FOREACH y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE low\n  MINIMIZE SUM(t.B)\n'
     # Plans are found at once, but not the best one (a knapsack of 40 things).
     LONG = 'TABLE t\n  KNOWN (A, W, V) IN (' + ", ".join(f"({i}, {37 + i * 17 % 41}, {40 + i * 23 % 43})" for i in range(1, 41)) + \
-           ')\n  UNKNOWN B IN 0..1\nCONSTRAINT "weight"\n  MUSTBE SUM(t.W * t.B) <= 900\nOBJECTIVE "value"\n  MAXIMIZE SUM(t.V * t.B)\n'
+           ')\n  UNKNOWN B IN 0..1\nCONSTRAINT weight\n  MUSTBE SUM(t.W * t.B) <= 900\nOBJECTIVE value\n  MAXIMIZE SUM(t.V * t.B)\n'
 
     def test_the_time_limit_holds_with_an_objective(self):
         """labeling/2 swallows call_with_time_limit/2's exception: no endless search for a conflict,

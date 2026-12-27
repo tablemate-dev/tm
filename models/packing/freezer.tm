@@ -20,21 +20,20 @@ TABLE batches
 
 ANSWER batches
 
-CONSTRAINT "Every batch goes in exactly one drawer."
-    # each row has one Drawer
+# Every batch goes in exactly one drawer: each row has one Drawer
 
-CONSTRAINT "A drawer holds at most 16 litres."
+CONSTRAINT max_16_litres
     FOREACH d IN Drawers MUSTBE SUM(batches[Drawer = d].Litres) <= max_litres
 
-CONSTRAINT "The Fish must not share a drawer with the Cake or with the Berries."
+CONSTRAINT fish_apart_from_cake_and_berries
     FOREACH b IN batches[Batch IN (Cake, Berries)] MUSTBE batches[Batch = Fish].Drawer <> b.Drawer
 
-CONSTRAINT "The Sorbet goes in the Bottom drawer, the coldest."
+CONSTRAINT sorbet_in_bottom
     MUSTBE batches[Batch = Sorbet].Drawer = Bottom
 
-CONSTRAINT "A drawer holds at most four batches."
+CONSTRAINT max_four_batches
     FOREACH d IN Drawers MUSTBE COUNT(batches[Drawer = d]) <= max_batches
     # With the given data, this adds nothing that isn't already implied by previous constraints.
 
-OBJECTIVE "Use as few drawers as possible."
+OBJECTIVE fewest_drawers
     MINIMIZE COUNT(SUM(batches[Drawer = d].Litres) > 0 FOR d IN Drawers)

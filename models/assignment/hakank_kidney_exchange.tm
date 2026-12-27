@@ -99,22 +99,22 @@ TABLE compatible
     KNOWN (Person, Donor) IN CompatibleDonors
     UNKNOWN Used IN 0..1
 
-CONSTRAINT "The decision variables are which kidney does person p get (or p if he/she gets no kidney) and the total number of people who get a kidney."
-    # people has one row per person, and Gets is whose kidney the person gets, the person's own number if none; the total is the objective
+# The decision variables are which kidney does person p get (or p if he/she gets no kidney) and the total number of people who get a kidney.
+# people has one row per person, and Gets is whose kidney the person gets, the person's own number if none; the total is the objective
 
-CONSTRAINT "The constraints ensure that only the compatible people are in the domains and remove incompatible people."
+CONSTRAINT only_compatible_kidneys
     FOREACH p IN people
     MUSTBE COUNT(compatible[Person = p.Person, Used = 1]) <= 1
     MUSTBE p.Gets = SUM(c.Donor * c.Used FOR c IN compatible[Person = p.Person]) + p.Person * (1 - COUNT(compatible[Person = p.Person, Used = 1]))
 
-CONSTRAINT "A person receiving a kidney must be able to give a kidney, which means we are looking for cycles."
+CONSTRAINT who_receives_gives
     FOREACH p IN people
     MUSTBE COUNT(compatible[Donor = p.Person, Used = 1]) = COUNT(compatible[Person = p.Person, Used = 1])
 
-CONSTRAINT "The problem also considers people that have no potential donors and can't get a kidney."
-    # a person with no row in compatible gets no kidney: their Gets is their own number
+# The problem also considers people that have no potential donors and can't get a kidney.
+# A person with no row in compatible gets no kidney: their Gets is their own number
 
-OBJECTIVE "Maximize the number of kidney exchanges given the compatibility."
+OBJECTIVE most_exchanges
     MAXIMIZE COUNT(p.Gets <> p.Person FOR p IN people)
 
 ANSWER people

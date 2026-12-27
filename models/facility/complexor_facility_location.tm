@@ -48,15 +48,15 @@ TABLE transport
 
 ANSWER facilities, transport
 
-CONSTRAINT "The demand of each customer zone must be met by the facilities."
+CONSTRAINT demand_met
     FOREACH z IN zones
     MUSTBE SUM(transport[Zone = z.ID].Amount) = z.Demand
 
-CONSTRAINT "Each facility has a fixed capacity, and supplies only if established."
+CONSTRAINT capacity_if_established
     FOREACH f IN facilities
     MUSTBE SUM(transport[Facility = f.ID].Amount) <= f.Capacity * f.Established
 
-OBJECTIVE "minimize total cost."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(f.FixedCost * f.Established FOR f IN facilities)
            + SUM(t.Cost * t.Amount FOR t IN transport)
 

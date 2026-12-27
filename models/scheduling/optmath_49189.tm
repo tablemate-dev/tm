@@ -23,24 +23,24 @@ TABLE separation
     KNOWN   (A, B, Sep) IN Separations
     UNKNOWN Before IN 0..1
 
-CONSTRAINT "The earliest and latest possible landing times."
+CONSTRAINT landing_window
     FOREACH x IN aircraft
     MUSTBE x.Time >= x.Earliest AND x.Time <= x.Latest
 
-CONSTRAINT "The order in which the aircraft land is determined by binary decision variables that ensure the separation constraints are met."
+CONSTRAINT one_lands_first
     FOREACH s IN separation
     MUSTBE s.Before + separation[A = s.B, B = s.A].Before = 1
 
-CONSTRAINT "The separation times between landings."
+CONSTRAINT separation
     FOREACH s IN separation
     MUSTBE aircraft[ID = s.B].Time >= aircraft[ID = s.A].Time + s.Sep WHENEVER s.Before = 1
 
-CONSTRAINT "The landing times must also satisfy the constraints that the sum of the landing time and early penalty for each aircraft is at least the target landing time, and the difference between the landing time and late penalty for each aircraft is at most the target landing time."
+CONSTRAINT early_and_late
     FOREACH x IN aircraft
     MUSTBE x.Time + x.Early >= x.Target
     MUSTBE x.Time - x.Late <= x.Target
 
-OBJECTIVE "Minimize the total penalty costs for landing early or late."
+OBJECTIVE lowest_penalty
     MINIMIZE SUM(x.EarlyPenalty * x.Early + x.LatePenalty * x.Late FOR x IN aircraft)
 
 ANSWER aircraft, separation

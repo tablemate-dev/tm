@@ -17,19 +17,19 @@ TABLE plan
     KNOWN   (Translator, Document, Hours) IN TranslationHours
     UNKNOWN Takes IN 0..1
 
-CONSTRAINT "Every document is translated by exactly one translator."
+CONSTRAINT one_translator_per_document
     FOREACH document IN DOMAIN(plan.Document)
     MUSTBE COUNT(plan[Document = document, Takes = 1]) = 1
 
-CONSTRAINT "A translator takes at most one document."
+CONSTRAINT max_one_document_each
     FOREACH translator IN DOMAIN(plan.Translator)
     MUSTBE COUNT(plan[Translator = translator, Takes = 1]) <= 1
 
-CONSTRAINT "Jon doesn't translate legal texts, so he can't take the Contract."
+CONSTRAINT jon_not_on_contract
     MUSTBE plan[Translator = Jon, Document = Contract].Takes = 0
 
-CONSTRAINT "Iris and Lea are both needed on another project: at most one of them can take a document."
+CONSTRAINT iris_or_lea_not_both
     MUSTBE COUNT(plan[Translator IN (Iris, Lea), Takes = 1]) <= 1
 
-OBJECTIVE "As few hours of work as possible in total."
+OBJECTIVE fewest_hours
     MINIMIZE SUM(x.Takes * x.Hours FOR x IN plan)

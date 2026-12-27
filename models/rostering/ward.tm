@@ -24,30 +24,30 @@ TABLE roster
     KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
-CONSTRAINT "Every shift needs at least two nurses."
+CONSTRAINT at_least_two_nurses
     FOREACH d IN DOMAIN(roster.Day)
     FOREACH part IN DOMAIN(roster.Part)
     MUSTBE COUNT(roster[Day = d, Part = part, Works = 1]) >= min_nurses
 
-CONSTRAINT "Each day shift must have at least one senior nurse; Ann and Cara are the seniors."
+CONSTRAINT senior_on_every_day_shift
     FOREACH d IN DOMAIN(roster[Part = day].Day)
     MUSTBE COUNT(roster[Day = d, Part = day, Nurse IN seniors, Works = 1]) >= 1
 
-CONSTRAINT "Nobody can work a night shift and then the next day shift."
+CONSTRAINT no_night_then_day
     FOREACH night IN roster[Part = night, Day < day_count]
     MUSTBE night.Works + roster[Nurse = night.Nurse, Day = night.Day + 1, Part = day].Works <= 1
 
-CONSTRAINT "Dev is on leave on Tuesday."
+CONSTRAINT dev_off_tuesday
     FOREACH r IN roster[Nurse = Dev, Day = dev_leave]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Ben and Eli are trainees and must never be on the same shift."
+CONSTRAINT ben_and_eli_apart
     FOREACH ben IN roster[Nurse = Ben]
     MUSTBE ben.Works + roster[Nurse = Eli, Day = ben.Day, Part = ben.Part].Works <= 1
 
-CONSTRAINT "No one works more than three shifts."
+CONSTRAINT max_three_shifts
     FOREACH nurse IN Nurses
     MUSTBE COUNT(roster[Nurse = nurse, Works = 1]) <= max_shifts
 
-OBJECTIVE "Spread the work as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(roster[Nurse = nurse, Works = 1]) FOR nurse IN DOMAIN(roster.Nurse))

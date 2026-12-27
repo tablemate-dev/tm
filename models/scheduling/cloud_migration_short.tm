@@ -21,39 +21,39 @@ TABLE services
     KNOWN   Service   IN Services
     UNKNOWN Window    IN 1..11
 
-CONSTRAINT "We have four maintenance windows."
+CONSTRAINT four_windows
     FOREACH s IN services
     MUSTBE s.Window <= window_count
 
-CONSTRAINT "The ops team can migrate at most three services per window."
+CONSTRAINT max_three_per_window
     FOREACH window IN DOMAIN(services.Window)
     MUSTBE COUNT(services[Window = window]) <= max_services
 
-CONSTRAINT "Network and IAM go first: no other service can move until both of them have."
+CONSTRAINT network_and_iam_first
     FOREACH first IN services[Service IN (Network, IAM)]
     FOREACH other IN services[Service NOT IN (Network, IAM)]
     MUSTBE first.Window < other.Window
 
-CONSTRAINT "The database must be migrated before the cache, the queue and the billing service."
+CONSTRAINT database_before_its_users
     FOREACH s IN services[Service IN (Cache, Queue, Billing)]
     MUSTBE services[Service = Database].Window < s.Window
 
-CONSTRAINT "The API depends on AuthSvc, the database and the queue."
+CONSTRAINT api_after_its_needs
     FOREACH s IN services[Service IN (AuthSvc, Database, Queue)]
     MUSTBE s.Window < services[Service = API].Window
 
-CONSTRAINT "The frontend can only switch once the API has moved."
+CONSTRAINT frontend_after_api
     MUSTBE services[Service = API].Window < services[Service = Frontend].Window
 
-CONSTRAINT "DNS switches over together with the frontend."
+CONSTRAINT dns_with_frontend
     MUSTBE services[Service = DNS].Window = services[Service = Frontend].Window
 
-CONSTRAINT "Monitoring must not move in the same window as the database, nor in the same window as the API."
+CONSTRAINT monitoring_apart_from_database_and_api
     FOREACH s IN services[Service IN (Database, API)]
     MUSTBE services[Service = Monitoring].Window <> s.Window
 
-CONSTRAINT "Billing can't wait past window 3."
+CONSTRAINT billing_by_window_3
     MUSTBE services[Service = Billing].Window <= billing_deadline
 
-OBJECTIVE "Get the frontend moved as early as possible."
+OBJECTIVE earliest_frontend
     MINIMIZE services[Service = Frontend].Window

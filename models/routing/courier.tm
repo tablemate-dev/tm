@@ -31,19 +31,18 @@ TABLE Distances
         ROWS (from, to, km) OF Legs,
         ROWS (to, from, km) OF Legs
 
-CONSTRAINT "Every shop is visited exactly once."
+CONSTRAINT every_shop_once
     MUSTBE ALLDIFFERENT(Visits.order)
 
-CONSTRAINT "The route starts and ends at the Depot."
-    # the Depot is not a stop: the legs from it go to the first shop and back from the last
+# The route starts and ends at the Depot, which is not a stop: the legs from it go to the first shop and back from the last
 
-CONSTRAINT "The Butcher comes before the Chemist."
+CONSTRAINT butcher_before_chemist
     MUSTBE Visits[shop = Butcher].order < Visits[shop = Chemist].order
 
-CONSTRAINT "The Florist is one of the first two stops."
+CONSTRAINT florist_in_first_two
     MUSTBE Visits[shop = Florist].order IN (1, 2)
 
-OBJECTIVE "The shortest route in total."
+OBJECTIVE shortest_route
     LOCAL total_distance =
         Distances[from = Depot, to = Visits[order = 1].shop].km +
         SUM(Distances[from = Visits[order = i].shop, to = Visits[order = i + 1].shop].km FOR i IN 1..stop_count - 1) +

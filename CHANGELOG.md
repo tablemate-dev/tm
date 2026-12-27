@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.9.0 (2026-12-27)
+
+- Changed: a `CONSTRAINT` or `OBJECTIVE` has a name in the place of its text in quotes: `CONSTRAINT max_two_a_day`, `OBJECTIVE lowest_cost`. The name is one word, in any case, and each `CONSTRAINT` has its own; it is what "These constraints cannot hold together" shows, and what tells the playground which block a proposal replaces. A `CONSTRAINT` holds all the statements of its requirement, at least one: a requirement that the tables make hold has no block. **Texts in quotes are no longer read**, nor is `part 1/2`: models saved or shared with them need names.
+- Changed: the reference models, the guide, the benchmark's and the assistant's instructions, and the documents use names. The judge finds the requirement of each constraint of a reference in `bench/gold/names.json`.
+
 ## 0.8.0 (2026-12-27)
 
 - New: a `GLOBAL` may hold the data of a table: tuples, `GLOBAL Batches = ((Soup, 6), (Stew, 5))`, a matrix's rows, or `FILE("batches.csv")`, for `KNOWN (Batch, Litres) IN Batches`. It means the same as written in the table, and is only for a table's known columns: anywhere else, an error says to use the table.

@@ -7,6 +7,7 @@
 :- use_module(library(clpfd)).
 :- use_module(library(plunit)).
 :- use_module(library(readutil)).
+:- use_module(library(http/json)).
 :- use_module('../src/ir').
 :- use_module(toy).
 
@@ -157,7 +158,9 @@ test(outcome_of_the_tm, [forall(expected(Model, Outcome))]) :-
 test(every_numbered_requirement_is_a_constraint, [forall((expected(M, _), (Model = M ; atom_concat(M, '_tm', Model))))]) :-
     source_numbers(Model, Numbers),
     constraint_numbers(Model, Labels),
-    maplist(requirement_number(Model), Labels, Unsorted),
+    maplist(requirement_number(Model), Labels, Stated),
+    findall(N, ( \+ clause(Model:source(_), _), requirement_names(Model, Names), nth1(N, Names, null) ), Held),
+    append(Stated, Held, Unsorted),
     msort(Unsorted, Numbers).
 
 :- end_tests(models).
@@ -176,17 +179,32 @@ check(conflicts(Minimal), Model) :-
     sort(Unsorted, Numbers),
     memberchk(Numbers, Minimal).
 
+% A .tm's constraints have names: bench/gold/names.json lists those of each problem by the number of
+% their requirement, null for one that the tables make hold.
 requirement_number(_, Number, Number) :-
     integer(Number),
     !.
-requirement_number(Model, Label, Number) :-
-    problem_lines(Model, Lines),
-    atom_string(Label, Requirement),
-    member(Line, Lines),
-    split_string(Line, ".", "", [First|_]),
-    number_string(Number, First),
-    format(string(Line), "~d. ~s", [Number, Requirement]),
+requirement_number(Model, Name, Number) :-
+    requirement_names(Model, Names),
+    atom_string(Name, Text),
+    nth1(Number, Names, Text),
     !.
+
+requirement_names(Model, Names) :-
+    module_property(Model, file(File)),
+    file_directory_name(File, Dir),
+    file_base_name(Dir, Domain),
+    file_base_name(File, Base),
+    file_name_extension(Stem0, _, Base),
+    ( Stem0 == library_desk -> Stem = library ; Stem = Stem0 ),
+    atomic_list_concat(Parts, '_', Stem),
+    atomic_list_concat(Parts, -, Id),
+    atomic_list_concat([Domain, /, Id], Key),
+    module_property(ir, file(Source)),
+    file_directory_name(Source, Src),
+    atom_concat(Src, '/../bench/gold/names.json', Path),
+    setup_call_cleanup(open(Path, read, In), json_read_dict(In, All, [null(null)]), close(In)),
+    get_dict(Key, All, Names).
 
 % The problem's text, as lines: the file a Prolog model names with source/1, or a .tm's own
 % comments (the request is in comments at its top).
@@ -267,12 +285,12 @@ ir_model(Constraint, Text) :-
 :- begin_tests(ir).
 
 test(a_correct_model_translates) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = cooking].Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore = cooking].Day <= 2\n", Text),
     ir_error(Text, none).
 
 test(line_breaks_do_not_matter) :-
-    ir_model("CONSTRAINT \"requirement 1\" FOREACH c IN chores[Chore <> laundry] MUSTBE c.Day <= 2", One),
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN\n    chores[Chore <> laundry]\n  MUSTBE\n    c.Day <= 2\n", Many),
+    ir_model("CONSTRAINT r1 FOREACH c IN chores[Chore <> laundry] MUSTBE c.Day <= 2", One),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN\n    chores[Chore <> laundry]\n  MUSTBE\n    c.Day <= 2\n", Many),
     translation(One, T1),
     translation(Many, T2),
     after_header(T1, B1),
@@ -288,7 +306,7 @@ test(the_request_is_in_comments) :-
 test(a_define_takes_the_values_of_a_column) :-
     ir_table(Table),
     string_concat("GLOBAL early = DOMAIN(chores[Chore <> cooking].Chore)\n", Table, T0),
-    string_concat(T0, "CONSTRAINT \"r\"\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day = 1\n", Text),
+    string_concat(T0, "CONSTRAINT r\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day = 1\n", Text),
     ir_plans(Text, 3),
     string_concat("GLOBAL all = DOMAIN(chores.Chore)\nTABLE chores\n  KNOWN Chore IN all\n  UNKNOWN Day IN 1..3\n", "", Cycle),
     ir_error(Cycle, Message),
@@ -297,32 +315,32 @@ test(a_define_takes_the_values_of_a_column) :-
 % SUM(t[...].A * t[...].B) is row by row, as SUM(x.A * x.B FOR x IN t[...]); two lookups have no
 % row in common.
 test(an_aggregate_combines_the_columns_of_one_lookup_row_by_row) :-
-    ir_model("CONSTRAINT \"r\"\n  MUSTBE SUM(chores[Chore <> cooking].Day * 2 + chores[Chore <> cooking].Day) <= 9\n", Short),
-    ir_model("CONSTRAINT \"r\"\n  MUSTBE SUM(x.Day * 2 + x.Day FOR x IN chores[Chore <> cooking]) <= 9\n", For),
+    ir_model("CONSTRAINT r\n  MUSTBE SUM(chores[Chore <> cooking].Day * 2 + chores[Chore <> cooking].Day) <= 9\n", Short),
+    ir_model("CONSTRAINT r\n  MUSTBE SUM(x.Day * 2 + x.Day FOR x IN chores[Chore <> cooking]) <= 9\n", For),
     ir_plans(Short, P1),
     ir_plans(For, P2),
     P1 =:= P2, P1 =:= 9,
-    ir_model("CONSTRAINT \"r\"\n  MUSTBE MAX(chores.Day * 2) <= 4\n", Max),
+    ir_model("CONSTRAINT r\n  MUSTBE MAX(chores.Day * 2) <= 4\n", Max),
     ir_plans(Max, 8),
-    ir_model("CONSTRAINT \"r\"\n  MUSTBE SUM(chores[Chore = cooking].Day * chores[Chore <> cooking].Day) <= 9\n", Two),
+    ir_model("CONSTRAINT r\n  MUSTBE SUM(chores[Chore = cooking].Day * chores[Chore <> cooking].Day) <= 9\n", Two),
     ir_error(Two, Message),
     contains(Message, "have no row in common: name the rows with FOR").
 
 % A LOCAL used only inside aggregates names the rows of its lookup; used as one value, one row.
 test(a_let_used_only_in_aggregates_names_rows) :-
-    ir_model("CONSTRAINT \"r\"\n  LOCAL d = chores[Chore <> cooking].Day\n  MUSTBE SUM(d) <= 3\n", Column),
-    ir_model("CONSTRAINT \"r\"\n  MUSTBE SUM(chores[Chore <> cooking].Day) <= 3\n", Direct),
+    ir_model("CONSTRAINT r\n  LOCAL d = chores[Chore <> cooking].Day\n  MUSTBE SUM(d) <= 3\n", Column),
+    ir_model("CONSTRAINT r\n  MUSTBE SUM(chores[Chore <> cooking].Day) <= 3\n", Direct),
     ir_plans(Column, P1),
     ir_plans(Direct, P2),
     P1 =:= P2, P1 =:= 9,
-    ir_model("CONSTRAINT \"r\"\n  LOCAL early = chores[Chore <> cooking]\n  MUSTBE SUM(early.Day) <= COUNT(early) + 1\n", Rows),
+    ir_model("CONSTRAINT r\n  LOCAL early = chores[Chore <> cooking]\n  MUSTBE SUM(early.Day) <= COUNT(early) + 1\n", Rows),
     ir_plans(Rows, 9),
-    ir_model("CONSTRAINT \"r\"\n  LOCAL r = chores[Chore <> cooking]\n  MUSTBE SUM(r.Day) <= 3\n  MUSTBE r.Day = 1\n", Both),
+    ir_model("CONSTRAINT r\n  LOCAL r = chores[Chore <> cooking]\n  MUSTBE SUM(r.Day) <= 3\n  MUSTBE r.Day = 1\n", Both),
     ir_error(Both, Message),
     contains(Message, "SUM(r.Day): r is one row here").
 
 test(unknown_value_suggests_the_right_one) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = cook].Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore = cook].Day <= 2\n", Text),
     ir_error(Text, Message),
     string_concat("line 5:", _, Message),
     contains(Message, "did you mean cooking?").
@@ -330,18 +348,18 @@ test(unknown_value_suggests_the_right_one) :-
 % A lookup by its own chosen column: exactly one chore on day 1 (3 ways, the others on day 2 or
 % 3); then its name, numbered, compares with a name.
 test(a_lookup_used_as_a_value_by_its_own_chosen_column) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Day = 1].Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Day = 1].Day <= 2\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 12,
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Day = 1].Chore = cooking\n", Named),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Day = 1].Chore = cooking\n", Named),
     ir_plans(Named, P2),
     P2 =:= 4,
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE chores[Day = c.Day].Chore = cooking\n", Chosen),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE chores[Day = c.Day].Chore = cooking\n", Chosen),
     ir_error(Chosen, Message),
     contains(Message, "tests its own chosen column against another chosen value").
 
 test(a_lookup_used_as_a_value_needs_one_row) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore <> cooking].Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore <> cooking].Day <= 2\n", Text),
     translation(Text, Prolog),
     tmp_file_stream(text, File, Stream),
     write(Stream, Prolog),
@@ -354,72 +372,72 @@ test(a_lookup_used_as_a_value_needs_one_row) :-
     contains(Message, "chores[Chore <> cooking] found 2 rows").
 
 test(foreach_brackets_on_a_chosen_column_are_explained) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores[Chore <> cooking, Day > 1]\n  MUSTBE c.Day >= 3\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores[Chore <> cooking, Day > 1]\n  MUSTBE c.Day >= 3\n", Text),
     ir_error(Text, Message),
     contains(Message, "write MUSTBE requirement WHENEVER c.Day = ...").
 
 test(foreach_over_a_range) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH d IN 1..4\n  MUSTBE SUM(c.Day FOR c IN chores[Chore = cooking]) <= d\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH d IN 1..4\n  MUSTBE SUM(c.Day FOR c IN chores[Chore = cooking]) <= d\n", Text),
     ir_error(Text, none).
 
 test(errors_of_all_blocks_at_once) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = cooking].Date <= 2\n\c
-              CONSTRAINT \"requirement 2\"\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore = cooking].Date <= 2\n\c
+              CONSTRAINT r2\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
     ir_error(Text, Message),
     contains(Message, "has no column Date"),
     contains(Message, "tests given values only").
 
 test(a_name_reused_inside_sum) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE SUM(1 FOR c IN chores[Day = 1]) <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE SUM(1 FOR c IN chores[Day = 1]) <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "c is already a name here").
 
 test(a_column_compared_with_itself) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE COUNT(x.Chore = x.Chore FOR x IN chores) <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE COUNT(x.Chore = x.Chore FOR x IN chores) <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "compared with itself").
 
 test(let_names_a_value) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  LOCAL n = COUNT(chores[Chore = c.Chore])\n  MUSTBE c.Day <= n + 1\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  LOCAL n = COUNT(chores[Chore = c.Chore])\n  MUSTBE c.Day <= n + 1\n", Text),
     ir_error(Text, none).
 
 test(let_names_a_row) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  LOCAL cook = chores[Chore = cooking]\n  LOCAL wash = chores[Chore = dishes]\n\c
+    ir_model("CONSTRAINT r1\n  LOCAL cook = chores[Chore = cooking]\n  LOCAL wash = chores[Chore = dishes]\n\c
               MUSTBE cook.Day > wash.Day AND cook.Day <= wash.Day + 1\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 6.                                % dishes on day 1 or 2, cooking the day after, laundry any day
 
 test(ordering_names) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores[Chore < dishes]\n  MUSTBE c.Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores[Chore < dishes]\n  MUSTBE c.Day <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "is a name, and <").
 
 test(a_row_named_after_a_value_picks_it) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH cooking IN chores\n  MUSTBE cooking.Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH cooking IN chores\n  MUSTBE cooking.Day <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "named after cooking").
 
 test(domain_of_a_column) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH d IN DOMAIN(chores.Day)\n  MUSTBE COUNT(chores[Day = d]) <= 1\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH d IN DOMAIN(chores.Day)\n  MUSTBE COUNT(chores[Day = d]) <= 1\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 6.                                % three chores on three different days
 
 % The days of the rows that pass the tests: the groups that SUM ... BY made with a WHERE.
 test(domain_of_a_lookup) :-
     Table = "TABLE roster\n  KNOWN (Day, Meal) IN ((mon, lunch), (mon, dinner), (tue, lunch))\n  UNKNOWN Cooks IN 0..2\n",
-    string_concat(Table, "CONSTRAINT \"requirement 1\"\n  FOREACH d IN DOMAIN(roster[Meal = dinner].Day)\n\c
+    string_concat(Table, "CONSTRAINT r1\n  FOREACH d IN DOMAIN(roster[Meal = dinner].Day)\n\c
                           MUSTBE SUM(roster[Day = d, Meal = dinner].Cooks) = 2\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 9,                                % mon dinner has 2; the two lunches anything
-    string_concat(Table, "CONSTRAINT \"requirement 1\"\n  FOREACH d IN DOMAIN(roster[Cooks = 1].Day)\n  MUSTBE 1 = 1\n", T2),
+    string_concat(Table, "CONSTRAINT r1\n  FOREACH d IN DOMAIN(roster[Cooks = 1].Day)\n  MUSTBE 1 = 1\n", T2),
     ir_error(T2, M2),
     contains(M2, "Cooks is chosen by the solver").
 
 test(count_of_a_condition) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(c.Day = 1 FOR c IN chores) = 2\n", Text),
+    ir_model("CONSTRAINT r1\n  MUSTBE COUNT(c.Day = 1 FOR c IN chores) = 2\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 6,                                % two of three on day 1, the other on day 2 or 3
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(COUNT(chores[Day = d]) > 0 FOR d IN DOMAIN(chores.Day)) = 1\n", T2),
+    ir_model("CONSTRAINT r1\n  MUSTBE COUNT(COUNT(chores[Day = d]) > 0 FOR d IN DOMAIN(chores.Day)) = 1\n", T2),
     ir_plans(T2, P2),
     P2 =:= 3.                                   % all on the same day
 
@@ -431,34 +449,34 @@ test(foreach_after_a_statement) :-
                    "MUSTBE c.Day <= 2\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1,
                    "MUSTBE c.Day <= 3\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n"-6,
                    "LOCAL later = c.Day + 1\n  MUSTBE later <= 3\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1]),
-           (   string_concat("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  ", Rest, Block),
+           (   string_concat("CONSTRAINT r1\n  FOREACH c IN chores\n  ", Rest, Block),
                ir_model(Block, Text),
                ir_plans(Text, Plans),
                Plans =:= Count
            )),
     % a loop with no rows doesn't take the next one with it
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH v IN DOMAIN(chores.Day)\n  FOREACH c IN chores[Chore <> cooking, Chore <> dishes, Chore <> laundry]\n\c
+    ir_model("CONSTRAINT r1\n  FOREACH v IN DOMAIN(chores.Day)\n  FOREACH c IN chores[Chore <> cooking, Chore <> dishes, Chore <> laundry]\n\c
               MUSTBE c.Day <= v\n  FOREACH d IN chores\n  MUSTBE d.Day = 1\n", Empty),
     ir_plans(Empty, 1),
     % an inner loop still in use keeps the outer one
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH v IN (1, 2)\n  FOREACH c IN chores\n  MUSTBE c.Day <= v + 1\n\c
+    ir_model("CONSTRAINT r1\n  FOREACH v IN (1, 2)\n  FOREACH c IN chores\n  MUSTBE c.Day <= v + 1\n\c
               FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day = d.Day\n", Kept),
     ir_plans(Kept, 2),
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Twice),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Twice),
     ir_error(Twice, Message),
     contains(Message, "c is already a name here").
 
 test(foreach_lines_nest) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores, d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", Comma),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores, d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", Comma),
     ir_error(Comma, CommaMessage),
     contains(CommaMessage, "put each on its own line"),
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", T2),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", T2),
     ir_plans(T2, P2),
     P2 =:= 6.
 
 test(one_row_needs_no_brackets) :-
     forall(member(Lookup-Hint, ["plan[x1].x1"-"write plan.x1, not plan[x1]", "plan[1].x1"-"write plan.Col, not plan[1]"]),
-           (   format(string(Text), "TABLE plan\n  UNKNOWN x1 IN 0..9\n  UNKNOWN x2 IN 0..9\nCONSTRAINT \"a\"\n  MUSTBE ~w + plan.x2 <= 9\n", [Lookup]),
+           (   format(string(Text), "TABLE plan\n  UNKNOWN x1 IN 0..9\n  UNKNOWN x2 IN 0..9\nCONSTRAINT a\n  MUSTBE ~w + plan.x2 <= 9\n", [Lookup]),
                ir_error(Text, Message),
                contains(Message, Hint)
            )).
@@ -496,7 +514,7 @@ test(errors_say_what_is_wrong) :-
                    "UNKNOWN X IN 0..1"-"UNKNOWN declares a column",
                    "LOCAL = 3"-"at `=`, after `LOCAL`",
                    "MUSTBE chores[Chore = cooking].Day = 1 +"-"something is missing"]),
-           (   format(string(Block), "CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]),
+           (   format(string(Block), "CONSTRAINT r1\n  ~w\n", [Line]),
                ir_model(Block, Text),
                ir_error(Text, Message),
                contains(Message, Hint)
@@ -534,7 +552,7 @@ test(any_condition_in_brackets) :-
                    "MUSTBE COUNT(q.On = 1 FOR q IN c[k[Name = q.Kind].Lim <= 1]) = 2"-4,
                    "MUSTBE SUM(q.On FOR q IN c[k[Name = q.Kind].Lim > 1, Y = 1]) = 1"-8,
                    "MUSTBE COUNT(r.On = 1 FOR r IN c[COUNT(q.X = r.X FOR q IN c) >= 2]) = 2"-4]),
-           (   format(string(Text), "~wCONSTRAINT \"requirement 1\"\n  ~w\n", [Tables, Lines]),
+           (   format(string(Text), "~wCONSTRAINT r1\n  ~w\n", [Tables, Lines]),
                ir_plans(Text, N),
                ( N =:= Plans -> true ; format(user_error, "~w: ~w plans, not ~w~n", [Lines, N, Plans]), fail )
            )),
@@ -546,17 +564,17 @@ test(any_condition_in_brackets) :-
                    "FOREACH q IN c[k[Name = q.Kind].Lim <= 1]\n  MUSTBE q.On = 1"-"that works in an aggregate only",
                    "MUSTBE COUNT(c[On = 1 OR Kindd = B]) = 3"-"Kindd",
                    "MUSTBE COUNT(c[On = 1 OR Kind = Bb]) = 3"-"did you mean B?"]),
-           (   format(string(Text), "~wCONSTRAINT \"requirement 1\"\n  ~w\n", [Tables, Lines]),
+           (   format(string(Text), "~wCONSTRAINT r1\n  ~w\n", [Tables, Lines]),
                ir_error(Text, Message),
                contains(Message, Hint)
            )),
     % in the end of a range, and in ROWS
     ir_plans("TABLE c\n  KNOWN (I, X) IN ((1, 1), (2, 2), (3, 1))\nTABLE z\n  KNOWN (J, W) IN ROWS (I, X) OF c[X = 2 OR I + X = 2]\n  \c
-              UNKNOWN V IN 0..MAX(c[NOT X = 1 OR I = 1].I)\nCONSTRAINT \"requirement 1\"\n  MUSTBE SUM(z.V) >= 0\n", 9).
+              UNKNOWN V IN 0..MAX(c[NOT X = 1 OR I = 1].I)\nCONSTRAINT r1\n  MUSTBE SUM(z.V) >= 0\n", 9).
 
 % The value of an expression, not the expression, is looked for after IN.
 test(known_expression_in_a_list) :-
-    ir_plans("TABLE c\n  KNOWN X IN 1..3\n  UNKNOWN On IN 0..1\nCONSTRAINT \"requirement 1\"\n  FOREACH r IN c\n  \c
+    ir_plans("TABLE c\n  KNOWN X IN 1..3\n  UNKNOWN On IN 0..1\nCONSTRAINT r1\n  FOREACH r IN c\n  \c
               MUSTBE r.On = 1 WHENEVER r.X + 1 IN (2, 4)\n", 2).
 
 % n % m goes from 0 to m - 1, also for a negative n; m is known and positive.
@@ -586,7 +604,7 @@ test(remainders) :-
 
 remainder_model(Line, Text) :-
     format(string(Text), "GLOBAL n = 2\nTABLE t\n  KNOWN (I, K) IN ((1, 2), (2, 3))\n  UNKNOWN A IN -3..3\n\c
-                          CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]).
+                          CONSTRAINT r1\n  ~w\n", [Line]).
 
 % A loop variable or a LOCAL that holds names is no number; one that holds numbers is compared as one.
 test(names_are_no_numbers) :-
@@ -612,7 +630,7 @@ test(names_are_no_numbers) :-
 
 names_model(Line, Text) :-
     format(string(Text), "TABLE t\n  KNOWN (Pos, N) IN ((Top, 1), (Mid, 2), (Bot, 3))\n  UNKNOWN D IN 1..3\n\c
-                          CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]).
+                          CONSTRAINT r1\n  ~w\n", [Line]).
 
 % A bare name is a value: where a value can't be meant, it is a mistake, not a test that always or never holds.
 test(a_name_that_is_nothing_here) :-
@@ -655,14 +673,14 @@ test(a_value_can_be_compared) :-
 jobs_model(Line, Text) :-
     string_concat("GLOBAL mode = Fast\nGLOBAL extra = 1\nGLOBAL rest = (Sat, Sun)\nTABLE jobs\n  \c
                    KNOWN (Job, Team, Size, Skills) IN ((A1, Red, 1, (Red, Blue)), (A2, Blue, 2, (Blue, Green)))\n  \c
-                   UNKNOWN Day IN 1..3\nCONSTRAINT \"requirement 1\"\n  LOCAL total = SUM(j.Day FOR j IN jobs)\n  ", Line, T0),
+                   UNKNOWN Day IN 1..3\nCONSTRAINT r1\n  LOCAL total = SUM(j.Day FOR j IN jobs)\n  ", Line, T0),
     string_concat(T0, "\n", Text).
 
 test(common_mistakes_are_explained) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(x IN chores) <= 2\n", T4),
+    ir_model("CONSTRAINT r1\n  MUSTBE COUNT(x IN chores) <= 2\n", T4),
     ir_error(T4, M4),
     contains(M4, "COUNT counts the rows of a lookup"),
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE SUM(c IN chores) <= 1\n", T5),
+    ir_model("CONSTRAINT r1\n  MUSTBE SUM(c IN chores) <= 1\n", T5),
     ir_error(T5, M5),
     contains(M5, "SUM takes what to add up").
 
@@ -671,18 +689,18 @@ test(a_constraint_line_missing_after_the_table) :-
     contains(Message, "CONSTRAINT (or OBJECTIVE) line is missing").
 
 test(define_names_a_list) :-
-    ir_error("TABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\nGLOBAL early = (laundry)\nCONSTRAINT \"requirement 1\"\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n", none).
+    ir_error("TABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\nGLOBAL early = (laundry)\nCONSTRAINT r1\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n", none).
 
 test(a_define_as_a_column_s_values) :-
     ir_error("GLOBAL chores = (laundry, dishes)\nTABLE plan\n  KNOWN Chore IN chores\n  UNKNOWN Day IN 1..3\n\c
-              CONSTRAINT \"requirement 1\"\n  FOREACH c IN plan[Chore = dishes]\n  MUSTBE c.Day <= 2\n", none),
-    ir_error("TABLE plan\n  KNOWN Chore IN chores\n  UNKNOWN Day IN 1..3\nCONSTRAINT \"requirement 1\"\n  FOREACH c IN plan\n  MUSTBE c.Day <= 2\n",
+              CONSTRAINT r1\n  FOREACH c IN plan[Chore = dishes]\n  MUSTBE c.Day <= 2\n", none),
+    ir_error("TABLE plan\n  KNOWN Chore IN chores\n  UNKNOWN Day IN 1..3\nCONSTRAINT r1\n  FOREACH c IN plan\n  MUSTBE c.Day <= 2\n",
              Message),
     contains(Message, "there is no GLOBAL chores").
 
 test(nested_given_tuples_are_flattened) :-
     Trips = "TABLE trips\n  KNOWN (From, To, Km) IN (((Dock, Lab), 30), (Lab, (Dock, 10)))\n  UNKNOWN Used IN 0..1\n",
-    string_concat(Trips, "CONSTRAINT \"requirement 1\"\n  FOREACH t IN trips[Km = 30]\n  MUSTBE t.Used = 1\n", Text),
+    string_concat(Trips, "CONSTRAINT r1\n  FOREACH t IN trips[Km = 30]\n  MUSTBE t.Used = 1\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 2,
     ir_error("TABLE trips\n  KNOWN (From, To, Km) IN (((Dock, Lab), 30), (Lab, Dock))\n  UNKNOWN Used IN 0..1\n", Message),
@@ -701,40 +719,22 @@ test(one_value_without_parentheses_is_explained) :-
     ir_error("TABLE bins\n  KNOWN Bin IN (B1, B2)\n  KNOWN Capacity IN 100\n  UNKNOWN Used IN 0..1\n", Message),
     contains(Message, "write KNOWN Capacity IN (100)").
 
-test(known_unknown_and_quoted_requirement_parts) :-
-    Text = "TABLE t\n  KNOWN Item IN (a, b)\n  UNKNOWN X IN 0..1\n\c
-            CONSTRAINT \"Keep #1 \\\"safe\\\".\"\n  MUSTBE t[Item = a].X = 1\n\c
-            CONSTRAINT \"Keep #1 \\\"safe\\\".\" part 2/2\n  MUSTBE t[Item = b].X = 0\n",
-    ir_plans(Text, Plans),
-    Plans =:= 1,
-    ir_error("TABLE t\n KNOWN A IN (a)\n UNKNOWN B IN 0..1\n CONSTRAINT \"x\" part 3/2\n", Error),
-    contains(Error, "part must be between").
-
-test(quoted_requirement_preserves_whitespace) :-
-    Text = "TABLE t\n KNOWN Item IN (a)\n UNKNOWN X IN 0..1\n\c
-            CONSTRAINT \"Keep  both spaces.\"\n FOREACH r IN t\n MUSTBE r.X = 1\n",
-    translation(Text, Prolog),
-    contains(Prolog, "'Keep  both spaces.'"),
-    ir_plans(Text, 1),
-    ir_error("TABLE t\n KNOWN Item IN (a)\n UNKNOWN X IN 0..1\n CONSTRAINT \"  \"\n", Error),
-    contains(Error, "quoted requirement cannot be empty").
-
 test(legacy_column_and_constraint_syntax_is_rejected) :-
     ir_error("TABLE t\n GIVEN Item IN (a)\n UNKNOWN X IN 0..1\n", GivenError),
     contains(GivenError, "columns of a TABLE start with KNOWN or UNKNOWN"),
     ir_error("TABLE t\n KNOWN Item IN (a)\n CHOOSE X IN 0..1\n", ChooseError),
     contains(ChooseError, "a column is KNOWN"),
     ir_error("TABLE t\n KNOWN Item IN (a)\n UNKNOWN X IN 0..1\n CONSTRAINT 1\n", LabelError),
-    contains(LabelError, "requirement text in quotes").
+    contains(LabelError, "a CONSTRAINT needs a name").
 
 test(lowercase_column_names_keep_their_values_and_decisions) :-
     ir_plans("TABLE t\n KNOWN item IN (a, b)\n UNKNOWN selected IN 0..1\n\c
-              CONSTRAINT \"Select one.\"\n MUSTBE SUM(t.selected) = 1\n", Plans),
+              CONSTRAINT Select_one\n MUSTBE SUM(t.selected) = 1\n", Plans),
     Plans =:= 2.
 
 test(numeric_loop_variable_in_ordered_tests) :-
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"requirement 1\"\n  FOREACH n IN (1, 2, 3)\n\c
+              CONSTRAINT r1\n  FOREACH n IN (1, 2, 3)\n\c
               MUSTBE SUM(t[Day <= n].X) <= n - 1\n", Plans),
     Plans =:= 4.
 
@@ -742,30 +742,30 @@ test(numeric_loop_variable_in_ordered_tests) :-
 % days 2..3 unless day 1 is chosen (rules out 011); NOT is on a condition too.
 test(count_of_chosen_rows) :-
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[X = 1]) = 2 AND COUNT(t[Day <= 2, X = 1]) >= 1\n\c
-              CONSTRAINT \"s\"\n  MUSTBE COUNT(t[Day >= 2, X = 1]) <= 1 OR NOT COUNT(t[Day = 1, X = 1]) = 0\n", Plans),
+              CONSTRAINT r\n  MUSTBE COUNT(t[X = 1]) = 2 AND COUNT(t[Day <= 2, X = 1]) >= 1\n\c
+              CONSTRAINT s\n  MUSTBE COUNT(t[Day >= 2, X = 1]) <= 1 OR NOT COUNT(t[Day = 1, X = 1]) = 0\n", Plans),
     Plans =:= 2.
 
 % Every row picked is 1, none is; all of them by the number of rows, or by none being 0.
 test(count_all_and_none) :-
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[Day <= 2, X = 0]) = 0 AND COUNT(t[Day = 3, X = 1]) = 0\n", One),
+              CONSTRAINT r\n  MUSTBE COUNT(t[Day <= 2, X = 0]) = 0 AND COUNT(t[Day = 3, X = 1]) = 0\n", One),
     One =:= 1,
     ir_plans("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  MUSTBE COUNT(t[X = 1]) = COUNT(t) OR COUNT(t[X = 1]) = 0\n", Two),
+              CONSTRAINT r\n  MUSTBE COUNT(t[X = 1]) = COUNT(t) OR COUNT(t[X = 1]) = 0\n", Two),
     Two =:= 2.
 
 % Counting the rows at 1 of a 0..1 column is adding the column up: no condition for each row.
 test(count_of_ones_is_a_plain_sum) :-
     translation("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-                 CONSTRAINT \"r\"\n  MUSTBE COUNT(t[Day <= 2, X = 1]) = 1\n", Prolog),
+                 CONSTRAINT r\n  MUSTBE COUNT(t[Day <= 2, X = 1]) = 1\n", Prolog),
     contains(Prolog, "sum_of("),
     \+ contains(Prolog, "sum_when(").
 
 test(quantifiers_are_gone) :-
     forall(member(Q, ["ATMOST 1 OF", "ATLEAST 1 OF", "EXACTLY 1 OF", "ALL OF", "NONE OF"]),
            (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-                                     CONSTRAINT \"r\"\n  MUSTBE ~w t.X\n", [Q]),
+                                     CONSTRAINT r\n  MUSTBE ~w t.X\n", [Q]),
                ir_error(Text, Message),
                contains(Message, "cannot read")
            )).
@@ -778,13 +778,13 @@ test(a_count_of_known_rows_is_no_requirement) :-
                       "MUSTBE COUNT(t[Day <= 2]) >= 1 AND COUNT(t[X = 1]) = 1",
                       "MUSTBE COUNT(x.Day > 1 FOR x IN t) = 2"]),
            (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-                                     CONSTRAINT \"r\"\n  ~w\n", [S]),
+                                     CONSTRAINT r\n  ~w\n", [S]),
                ir_error(Text, Message),
                contains(Message, "COUNT(t[..., X = 1])")
            )).
 
 test(a_goal_of_known_values_is_an_error) :-
-    ir_error("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\nOBJECTIVE \"g\"\n  MINIMIZE SUM(t.Day)\n", Message),
+    ir_error("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\nOBJECTIVE g\n  MINIMIZE SUM(t.Day)\n", Message),
     contains(Message, "goes over known values only").
 
 % Aggregates that do depend on the solver, in every way they can.
@@ -796,7 +796,7 @@ test(aggregates_that_depend_on_the_solver) :-
                         "LOCAL n = COUNT(t[X = 1])\n  MUSTBE n = 1"-3,
                         "MUSTBE x.X = 1 WHENEVER COUNT(t[Day <= 2]) >= 1"-4]),
            (   format(string(Text), "TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\n\c
-                                     CONSTRAINT \"r\"\n  LOCAL x = t[Day = 1]\n  ~w\n", [S]),
+                                     CONSTRAINT r\n  LOCAL x = t[Day = 1]\n  ~w\n", [S]),
                ir_plans(Text, Plans),
                assertion(Plans =:= N)
            )).
@@ -805,7 +805,7 @@ test(aggregates_that_depend_on_the_solver) :-
 test(loop_values_without_a_row_count_as_none) :-
     Tables = "TABLE t\n  KNOWN P IN ~w\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
               TABLE likes\n  KNOWN (P, C, N) IN ((~w, 1, 5), (~w, 2, 5))\n\c
-              CONSTRAINT \"r\"\n  FOREACH p IN ~w\n  FOREACH c IN DOMAIN(t.C)\n  MUSTBE t[P = p, C = c].X = 0 WHENEVER ~w\n",
+              CONSTRAINT r\n  FOREACH p IN ~w\n  FOREACH c IN DOMAIN(t.C)\n  MUSTBE t[P = p, C = c].X = 0 WHENEVER ~w\n",
     forall(( member(Ps-A-B, ["0..2"-1-2, "(ann, bob, cy)"-bob-cy]),
              member(Loop, ["DOMAIN(t.P)", Ps]),
              member(When, ["COUNT(likes[P = p, C = c]) = 0", "SUM(likes[P = p, C = c].N) = 0",
@@ -824,7 +824,7 @@ test(values_that_are_mistakes_are_still_errors) :-
                       "FOREACH p IN DOMAIN(t.P)\n  MUSTBE MAX(likes[P = p].C) + t[P = bob].X = 1",
                       "FOREACH p IN DOMAIN(t.P)\n  MUSTBE likes[P = p].C = t[P = bob].X"]),
            (   format(string(Text), "TABLE t\n  KNOWN P IN (ann, bob, cy)\n  UNKNOWN X IN 0..1\n  UNKNOWN C IN 7..8\n\c
-                                     TABLE likes\n  KNOWN (P, C) IN ((bob, 1), (cy, 2))\nCONSTRAINT \"r\"\n  ~w\n", [S]),
+                                     TABLE likes\n  KNOWN (P, C) IN ((bob, 1), (cy, 2))\nCONSTRAINT r\n  ~w\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, "is not a value of P"))
            )).
@@ -833,7 +833,7 @@ test(in_domain_in_a_condition_points_to_count) :-
     forall(member(S-E, ["MUSTBE t[P = p, C = c].X = 0 WHENEVER c NOT IN DOMAIN(likes[P = p].C)"-"COUNT(likes[..., C = c]) = 0",
                         "MUSTBE t[P = p, C = c].X = 0 WHENEVER c IN DOMAIN(likes.C)"-"COUNT(likes[C = c]) >= 1"]),
            (   format(string(Text), "TABLE t\n  KNOWN P IN 1..2\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
-                                     TABLE likes\n  KNOWN (P, C) IN ((1, 1), (2, 2))\nCONSTRAINT \"r\"\n\c
+                                     TABLE likes\n  KNOWN (P, C) IN ((1, 1), (2, 2))\nCONSTRAINT r\n\c
                                        FOREACH p IN 1..2\n  FOREACH c IN 1..2\n  ~w\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
@@ -846,7 +846,7 @@ in_domain_model(Block, Text) :-
                           TABLE regions\n  KNOWN (R, Need) IN ((1, 1), (2, 1), (3, 0))\n\c
                           TABLE serves\n  KNOWN (R, F, W) IN ((1, a, 5), (1, b, 6), (2, c, 7), (4, a, 8))\n\c
                           TABLE z\n  KNOWN Z IN 1..1\n  UNKNOWN By IN (a, b, c)\n  UNKNOWN Num IN 1..3\n\c
-                          CONSTRAINT \"r\"\n  ~w\n", [Block]).
+                          CONSTRAINT r\n  ~w\n", [Block]).
 
 % f has 8 plans and z 9.
 test(in_domain_in_brackets) :-
@@ -894,7 +894,7 @@ lists_model(Block, Text) :-
     format(string(Text), "TABLE f\n  KNOWN ID IN (a, b, c)\n  UNKNOWN X IN 0..1\n\c
                           TABLE l\n  KNOWN (K, Need, Opts, Nums) IN ((1, 1, (a, b), (1, 2)), (2, 1, c, (3)), (3, 0, (), ()))\n\c
                           TABLE z\n  KNOWN Z IN 1..1\n  UNKNOWN By IN DOMAIN(f.ID)\n  UNKNOWN Num IN 1..3\n\c
-                          CONSTRAINT \"r\"\n  ~w\n", [Block]).
+                          CONSTRAINT r\n  ~w\n", [Block]).
 
 test(lists_in_cells) :-
     forall(member(S-N,
@@ -984,32 +984,32 @@ test(mistakes_in_a_column_are_named) :-
 
 test(abs_is_the_absolute_value) :-
     ir_plans("TABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..5\n\c
-              CONSTRAINT \"r\"\n  FOREACH x IN t\n  MUSTBE ABS(x.X - 3) = 2\n", Four),
+              CONSTRAINT r\n  FOREACH x IN t\n  MUSTBE ABS(x.X - 3) = 2\n", Four),
     Four =:= 4,
     ir_plans("TABLE t\n  KNOWN (A, T) IN ((a, 2), (b, 4))\n  UNKNOWN X IN 1..5\n\c
-              CONSTRAINT \"r\"\n  MUSTBE SUM(ABS(x.X - x.T) FOR x IN t) <= 1\n", Five),
+              CONSTRAINT r\n  MUSTBE SUM(ABS(x.X - x.T) FOR x IN t) <= 1\n", Five),
     Five =:= 5,
     ir_plans("TABLE t\n  KNOWN (A, T) IN ((a, 2), (b, 4))\n  UNKNOWN X IN 1..5\n\c
-              CONSTRAINT \"r\"\n  MUSTBE MAX(ABS(t.X - t.T)) = 0\n", One),
+              CONSTRAINT r\n  MUSTBE MAX(ABS(t.X - t.T)) = 0\n", One),
     One =:= 1,
     ir_plans("TABLE t\n  KNOWN D IN 1..4\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  FOREACH a IN t[D = 1]\n  FOREACH b IN t[D = ABS(a.D - 3)]\n  MUSTBE b.X = 1\n", Eight),
+              CONSTRAINT r\n  FOREACH a IN t[D = 1]\n  FOREACH b IN t[D = ABS(a.D - 3)]\n  MUSTBE b.X = 1\n", Eight),
     Eight =:= 8.
 
 test(abs_in_a_test_on_known_values) :-
     ir_plans("TABLE t\n  KNOWN D IN 1..4\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT \"r\"\n  FOREACH b IN t[D > ABS(1 - 3)]\n  MUSTBE b.X = 1\n", Plans),
+              CONSTRAINT r\n  FOREACH b IN t[D > ABS(1 - 3)]\n  MUSTBE b.X = 1\n", Plans),
     Plans =:= 4.
 
 test(alldifferent_of_numbers_and_names) :-
     ir_plans("TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
-              CONSTRAINT \"r\"\n  MUSTBE ALLDIFFERENT(t.X)\n", Six),
+              CONSTRAINT r\n  MUSTBE ALLDIFFERENT(t.X)\n", Six),
     Six =:= 6,
     ir_plans("TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN (P, Q)\n\c
-              CONSTRAINT \"r\"\n  MUSTBE ALLDIFFERENT(t[A <> c].X)\n", Four),
+              CONSTRAINT r\n  MUSTBE ALLDIFFERENT(t[A <> c].X)\n", Four),
     Four =:= 4,
     ir_plans("TABLE t\n  KNOWN G IN 1..2\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..2\n\c
-              CONSTRAINT \"r\"\n  FOREACH g IN DOMAIN(t.G)\n  LOCAL z = t[G = g].X\n  MUSTBE ALLDIFFERENT(z)\n", Two),
+              CONSTRAINT r\n  FOREACH g IN DOMAIN(t.G)\n  LOCAL z = t[G = g].X\n  MUSTBE ALLDIFFERENT(z)\n", Two),
     Two =:= 4.
 
 % 27 assignments of 3 rows, 6 of them all different; c = 1 in 9, 2 of them all different.
@@ -1019,7 +1019,7 @@ test(alldifferent_inside_a_condition) :-
                         "MUSTBE ALLDIFFERENT(t.X) OR t[A = c].X = 1"-13,
                         "MUSTBE COUNT(ALLDIFFERENT(t[A <> v].X) FOR v IN DOMAIN(t.A)) = 3"-6]),
            (   format(string(Text), "TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
-                                     CONSTRAINT \"r\"\n  ~w\n", [S]),
+                                     CONSTRAINT r\n  ~w\n", [S]),
                ir_plans(Text, Plans),
                assertion(Plans =:= N)
            )).
@@ -1031,27 +1031,54 @@ test(alldifferent_errors) :-
                         "ALLDIFFERENT(t)"-"takes one column",
                         "ALLDIFFERENT(1, 2)"-"ALLDIFFERENT is a condition on one column"]),
            (   format(string(Text), "TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
-                                     CONSTRAINT \"r\"\n  MUSTBE ~w\n", [S]),
+                                     CONSTRAINT r\n  MUSTBE ~w\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
            )).
 
-test(an_objective_needs_its_text) :-
+% CONSTRAINT and OBJECTIVE have a name, in any case; not a text in quotes.
+test(constraints_and_objectives_have_names) :-
+    Table = "TABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 1..3\n",
+    string_concat(Table, "CONSTRAINT Low_ones  # A comment.\n  FOREACH r IN t\n  MUSTBE r.X <= 2\n\c
+                          CONSTRAINT differ\n  MUSTBE ALLDIFFERENT(t.X)\nOBJECTIVE lowest\n  MINIMIZE SUM(t.X)\n", Good),
+    ir_plans(Good, Plans),
+    Plans =:= 2,
+    translation(Good, Prolog),
+    contains(Prolog, "constraint('Low_ones'"),
+    contains(Prolog, "objective_text(lowest)"),
+    forall(member(Block-Hint,
+                  ["CONSTRAINT low"-"the CONSTRAINT low has no statements",
+                   "CONSTRAINT two low ones\n  MUSTBE t[A = a].X <= 2"-"is one word: write CONSTRAINT two_low_ones,",
+                   "CONSTRAINT two-low\n  MUSTBE t[A = a].X <= 2"-"is one word: write CONSTRAINT two_low,",
+                   "CONSTRAINT low \"Low.\"\n  MUSTBE t[A = a].X <= 2"-"come its statements, not a text in quotes",
+                   "CONSTRAINT\n  MUSTBE t[A = a].X <= 2"-"a CONSTRAINT needs a name",
+                   "CONSTRAINT low\n  MUSTBE t[A = a].X <= 2\nCONSTRAINT low\n  MUSTBE t[A = b].X <= 2"
+                       -"there is already a CONSTRAINT low, at line 4",
+                   "CONSTRAINT \"Low ones.\"\n  MUSTBE t[A = a].X <= 2"-"a CONSTRAINT needs a name, one word, not a text in quotes",
+                   "CONSTRAINT \"\"\n  MUSTBE t[A = a].X <= 2"-"nothing between the quotes",
+                   "OBJECTIVE \"Low sum.\"\n  MINIMIZE SUM(t.X)"-"an OBJECTIVE needs a name, one word, not a text in quotes",
+                   "OBJECTIVE low sum\n  MINIMIZE SUM(t.X)"-"is one word: write OBJECTIVE low_sum,"]),
+           (   string_concat(Table, Block, Text),
+               ir_error(Text, Message),
+               assertion(contains(Message, Hint))
+           )).
+
+test(an_objective_needs_a_name) :-
     ir_error("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE\n  MINIMIZE t[A = a].X\n", Message),
-    contains(Message, "an OBJECTIVE needs the goal's text in quotes"),
-    translation("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE \"As low as possible.\"\n  MINIMIZE t[A = a].X\n", Prolog),
-    contains(Prolog, "objective_text('As low as possible.')").
+    contains(Message, "an OBJECTIVE needs a name"),
+    translation("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE As_low_as_possible\n  MINIMIZE t[A = a].X\n", Prolog),
+    contains(Prolog, "objective_text('As_low_as_possible')").
 
 test(tuple_lists_join_on_their_unique_key) :-
     ir_plans("TABLE items\n  KNOWN (Item, Kg) IN ((a, 4), (b, 1))\n\c
               KNOWN (Item, Cost) IN ((b, 9), (a, 2))\n  UNKNOWN Selected IN 0..1\n\c
-              CONSTRAINT \"requirement 1\"\n  FOREACH x IN items[Kg = 4]\n  MUSTBE x.Selected = x.Cost - 1\n", Plans),
+              CONSTRAINT r1\n  FOREACH x IN items[Kg = 4]\n  MUSTBE x.Selected = x.Cost - 1\n", Plans),
     Plans =:= 2.
 
 % A range with computed ends translates as the one with their numbers.
 test(ends_of_a_range_are_computed) :-
     Model = "GLOBAL n = 3\nGLOBAL m = n + 1\nGLOBAL top = MAX(d.V)\nGLOBAL kind = q\nGLOBAL list = (-4, 2, 7)\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN ~w\n\c
-             TABLE d\n  KNOWN (K, V, G) IN ((a, 5, p), (b, 7, q), (c, 2, q))\nCONSTRAINT \"c\"\n  ~w\n",
+             TABLE d\n  KNOWN (K, V, G) IN ((a, 5, p), (b, 7, q), (c, 2, q))\nCONSTRAINT c\n  ~w\n",
     A = "A IN 1..4", X = "0..7", C = "MUSTBE SUM(t.X) >= 3",
     forall(member([A1, X1, C1]-[A2, X2, C2],
                   [ [A, "0..top", C]-[A, X, C],                         % d is after t
@@ -1078,7 +1105,7 @@ test(ends_of_a_range_are_computed) :-
                assertion([A1, X1, C1]-Q1 == [A1, X1, C1]-Q2)
            )),
     % with a row's or a loop's values: two comparisons
-    Rows = "TABLE t\n  KNOWN (A, L, H) IN ((1, 0, 1), (2, 1, 2), (3, 2, 2))\n  UNKNOWN X IN 0..2\nCONSTRAINT \"c\"\n  FOREACH r IN t\n  ~w\n",
+    Rows = "TABLE t\n  KNOWN (A, L, H) IN ((1, 0, 1), (2, 1, 2), (3, 2, 2))\n  UNKNOWN X IN 0..2\nCONSTRAINT c\n  FOREACH r IN t\n  ~w\n",
     forall(member(S1-S2, ["MUSTBE r.X IN r.L..r.H"-"MUSTBE r.X >= r.L AND r.X <= r.H",
                           "MUSTBE r.X NOT IN r.L..r.H"-"MUSTBE r.X < r.L OR r.X > r.H",
                           "MUSTBE COUNT(t[A IN r.A - 1..r.A + 1, X = 1]) <= 1"-"MUSTBE COUNT(t[A >= r.A - 1, A <= r.A + 1, X = 1]) <= 1",
@@ -1094,7 +1121,7 @@ test(ends_of_a_range_are_computed) :-
 
 test(ends_of_a_range_that_are_not_numbers) :-
     Model = "GLOBAL g = (1, 2)\nGLOBAL h = (p, q)\nTABLE d\n  KNOWN (K, V) IN ((a, 5), (b, 7))\n  UNKNOWN W IN 0..1\nTABLE t\n  KNOWN (A, M) IN ((1, 5), (2, 6))\n  UNKNOWN X IN ~w\n\c
-             CONSTRAINT \"c\"\n  ~w\n",
+             CONSTRAINT c\n  ~w\n",
     C = "MUSTBE SUM(t.X) >= 3",
     forall(member([X, S]-E,
                   [ ["0..M", C]-"require MUSTBE r.X >= r.Low",
@@ -1120,7 +1147,7 @@ test(ends_of_a_range_that_are_not_numbers) :-
 
 % A matrix translates as its tuples do, whatever gives its rows and columns their values.
 test(a_matrix_is_its_tuples) :-
-    Rest = "\n  UNKNOWN X IN 0..1\nTABLE u\n  KNOWN Q IN (x, y, z)\nCONSTRAINT \"c\"\n  MUSTBE SUM(r.C * r.X FOR r IN t[A = 1]) >= 7\n",
+    Rest = "\n  UNKNOWN X IN 0..1\nTABLE u\n  KNOWN Q IN (x, y, z)\nCONSTRAINT c\n  MUSTBE SUM(r.C * r.X FOR r IN t[A = 1]) >= 7\n",
     Model = "GLOBAL g = (x, y, z)\nTABLE t\n  KNOWN ~w~w",
     format(string(Tuples), Model, ["(A, B, C) IN ((1, x, 5), (1, y, -7), (1, z, 4), (2, x, 6), (2, y, 0))", Rest]),
     translation(Tuples, Prolog0),
@@ -1262,12 +1289,12 @@ test(data_with_a_name) :-
            )),
     % a table or a column may have the same name, and an expression in parentheses is no tuple
     translation("GLOBAL t = ((p, 5))\nGLOBAL v = ((1 + 2) * 3)\nTABLE t\n  KNOWN (v1, t) IN t\n  UNKNOWN X IN 0..v\n\c
-                    CONSTRAINT \"c\"\n  MUSTBE t[t = 5].X = v\n", _).
+                    CONSTRAINT c\n  MUSTBE t[t = 5].X = v\n", _).
 
 test(mistakes_with_named_data) :-
     D = "GLOBAL Data = ((p, 5), (q, 7))\nGLOBAL List = (p, q)\n",
     T = "TABLE t\n  KNOWN (A, B) IN Data\n  UNKNOWN X IN 0..1\n",
-    C = "CONSTRAINT \"c\"\n  ",
+    C = "CONSTRAINT c\n  ",
     forall(member(Parts-E,
                   [ [D, T, C, "FOREACH r IN Data\n  MUSTBE r.B = 5\n"]-"line 7: Data is data for a TABLE's columns",
                     [D, T, C, "MUSTBE Data[A = p].B = 5\n"]-"line 7: Data is data for a TABLE's columns",
@@ -1305,37 +1332,37 @@ pair_tables("TABLE items\n  KNOWN Item IN (a, b)\n  UNKNOWN Selected IN 0..1\n\c
 
 test(aggregate_over_two_tables) :-
     pair_tables(Tables),
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
+    string_concat(Tables, "CONSTRAINT r1\n\c
       MUSTBE SUM(x.Selected * p.Cost FOR x IN items FOR p IN prices[Item = x.Item]) <= 2\n", Model),
     ir_plans(Model, Plans),
     Plans =:= 2,
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
+    string_concat(Tables, "CONSTRAINT r1\n\c
       MUSTBE COUNT(x.Selected = 1 FOR x IN items FOR p IN prices[Item = x.Item]) = 1\n", Count),
     ir_plans(Count, CountPlans),
     CountPlans =:= 2,
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n  FOREACH outer IN items\n\c
+    string_concat(Tables, "CONSTRAINT r1\n  FOREACH outer IN items\n\c
       MUSTBE SUM(x.Selected * p.Cost FOR x IN items[Item = outer.Item] FOR p IN prices[Item = x.Item]) = outer.Selected * 2\n", Correlated),
     ir_plans(Correlated, CorrelatedPlans),
     CorrelatedPlans =:= 2,
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
+    string_concat(Tables, "CONSTRAINT r1\n\c
       MUSTBE SUM(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]) <= 2\n", Comma),
     ir_error(Comma, CommaMessage),
     contains(CommaMessage, "has a FOR of its own").
 
 test(aggregate_over_pairs_of_the_same_table_shares_choices) :-
     pair_tables(Tables),
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
+    string_concat(Tables, "CONSTRAINT r1\n\c
       MUSTBE COUNT(x.Selected = 1 AND y.Selected = 1 FOR x IN items FOR y IN items) = 4\n", Model),
     ir_plans(Model, Plans),
     Plans =:= 1.
 
 test(two_table_aggregate_extremes) :-
     pair_tables(Tables),
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n\c
+    string_concat(Tables, "CONSTRAINT r1\n\c
       MUSTBE MAX(x.Selected * p.Cost FOR x IN items FOR p IN prices[Item = x.Item]) <= 2\n", Extreme),
     ir_plans(Extreme, ExtremePlans),
     ExtremePlans =:= 2,
-    string_concat(Tables, "CONSTRAINT \"requirement 1\"\n  FOREACH outer IN items\n\c
+    string_concat(Tables, "CONSTRAINT r1\n  FOREACH outer IN items\n\c
       MUSTBE MAX(x.Selected + outer.Selected FOR x IN items FOR p IN prices[Item = x.Item]) = outer.Selected\n", Correlated),
     ir_plans(Correlated, CorrelatedPlans),
     CorrelatedPlans =:= 1.
@@ -1348,8 +1375,8 @@ vans_model(Constraints, Text) :-
     string_concat(Table, Constraints, Text).
 
 test(chosen_names) :-
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE boxes[Box = Tools].Van = Van2\n\c
-                CONSTRAINT \"requirement 2\"\n  MUSTBE boxes[Box = Lamp].Van <> boxes[Box = Books].Van\n", Text),
+    vans_model("CONSTRAINT r1\n  MUSTBE boxes[Box = Tools].Van = Van2\n\c
+                CONSTRAINT r2\n  MUSTBE boxes[Box = Lamp].Van <> boxes[Box = Books].Van\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 2.                                % Books in either van, the Lamp in the other
 
@@ -1359,38 +1386,38 @@ test(chosen_names_of_each_table) :-
     Text = "TABLE jobs\n  KNOWN Job IN (J0, J1)\n  UNKNOWN Day IN (Mon, Tue)\n\c
             TABLE load\n  KNOWN Day IN 1..2\n  UNKNOWN Who IN DOMAIN(jobs.Job)\n\c
             TABLE extra\n  KNOWN Spot IN 1..1\n  UNKNOWN Day IN (Sat, Sun)\n\c
-            CONSTRAINT \"requirement 1\"\n  MUSTBE jobs[Job = J0].Day = Mon AND jobs[Job = J1].Day = Tue\n\c
-            CONSTRAINT \"requirement 2\"\n  MUSTBE load[Day = 1].Who = J1 AND load[Day = 2].Who = J0\n\c
-            CONSTRAINT \"requirement 3\"\n  MUSTBE extra[Spot = 1].Day = Sun\n",
+            CONSTRAINT r1\n  MUSTBE jobs[Job = J0].Day = Mon AND jobs[Job = J1].Day = Tue\n\c
+            CONSTRAINT r2\n  MUSTBE load[Day = 1].Who = J1 AND load[Day = 2].Who = J0\n\c
+            CONSTRAINT r3\n  MUSTBE extra[Spot = 1].Day = Sun\n",
     ir_shown(Text, Rows),
     Rows == [[jobs, 'J0', 'Mon'], [jobs, 'J1', 'Tue'], [load, 1, 'J1'], [load, 2, 'J0'], [extra, 1, 'Sun']].
 
 test(chosen_names_errors) :-
-    vans_model("CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE b.Van = Van4\n", T1),
+    vans_model("CONSTRAINT r1\n  FOREACH b IN boxes\n  MUSTBE b.Van = Van4\n", T1),
     ir_error(T1, M1),
     contains(M1, "Van4 is not one of the names Van1, Van2"),
-    vans_model("CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE b.Van + 1 <= 2\n", T2),
+    vans_model("CONSTRAINT r1\n  FOREACH b IN boxes\n  MUSTBE b.Van + 1 <= 2\n", T2),
     ir_error(T2, M2),
     contains(M2, "is a name chosen by the solver"),
-    vans_model("CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE b.Van < Van2\n", T3),
+    vans_model("CONSTRAINT r1\n  FOREACH b IN boxes\n  MUSTBE b.Van < Van2\n", T3),
     ir_error(T3, M3),
     contains(M3, "compare numbers").
 
 test(rows_picked_by_a_chosen_column) :-
-    vans_model("CONSTRAINT \"requirement 1\"\n  FOREACH v IN DOMAIN(boxes.Van)\n  MUSTBE SUM(boxes[Van = v].Kg) <= 4\n", Text),
+    vans_model("CONSTRAINT r1\n  FOREACH v IN DOMAIN(boxes.Van)\n  MUSTBE SUM(boxes[Van = v].Kg) <= 4\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 2,                                % Books alone, the Lamp and the Tools together
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(boxes[Van = Van1, Kg >= 3]) = 1\n", Text2),
+    vans_model("CONSTRAINT r1\n  MUSTBE COUNT(boxes[Van = Van1, Kg >= 3]) = 1\n", Text2),
     ir_plans(Text2, Plans2),
     Plans2 =:= 4,                               % Books or Tools in Van1, the Lamp anywhere
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(boxes[Van = Van1]) = 1\n", Text3),
+    vans_model("CONSTRAINT r1\n  MUSTBE COUNT(boxes[Van = Van1]) = 1\n", Text3),
     ir_plans(Text3, Plans3),
     Plans3 =:= 3.                               % one box of three in Van1
 
 test(several_tables) :-
     vans(Boxes),
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN Van IN (Van1, Van2)\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  FOREACH v IN DOMAIN(vans.Van)\n\c
+                        CONSTRAINT r1\n  FOREACH v IN DOMAIN(vans.Van)\n\c
                           MUSTBE SUM(boxes[Van = v].Kg) <= 4 * vans[Van = v].Used\n"], Text),
     ir_plans(Text, Plans),
     Plans =:= 2,                                % Books alone, both vans used
@@ -1398,40 +1425,40 @@ test(several_tables) :-
     contains(Message, "there is already a table t").
 
 test(a_condition_as_a_number) :-
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE SUM((x.Van = Van1) FOR x IN boxes) = 1\n", Text),
+    vans_model("CONSTRAINT r1\n  MUSTBE SUM((x.Van = Van1) FOR x IN boxes) = 1\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 3.                                % one box of three in Van1
 
 test(aggregates_over_lists) :-
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(SUM(boxes[Van = v].Kg) > 0 FOR v IN (Van1, Van2)) = 1\n", T1),
+    vans_model("CONSTRAINT r1\n  MUSTBE COUNT(SUM(boxes[Van = v].Kg) > 0 FOR v IN (Van1, Van2)) = 1\n", T1),
     ir_plans(T1, P1),
     P1 =:= 2,                                   % everything in one van
-    vans_model("CONSTRAINT \"requirement 1\"\n  MUSTBE MAX(SUM(boxes[Van = v].Kg) FOR v IN DOMAIN(boxes.Van)) <= 4\n", T2),
+    vans_model("CONSTRAINT r1\n  MUSTBE MAX(SUM(boxes[Van = v].Kg) FOR v IN DOMAIN(boxes.Van)) <= 4\n", T2),
     ir_plans(T2, P2),
     P2 =:= 2.
 
 % Stops in order, and the distance between two shops (both ways); B is 1 from A and 2 from C.
 route("TABLE order\n  KNOWN Stop IN 1..3\n  UNKNOWN Shop IN (A, B, C)\n\c
        TABLE legs\n  KNOWN (From, To, Km) IN ((A, B, 1), (B, A, 1), (B, C, 2), (C, B, 2), (A, C, 5), (C, A, 5), (Depot, A, 1))\n\c
-       CONSTRAINT \"requirement 1\"\n  FOREACH s IN DOMAIN(order.Shop)\n  MUSTBE COUNT(order[Shop = s]) <= 1\n").
+       CONSTRAINT r1\n  FOREACH s IN DOMAIN(order.Shop)\n  MUSTBE COUNT(order[Shop = s]) <= 1\n").
 
 test(lookups_through_chosen_values) :-
     route(Route),
-    atomic_list_concat([Route, "CONSTRAINT \"requirement 2\"\n  FOREACH a IN order[Stop < 3]\n  LOCAL b = order[Stop = a.Stop + 1]\n\c
+    atomic_list_concat([Route, "CONSTRAINT r2\n  FOREACH a IN order[Stop < 3]\n  LOCAL b = order[Stop = a.Stop + 1]\n\c
                                 MUSTBE legs[From = a.Shop, To = b.Shop].Km <= 2\n"], Text),
     ir_plans(Text, Plans),
     Plans =:= 2,                                % A B C and C B A
     vans(Boxes),
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN (Van, Size) IN ((Van1, 4), (Van2, 9))\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE b.Kg <= vans[Van = b.Van].Size - 2\n"], T2),
+                        CONSTRAINT r1\n  FOREACH b IN boxes\n  MUSTBE b.Kg <= vans[Van = b.Van].Size - 2\n"], T2),
     ir_plans(T2, P2),
     P2 =:= 8,                                   % Books and Tools in Van2, the Lamp in either; Used free
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN (Van, Size) IN ((Van1, 4), (Van2, 9))\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  MUSTBE vans[Size = b.Van].Used = 1\n"], T3),
+                        CONSTRAINT r1\n  FOREACH b IN boxes\n  MUSTBE vans[Size = b.Van].Used = 1\n"], T3),
     ir_error(T3, M3),
     contains(M3, "is a name chosen by the solver, not a number"),
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN (Van, Size) IN ((Van1, 4), (Van2, 9))\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  FOREACH b IN boxes\n  LOCAL v = vans[Van = b.Van]\n  MUSTBE v.Van = Van1\n"], T4),
+                        CONSTRAINT r1\n  FOREACH b IN boxes\n  LOCAL v = vans[Van = b.Van]\n  MUSTBE v.Van = Van1\n"], T4),
     ir_plans(T4, P4),
     P4 =:= 4.                                   % every box in Van1; Used free
 
@@ -1439,7 +1466,7 @@ test(lookups_through_chosen_values) :-
 % of a car that isn't there fails: that test only, not the requirement around it.
 none_car(Body, Text) :-
     atomic_list_concat(["TABLE people\n  KNOWN Name IN (A, B, C)\n  UNKNOWN Car IN (None, C0)\n\c
-                         TABLE cars\n  KNOWN (Car, Seats) IN ((C0, 2))\nCONSTRAINT \"requirement 1\"\n", Body], Text).
+                         TABLE cars\n  KNOWN (Car, Seats) IN ((C0, 2))\nCONSTRAINT r1\n", Body], Text).
 
 none_car_plans(Body, Plans) :-
     none_car(Body, Text),
@@ -1466,7 +1493,7 @@ test(a_lookup_with_no_row_has_no_number) :-
     none_car("  MUSTBE SUM(cars[Car = x.Car].Seats FOR x IN people) <= 6\n", T1),
     ir_error(T1, M1),
     contains(M1, "cars[Car = x.Car] has no row for None"),
-    none_car("  MUSTBE COUNT(people[Car = C0]) <= 2\nOBJECTIVE \"goal\"\n  MINIMIZE cars[Car = people[Name = A].Car].Seats\n", T2),
+    none_car("  MUSTBE COUNT(people[Car = C0]) <= 2\nOBJECTIVE goal\n  MINIMIZE cars[Car = people[Name = A].Car].Seats\n", T2),
     ir_error(T2, M2),
     contains(M2, "has no row for None").
 
@@ -1475,7 +1502,7 @@ test(a_lookup_with_no_row_has_no_number) :-
 test(a_lookup_with_no_row_by_numbers_and_by_two_keys) :-
     Cars = "TABLE people\n  KNOWN Name IN (A, B)\n  UNKNOWN Car IN 0..2\n\c
             TABLE cars\n  KNOWN (Car, Size) IN ((1, 5), (2, 6))\nTABLE sizes\n  KNOWN (Size, Cost) IN ((5, 10), (7, 30))\n\c
-            CONSTRAINT \"requirement 1\"\n  FOREACH x IN people\n",
+            CONSTRAINT r1\n  FOREACH x IN people\n",
     atomic_list_concat([Cars, "  MUSTBE cars[Car = x.Car].Size = 6 WHENEVER x.Car > 0\n"], T1),
     ir_plans(T1, P1),
     assertion(P1 == 4),                         % 0 or 2 each
@@ -1483,7 +1510,7 @@ test(a_lookup_with_no_row_by_numbers_and_by_two_keys) :-
     ir_plans(T2, P2),
     assertion(P2 == 4),                         % 0 (no car) or 2 (no size 6) each
     Pairs = "TABLE t\n  KNOWN I IN (1, 2)\n  UNKNOWN At IN (P, Q)\nTABLE legs\n  KNOWN (From, To, Km) IN ((P, Q, 3), (Q, P, 4))\n\c
-             CONSTRAINT \"requirement 1\"\n  MUSTBE legs[From = t[I = 1].At, To = t[I = 2].At].Km = 3",
+             CONSTRAINT r1\n  MUSTBE legs[From = t[I = 1].At, To = t[I = 2].At].Km = 3",
     atomic_list_concat([Pairs, " WHENEVER t[I = 1].At <> t[I = 2].At\n"], T3),
     ir_plans(T3, P3),
     assertion(P3 == 3),                         % P Q, or the same place twice
@@ -1523,7 +1550,7 @@ test(lookup_row_with_found, [nondet]) :-
 test(a_lookup_inside_an_aggregate_uses_its_row) :-
     vans(Boxes),
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN (Van, Size) IN ((Van1, 4), (Van2, 9))\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  MUSTBE SUM(vans[Van = b.Van].Size FOR b IN boxes) <= 20\n"], Text),
+                        CONSTRAINT r1\n  MUSTBE SUM(vans[Van = b.Van].Size FOR b IN boxes) <= 20\n"], Text),
     ir_plans(Text, Plans),
     Plans =:= 16.
 
@@ -1531,9 +1558,9 @@ test(a_lookup_inside_an_aggregate_uses_its_row) :-
 % condition with lookups, as a SUM. Stops 1..3 take A, B, C once: legs A-B 1, B-C 2, A-C 5.
 test(lookups_of_an_aggregate_s_own_values) :-
     route(Route),
-    atomic_list_concat([Route, "CONSTRAINT \"requirement 2\"\n\c
+    atomic_list_concat([Route, "CONSTRAINT r2\n\c
         MUSTBE SUM(legs[From = order[Stop = i].Shop, To = order[Stop = i + 1].Shop].Km FOR i IN 1..2) <= 3\n\c
-        CONSTRAINT \"requirement 3\"\n  MUSTBE COUNT(order[Stop = i].Shop = B FOR i IN 1..3) = 1\n"], Text),
+        CONSTRAINT r3\n  MUSTBE COUNT(order[Stop = i].Shop = B FOR i IN 1..3) = 1\n"], Text),
     ir_plans(Text, Plans),
     Plans =:= 2.                                % A B C and C B A
 
@@ -1544,7 +1571,7 @@ test(rows_of_another_table) :-
     atomic_list_concat([Legs, "TABLE both\n  KNOWN (From, To, M) IN ROWS (From, To, Km * 10) OF legs[Km <= 3],\c
                         \n    ROWS (To, From, Km * 10) OF legs[Km <= 3], ROWS (From, To, Km * 10) OF legs[Km <= 3]\n\c
                         TABLE pick\n  KNOWN Item IN (x)\n  UNKNOWN Leg IN 1..2\n\c
-                        CONSTRAINT \"r\"\n  MUSTBE SUM(both[From = b].M) = 50 + pick[Item = x].Leg - pick[Item = x].Leg\n"], Text),
+                        CONSTRAINT r\n  MUSTBE SUM(both[From = b].M) = 50 + pick[Item = x].Leg - pick[Item = x].Leg\n"], Text),
     ir_plans(Text, Plans),
     Plans =:= 2,                                % b-a 20 and b-c 30; Leg free
     atomic_list_concat(["TABLE d\n  KNOWN (From) IN ROWS (From) OF legs\n", Legs,
@@ -1562,8 +1589,8 @@ test(rows_of_another_table) :-
 
 test(define_leniency) :-
     ir_error("GLOBAL early = (laundry)\nGLOBAL late = dishes\nTABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\n\c
-              CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n\c
-              CONSTRAINT \"requirement 2\"\n  FOREACH c IN chores[Chore IN late]\n  MUSTBE c.Day >= 2\n", none).
+              CONSTRAINT r1\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n\c
+              CONSTRAINT r2\n  FOREACH c IN chores[Chore IN late]\n  MUSTBE c.Day >= 2\n", none).
 
 test(define_with_in_is_explained) :-
     ir_error("GLOBAL early IN (laundry)\nTABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\n", Message),
@@ -1572,7 +1599,7 @@ test(define_with_in_is_explained) :-
 test(lookup_in_several_tables_names_no_table) :-
     vans(Boxes),
     atomic_list_concat([Boxes, "TABLE vans\n  KNOWN Van IN (Van1, Van2)\n  KNOWN Size IN (1, 2)\n  UNKNOWN Used IN 0..1\n\c
-                        CONSTRAINT \"requirement 1\"\n  MUSTBE vans[Van = Van1].Used = 1\n"], Text),
+                        CONSTRAINT r1\n  MUSTBE vans[Van = Van1].Used = 1\n"], Text),
     translation(Text, Prolog),
     tmp_file_stream(text, File, Stream),
     write(Stream, Prolog),
@@ -1585,51 +1612,51 @@ test(lookup_in_several_tables_names_no_table) :-
     contains(Message, "vans[Van = Van1] found 2 rows (for Van1)").
 
 test(unknown_column_lists_the_columns) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Date <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Date <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "its columns are Chore, Day").
 
 test(foreach_needs_statements_after_it) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores[Chore = cooking]\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores[Chore = cooking]\n", Text),
     ir_error(Text, Message),
     contains(Message, "FOREACH needs the statements to repeat").
 
-test(constraint_needs_a_label) :-
+test(constraint_needs_a_name) :-
     ir_model("CONSTRAINT\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Text),
     ir_error(Text, Message),
-    contains(Message, "requirement text in quotes").
+    contains(Message, "a CONSTRAINT needs a name").
 
 test(lower_case_connectives_are_errors) :-
-    ir_model("CONSTRAINT \"requirement 1\" FOREACH d in DOMAIN(chores.Day) MUSTBE d <= 4", Text),
+    ir_model("CONSTRAINT r1 FOREACH d in DOMAIN(chores.Day) MUSTBE d <= 4", Text),
     ir_error(Text, Message),
     contains(Message, "write IN, not in").
 
 test(lower_case_functions_are_errors) :-
-    ir_model("CONSTRAINT \"requirement 1\" FOREACH d IN DOMAIN(chores.Day) MUSTBE Count (chores[Day = d]) <= 1", Text),
+    ir_model("CONSTRAINT r1 FOREACH d IN DOMAIN(chores.Day) MUSTBE Count (chores[Day = d]) <= 1", Text),
     ir_error(Text, Message),
     contains(Message, "write COUNT(...), not Count(...)").
 
 test(lower_case_function_words_without_a_parenthesis_are_names) :-
-    ir_model("GLOBAL count = (1, 2)\nCONSTRAINT \"requirement 1\" FOREACH d IN count MUSTBE COUNT(chores[Day = d]) <= 2", Text),
+    ir_model("GLOBAL count = (1, 2)\nCONSTRAINT r1 FOREACH d IN count MUSTBE COUNT(chores[Day = d]) <= 2", Text),
     ir_error(Text, none).
 
 % A keyword in another case is an error where the keyword belongs, and a name elsewhere.
 test(keywords_in_another_case_are_errors_where_they_belong) :-
     forall(member(Model-Hint,
                   ["Constraint \"requirement 1\"\n  MUSTBE chores[Chore = cooking].Day <= 2\n"-"write CONSTRAINT, not Constraint",
-                   "CONSTRAINT \"requirement 1\"\n  Foreach c IN chores\n  MUSTBE c.Day <= 2\n"-"write FOREACH, not Foreach",
-                   "CONSTRAINT \"requirement 1\"\n  FOREACH c In chores\n  MUSTBE c.Day <= 2\n"-"write IN, not In",
-                   "CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = cooking].Day <= 2 And chores[Chore = dishes].Day <= 2\n"-"write AND, not And"]),
+                   "CONSTRAINT r1\n  Foreach c IN chores\n  MUSTBE c.Day <= 2\n"-"write FOREACH, not Foreach",
+                   "CONSTRAINT r1\n  FOREACH c In chores\n  MUSTBE c.Day <= 2\n"-"write IN, not In",
+                   "CONSTRAINT r1\n  MUSTBE chores[Chore = cooking].Day <= 2 And chores[Chore = dishes].Day <= 2\n"-"write AND, not And"]),
            (   ir_model(Model, Text),
                ir_error(Text, Message),
                contains(Message, Hint)
            )),
-    ir_error("TABLE stuff\n  KNOWN Item IN (Table, Max, None)\n  UNKNOWN Count IN 0..2\nCONSTRAINT \"r\"\n  MUSTBE SUM(stuff.Count) <= 4\n", none),
-    ir_error("TABLE stuff\n  KNOWN Item IN (Table, None)\n  UNKNOWN On IN 0..1\nCONSTRAINT \"r\"\n  MUSTBE AllDifferent(stuff.On)\n", Message),
+    ir_error("TABLE stuff\n  KNOWN Item IN (Table, Max, None)\n  UNKNOWN Count IN 0..2\nCONSTRAINT r\n  MUSTBE SUM(stuff.Count) <= 4\n", none),
+    ir_error("TABLE stuff\n  KNOWN Item IN (Table, None)\n  UNKNOWN On IN 0..1\nCONSTRAINT r\n  MUSTBE AllDifferent(stuff.On)\n", Message),
     contains(Message, "write ALLDIFFERENT(...), not AllDifferent(...)").
 
 test(a_bare_value_in_brackets_is_explained) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE chores[c.Chore].Day <= 2\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE chores[c.Chore].Day <= 2\n", Text),
     ir_error(Text, Message),
     contains(Message, "write chores[Chore = c.Chore], not chores[c.Chore...] (the KNOWN columns of chores: Chore)").
 
@@ -1650,7 +1677,7 @@ test(errors_show_what_to_write) :-
                    "MUSTBE SUM(X FOR r IN t) = 1"-"X is a column of t, and needs the row it is taken from: name the row and write x.X",
                    "MUSTBE a + b <= 4"-"a is a value of t.A, not a number: what the solver chooses for it is t[A = a].X",
                    "MUSTBE COUNT(t[A = a]) = 1"-"If the tables already make the requirement hold, leave the statement out"]),
-           (   atomic_list_concat([Tables, "CONSTRAINT \"r\"\n  ", Statement, "\n"], Text),
+           (   atomic_list_concat([Tables, "CONSTRAINT r\n  ", Statement, "\n"], Text),
                ir_error(Text, Message),
                contains(Message, Hint)
            )),
@@ -1671,22 +1698,22 @@ test(errors_show_what_to_write) :-
 % uses it isn't checked; "a" keeps its other statements when one is wrong; the same slip is told once.
 test(all_the_errors_at_once) :-
     Text = "TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nTABLE bad\n  KNOWN C IN 1..2\n  UNKNOWN D\n\c
-            CONSTRAINT \"a\"\n  FOREACH r in t\n  MUSTBE r.C = 1\n  MUSTBE r.Z = 1\n  MUSTBE r.B = 1\n\c
-            CONSTRAINT \"b\"\n  FOREACH r in bad\n  MUSTBE r.D = 1\n\c
-            CONSTRAINT \"c\"\n  FOREACH q IN t[\n  MUSTBE q.B = 1\n\c
-            OBJECTIVE \"o\"\n  MINIMIZE SUM(t.W) % 2\n",
+            CONSTRAINT a\n  FOREACH r in t\n  MUSTBE r.C = 1\n  MUSTBE r.Z = 1\n  MUSTBE r.B = 1\n\c
+            CONSTRAINT b\n  FOREACH r in bad\n  MUSTBE r.D = 1\n\c
+            CONSTRAINT c\n  FOREACH q IN t[\n  MUSTBE q.B = 1\n\c
+            OBJECTIVE o\n  MINIMIZE SUM(t.W) % 2\n",
     ir_error(Text, Message),
     split_string(Message, "\n", "", Lines),
     maplist([L, N]>>( split_string(L, " :", "", [_, N0|_]), number_string(N, N0) ), Lines, Numbers),
     Numbers == [6, 8, 9, 10, 16, 19],
     contains(Message, "write IN, not in (the same on line 13)"),
     % a statement left out isn't missed: no "FOREACH needs statements", no "must end with MINIMIZE"
-    ir_error("TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT \"a\"\n  FOREACH r IN t\n  MUSTBE r.C = 1\n\c
-              OBJECTIVE \"o\"\n  MINIMIZE SUM(t.W)\n", Two),
+    ir_error("TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT a\n  FOREACH r IN t\n  MUSTBE r.C = 1\n\c
+              OBJECTIVE o\n  MINIMIZE SUM(t.W)\n", Two),
     split_string(Two, "\n", "", [_, _]),
     % at most eight
     findall(S, ( between(1, 12, I), format(string(S), "  MUSTBE t[A = 1].C~w = 1\n", [I]) ), Ss),
-    atomic_list_concat(["TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT \"a\"\n"|Ss], Many),
+    atomic_list_concat(["TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN B IN 0..1\nCONSTRAINT a\n"|Ss], Many),
     ir_error(Many, Eight),
     contains(Eight, "(and 4 more)").
 
@@ -1697,7 +1724,7 @@ test(decimals_division_and_conditional_values_are_explained) :-
                    "MUSTBE c.Day / 2 <= 2"-"there is no division",
                    "MUSTBE c.Day = (c.Day > 1 ? 1 : 2)"-"write (IF c.Day > 1 THEN 1 ELSE 2)",
                    "LOCAL v = 2 WHENEVER c.Day = 1"-"WHENEVER ends a MUSTBE, not a LOCAL"]),
-           (   format(string(C), "CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  ~w\n", [Statement]),
+           (   format(string(C), "CONSTRAINT r1\n  FOREACH c IN chores\n  ~w\n", [Statement]),
                ir_model(C, Text),
                ir_error(Text, Message),
                contains(Message, Hint)
@@ -1705,7 +1732,7 @@ test(decimals_division_and_conditional_values_are_explained) :-
 
 % WHENEVER guards the whole requirement before it: cooking on day 1 or 2, 2 * 3 * 3 plans.
 test(whenever_guards_the_whole_requirement) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day = 1 OR c.Day = 2 WHENEVER c.Chore = cooking\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Day = 1 OR c.Day = 2 WHENEVER c.Chore = cooking\n", Text),
     ir_plans(Text, Plans),
     Plans =:= 18.
 
@@ -1713,56 +1740,56 @@ test(whenever_guards_the_whole_requirement) :-
 % here the condition's lookup came first and took t_1, the name the requirement looks for.
 test(lookup_rows_are_not_named_like_the_rows) :-
     Text = "TABLE t\n  KNOWN Name IN (t_0, t_1)\n  UNKNOWN D IN 1..2\n\c
-            CONSTRAINT \"r\"\n  MUSTBE t[Name = t_1].D = 2 WHENEVER t[Name = t_0].D = 1\n",
+            CONSTRAINT r\n  MUSTBE t[Name = t_1].D = 2 WHENEVER t[Name = t_0].D = 1\n",
     ir_plans(Text, Plans),
     Plans =:= 3.
 
 test(one_whenever_per_mustbe) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day = 1 WHENEVER c.Chore = cooking WHENEVER c.Day > 1\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Day = 1 WHENEVER c.Chore = cooking WHENEVER c.Day > 1\n", Text),
     ir_error(Text, Message),
     contains(Message, "one WHENEVER, at its end").
 
 test(arithmetic_on_names_in_a_lookup) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day <= chores[Chore = c.Chore + 1].Day\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Day <= chores[Chore = c.Chore + 1].Day\n", Text),
     ir_error(Text, Message),
     contains(Message, "c.Chore is a name, not a number").
 
 test(mustbe_on_given_values_only) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
     ir_error(Text, Message),
     contains(Message, "tests given values only"),
     contains(Message, "put the test in brackets").
 
 test(mustbe_on_given_values_of_a_0_1_row_points_to_whenever) :-
     ir_error("TABLE t\n  KNOWN Task IN (a, b)\n  KNOWN Day IN 1..3\n  UNKNOWN Done IN 0..1\n\c
-              CONSTRAINT \"b by day 2\"\n  FOREACH r IN t[Task = b]\n  MUSTBE r.Day <= 2\n", Message),
+              CONSTRAINT b_by_day_2\n  FOREACH r IN t[Task = b]\n  MUSTBE r.Day <= 2\n", Message),
     contains(Message, "MUSTBE test WHENEVER r.Done = 1").
 
 % IN on an expression of chosen values: laundry and dishes a day apart (4 pairs), times cooking's 3 days.
 test(in_on_an_expression) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = laundry].Day - chores[Chore = dishes].Day IN (-1, 1)\n", Values),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore = laundry].Day - chores[Chore = dishes].Day IN (-1, 1)\n", Values),
     ir_plans(Values, P1),
     P1 =:= 12,
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE chores[Chore = laundry].Day - chores[Chore = dishes].Day IN 1..2\n", Range),
+    ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore = laundry].Day - chores[Chore = dishes].Day IN 1..2\n", Range),
     ir_plans(Range, P2),
     P2 =:= 9,
-    ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE (chores[Chore = laundry].Day - chores[Chore = dishes].Day IN (-1, 1)) = 1\n", Reified),
+    ir_model("CONSTRAINT r1\n  MUSTBE (chores[Chore = laundry].Day - chores[Chore = dishes].Day IN (-1, 1)) = 1\n", Reified),
     ir_plans(Reified, P3),
     P3 =:= 12.
 
 test(mustbe_mixing_given_and_chosen_values) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Chore <> cooking OR c.Day = 1\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Chore <> cooking OR c.Day = 1\n", Text),
     ir_error(Text, none).
 
 test(if_then_is_explained) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  IF c.Chore = cooking THEN MUSTBE c.Day = 1\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  IF c.Chore = cooking THEN MUSTBE c.Day = 1\n", Text),
     ir_error(Text, Message),
     contains(Message, "an IF is a value, not a statement").
 
 % The plans of a MUSTBE with an IF are those of the MUSTBE that says the same without it.
 if_table("TABLE t\n  KNOWN (R, K, G) IN ((1, 2, x), (2, 5, y), (3, 1, x))\n  UNKNOWN A IN 0..3\n  UNKNOWN V IN (Small, Big, None)\n\c
           TABLE size\n  KNOWN (V, S) IN ((Small, 1), (Big, 3))\n\c
-          CONSTRAINT \"c\"\n  FOREACH r IN t\n  MUSTBE ").
+          CONSTRAINT c\n  FOREACH r IN t\n  MUSTBE ").
 
 test(if_is_what_its_cases_say) :-
     if_table(Table),
@@ -1820,12 +1847,12 @@ test(mistakes_in_an_if_are_named) :-
            )).
 
 test(unreadable_statement_shows_where) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2 3\n", Text),
+    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2 3\n", Text),
     ir_error(Text, Message),
     contains(Message, "unexpected `3`").
 
 test(minimize_belongs_in_the_objective) :-
-    ir_model("CONSTRAINT \"requirement 1\"\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
+    ir_model("CONSTRAINT r1\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
     ir_error(Text, Message),
     contains(Message, "go in the OBJECTIVE").
 
@@ -1848,47 +1875,47 @@ from_minizinc(Found, File, Dict) :- minizinc_answer(File, Found, Dict).
 
 :- begin_tests(service).
 
-test(the_objective_with_its_text) :-
-    ir_model("OBJECTIVE \"Cook as early as possible.\"\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
+test(the_objective_with_its_name) :-
+    ir_model("OBJECTIVE Cook_as_early_as_possible\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
     service(solve_model, Text, D),
     D.objective == true,
-    D.objective_text == 'Cook as early as possible.',
+    D.objective_text == 'Cook_as_early_as_possible',
     D.answer.objective =:= 1.
 
 % ALLDIFFERENT is reified when its block is tested: 3 rows in 1..3 rule plans out, 2 with values
 % apart already don't.
 test(rules_out_with_alldifferent) :-
-    Model = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT \"different\"\n  MUSTBE ALLDIFFERENT(t.B)\n",
+    Model = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT different\n  MUSTBE ALLDIFFERENT(t.B)\n",
     service([F, D]>>test_model(F, ["different"], D), Model, D1),
     D1.rules_out == true,
-    string_concat(Model, "CONSTRAINT \"fixed\"\n  MUSTBE t[A = x].B = 1 AND t[A = y].B = 2\n", Model2),
+    string_concat(Model, "CONSTRAINT fixed\n  MUSTBE t[A = x].B = 1 AND t[A = y].B = 2\n", Model2),
     service([F, D]>>test_model(F, ["different"], D), Model2, D2),
     D2.rules_out == false.
 
 test(solved_rows_by_table) :-
-    ir_model("CONSTRAINT \"cooking early\"\n  MUSTBE chores[Chore = cooking].Day <= 1\n", Text),
+    ir_model("CONSTRAINT cooking_early\n  MUSTBE chores[Chore = cooking].Day <= 1\n", Text),
     service(solve_model, Text, D),
     D.status == ok,
-    D.constraints == ['cooking early'],
+    D.constraints == [cooking_early],
     D.answer.status == sat,
     [T] = D.answer.tables,
     T.unknown == ['Day'],
     memberchk([cooking, 1], T.rows).
 
 test(conflict_by_labels) :-
-    ir_model("CONSTRAINT \"early\"\n  MUSTBE MAX(chores.Day) <= 1\n\c
-              CONSTRAINT \"late\"\n  MUSTBE MIN(chores.Day) >= 2\n", Text),
+    ir_model("CONSTRAINT early\n  MUSTBE MAX(chores.Day) <= 1\n\c
+              CONSTRAINT late\n  MUSTBE MIN(chores.Day) >= 2\n", Text),
     service(solve_model, Text, D),
     D.answer.status == unsat,
     D.answer.conflict == [early, late].
 
 % Whether a constraint rules out a plan the others allow: B = 1 does, B <= 2 adds nothing (B is
-% 1..2 anyway), an empty one has no condition; both together rule plans out.
+% 1..2 anyway); both together rule plans out.
 test(rules_out_a_plan_or_adds_nothing) :-
     Table = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\n",
-    string_concat(Table, "CONSTRAINT \"first\"\n  MUSTBE t[A = x].B = 1\nCONSTRAINT \"early\"\n  \c
-                          MUSTBE t[A = x].B <= 2\nCONSTRAINT \"always\"\n  # why\n", Text),
-    forall(member(Labels-Expected, [["first"]-true, ["early"]-false, ["always"]-null, ["first", "early"]-true]),
+    string_concat(Table, "CONSTRAINT first\n  MUSTBE t[A = x].B = 1\nCONSTRAINT early\n  \c
+                          MUSTBE t[A = x].B <= 2\n", Text),
+    forall(member(Labels-Expected, [["first"]-true, ["early"]-false, ["first", "early"]-true]),
            (   service([F, D]>>test_model(F, Labels, D), Text, D),
                D.rules_out == Expected
            )).
@@ -1906,33 +1933,28 @@ test(globals_and_answer) :-
              ANSWER items\n\c
              GLOBAL taken = SUM(items.X)\n\c
              GLOBAL cap = 2\n\c
-             CONSTRAINT \"both taken\"\n  MUSTBE taken = cap\n",
+             CONSTRAINT both_taken\n  MUSTBE taken = cap\n",
     service(solve_model, Model, D),
-    D.constraints == ['both taken'],
+    D.constraints == [both_taken],
     D.answer_tables == [items],
     D.answer.status == sat,
     D.answer.answer_tables == [items],
-    string_concat(Model, "CONSTRAINT \"none taken\"\n  MUSTBE taken = 0\n", Conflicting),
+    string_concat(Model, "CONSTRAINT none_taken\n  MUSTBE taken = 0\n", Conflicting),
     service(solve_model, Conflicting, C),
-    C.answer.conflict == ['both taken', 'none taken'],
-    string_concat(Model, "CONSTRAINT \"loop\"\n  FOREACH taken IN items\n  MUSTBE taken.X = 1\n", Clash),
+    C.answer.conflict == [both_taken, none_taken],
+    string_concat(Model, "CONSTRAINT loop\n  FOREACH taken IN items\n  MUSTBE taken.X = 1\n", Clash),
     ir_error(Clash, M),
     contains(M, "taken is a GLOBAL: give the loop or LOCAL another name").
 
-test(empty_constraints_and_answer_errors) :-
-    % a requirement that the tables already make hold: no statements, with or without a comment
-    ir_model("CONSTRAINT \"one day each\"\n  # each chore has one Day\nCONSTRAINT \"no more\"\n", Empty),
-    service(solve_model, Empty, D),
-    D.constraints == ['no more', 'one day each'],
-    D.answer.status == sat,
-    ir_model("CONSTRAINT \"r\"\n  HOLDS \"x\"\n", Holds),
+test(misplaced_blocks_and_answer_errors) :-
+    ir_model("CONSTRAINT r\n  HOLDS \"x\"\n", Holds),
     ir_error(Holds, M4),
     contains(M4, "there is no HOLDS"),
-    % but what is written in the block isn't lost without a word
-    ir_model("CONSTRAINT \"r\"\n  GLOBAL g = 1\n  MUSTBE chores[Chore = cooking].Day = g\n", Global),
+    % what is written in the block isn't lost without a word
+    ir_model("CONSTRAINT r\n  GLOBAL g = 1\n  MUSTBE chores[Chore = cooking].Day = g\n", Global),
     ir_error(Global, M5),
     contains(M5, "line 5: a GLOBAL goes before the CONSTRAINTs, not inside one"),
-    ir_model("CONSTRAINT \"r\"\n  TABLE x\n    KNOWN A IN 1..2\n    UNKNOWN B IN 0..1\n", Table),
+    ir_model("CONSTRAINT r\n  TABLE x\n    KNOWN A IN 1..2\n    UNKNOWN B IN 0..1\n", Table),
     ir_error(Table, M6),
     contains(M6, "a TABLE goes before the CONSTRAINTs"),
     ir_model("ANSWER rota\n", Unknown),
@@ -1945,9 +1967,9 @@ test(empty_constraints_and_answer_errors) :-
 % The same model for MiniZinc: its text, a plan checked on its way back, and a conflict by places.
 minizinc_example("TABLE items\n  KNOWN (Item, W) IN ((a, 3), (b, 4), (c, 5))\n  UNKNOWN Box IN (None, P, Q)\n\c
                   TABLE boxes\n  KNOWN (Box, Size) IN ((P, 4), (Q, 9))\n\c
-                  CONSTRAINT \"fits\"\n  FOREACH i IN items\n  MUSTBE boxes[Box = i.Box].Size >= i.W + 1 WHENEVER i.Box <> None\n\c
-                  CONSTRAINT \"one each\"\n  FOREACH x IN boxes\n  MUSTBE COUNT(items[Box = x.Box]) <= 1\n\c
-                  OBJECTIVE \"most weight\"\n  MAXIMIZE SUM(i.W FOR i IN items[Box <> None])\n").
+                  CONSTRAINT fits\n  FOREACH i IN items\n  MUSTBE boxes[Box = i.Box].Size >= i.W + 1 WHENEVER i.Box <> None\n\c
+                  CONSTRAINT one_each\n  FOREACH x IN boxes\n  MUSTBE COUNT(items[Box = x.Box]) <= 1\n\c
+                  OBJECTIVE most_weight\n  MAXIMIZE SUM(i.W FOR i IN items[Box <> None])\n").
 
 test(minizinc_text_and_answer) :-
     minizinc_example(Model),
@@ -1968,7 +1990,7 @@ test(minizinc_text_and_answer) :-
     D4.status == error,
     contains(D4.error, "breaks a constraint of the model"),
     service(from_minizinc(_{conflict: [1]}), Model, D5),
-    D5.answer.conflict == ['one each'].
+    D5.answer.conflict == [one_each].
 
 % Every kind of goal that CLP(FD) leaves has its MiniZinc, or an error that says which doesn't.
 test(minizinc_goals) :-

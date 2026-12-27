@@ -19,7 +19,7 @@ MODEL = """TABLE rota
 
 ANSWER rota
 
-CONSTRAINT "Every shift needs someone."
+CONSTRAINT Every_shift_needs_someone
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 1
 """
@@ -45,6 +45,13 @@ class TestGrammar(unittest.TestCase):
                 stop = READER.accepts(text)
                 self.assertIsNotNone(stop)
                 self.assertIn(at, text[stop - 1:stop + len(at) + 5])
+
+    def test_a_constraint_has_a_name_and_statements(self):
+        named = MODEL + "\nOBJECTIVE fewest\n    MINIMIZE COUNT(rota[Works = 1])\n"
+        self.assertIsNone(READER.accepts(Grammar.reply(named)))
+        for name in ("every shift", '"Every shift."', "every_shift\n\nCONSTRAINT staffed"):
+            with self.subTest(name):
+                self.assertIsNotNone(READER.accepts(Grammar.reply(named.replace("Every_shift_needs_someone", name))))
 
     def test_a_tables_data_may_have_a_name(self):
         for header, data in [("(Shift, Day)", "((MonAM, 1), (TueAM, 2))"), ("(Shift, Day)", 'FILE("shifts.csv")'), ("(Shift, Day)", "((MonAM, (1, 2)))"),

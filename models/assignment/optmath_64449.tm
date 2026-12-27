@@ -28,16 +28,15 @@ TABLE valid_pairs
 
 ANSWER valid_pairs
 
-CONSTRAINT "Preference Constraints: A participant can only be assigned to a car they are interested in."
-    # Only rows in valid_pairs can have Assigned = 1
+# Preference Constraints: A participant can only be assigned to a car they are interested in: Only rows in valid_pairs can have Assigned = 1
 
-CONSTRAINT "One Car Per Participant: Each participant can be assigned to at most one car."
+CONSTRAINT one_car_per_participant
     FOREACH p IN DOMAIN(valid_pairs.Participant)
     MUSTBE SUM(x.Assigned FOR x IN valid_pairs[Participant = p]) <= 1
 
-CONSTRAINT "One Participant Per Car: Each car can be assigned to at most one participant."
+CONSTRAINT one_participant_per_car
     FOREACH c IN DOMAIN(valid_pairs.Car)
     MUSTBE SUM(x.Assigned FOR x IN valid_pairs[Car = c]) <= 1
 
-OBJECTIVE "maximize the number of successful assignments"
+OBJECTIVE most_assignments
     MAXIMIZE SUM(x.Assigned FOR x IN valid_pairs)

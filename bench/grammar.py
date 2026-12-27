@@ -91,9 +91,8 @@ cell ::= value | "(" w (value (w "," w value)*)? w ")"
 list ::= "(" w value (w "," w value)* w ")"
 value ::= name | "-"? int
 answer ::= s "ANSWER" ss name (s "," s name)* eol
-label ::= "\"" ([^"\\\n] | "\\" ["\\]){1,900} "\""
-constraint ::= s "CONSTRAINT" ss label (ss ("part" | "PART") ss int "/" int)? eol (opening | mustbe)*
-objective ::= s "OBJECTIVE" ss label eol opening* (s ("MINIMIZE" | "MAXIMIZE") ss expr eol)?
+constraint ::= s "CONSTRAINT" ss name eol (opening | mustbe)+
+objective ::= s "OBJECTIVE" ss name eol opening* (s ("MINIMIZE" | "MAXIMIZE") ss expr eol)?
 
 # --- statements
 opening ::= s ("FOREACH" ss name ss "IN" ss source | "LOCAL" ss name s "=" w argument) (eol | ss)

@@ -359,7 +359,7 @@ class Model:
 # --- the judge -----------------------------------------------------------------------------------
 
 def judge(problem, exported, plan_only=False):
-    """The scores of an exported model. plan_only: its plan and answer only, whatever its labels
+    """The scores of an exported model. plan_only: its plan and answer only, whatever its names
     (the benchmark's runs); otherwise also requirement by requirement, by number."""
     mod = problem.module
     numbers = list(mod.NUMBERS)
@@ -371,7 +371,7 @@ def judge(problem, exported, plan_only=False):
         score["error"] = exported.get("error")
         return score
     if not plan_only:
-        have = sorted(int(n) for n in exported["constraints"])
+        have = sorted([int(n) for n in exported["constraints"]] + exported["held"])
         if have != numbers:
             score["numbers"] = f"the model has constraints {have}, the request requirements {numbers}"
     score["objective_ok"] = (exported.get("objective") is not None) == (mod.GOAL is not None)
@@ -393,7 +393,7 @@ def judge(problem, exported, plan_only=False):
         elif answer["status"] == "unsat":
             score["conflict"] = answer["conflict"]
             if plan_only:
-                score["answer_ok"] = not has_plan       # its labels aren't gold's numbers: no conflict check
+                score["answer_ok"] = not has_plan       # its names aren't gold's numbers: no conflict check
             elif not has_plan:
                 c = answer["conflict"]
                 score["conflict_ok"] = bool(c) and not sat(gold.constraints(c)) and all(

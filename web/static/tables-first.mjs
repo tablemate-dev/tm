@@ -20,8 +20,8 @@ Then write only the TABLE blocks you chose, with all the data of the request, in
     model: {
         shown: "Now write the rest of the model with these tables.",
         told: "Now write the whole model with these tables (correct them if a requirement can't be written with them): the TABLE blocks, " +
-              "a CONSTRAINT block for each of its requirements, labelled with the requirement in quotes, in the request's words, any GLOBAL you need, " +
-              "and its OBJECTIVE, labelled with the goal in quotes, if the request has one. Reply with only the model, in one ``` code block.",
+              "a CONSTRAINT block for each of its requirements, named after what it requires, any GLOBAL you need, " +
+              "and its OBJECTIVE, named after the goal, if the request has one. Reply with only the model, in one ``` code block.",
     },
 };
 

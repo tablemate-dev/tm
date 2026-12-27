@@ -14,18 +14,18 @@ TABLE places
 
 ANSWER places
 
-CONSTRAINT "find distinct elements a, b, c, d, e, f, g, h"
+CONSTRAINT all_different
     MUSTBE ALLDIFFERENT(places.Value)
 
-CONSTRAINT "The elements in the subsets {a, b, c, d} and {e, f, g, h} must be in increasing order."
+CONSTRAINT increasing_in_each_subset
     FOREACH p IN places
     FOREACH q IN places[Subset = p.Subset, Place = p.Place + 1]
     MUSTBE p.Value < q.Value
 
-CONSTRAINT "The value of 'a' must be less than 'e'."
+CONSTRAINT a_less_than_e
     MUSTBE places[Name = A].Value < places[Name = E].Value
 
-OBJECTIVE "the value of (a+b+c+d)^2 + (e+f+g+h)^2 is minimized."
+OBJECTIVE lowest_sum_of_squares
     LOCAL sum1 = SUM(places[Subset = 1].Value)
     LOCAL sum2 = SUM(places[Subset = 2].Value)
     MINIMIZE sum1 * sum1 + sum2 * sum2

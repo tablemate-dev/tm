@@ -17,15 +17,15 @@ TABLE grid
 
 ANSWER grid
 
-CONSTRAINT "The occupancy status of a cell is represented by 'x', where 'x' is 0 if the cell is occupied and 1 if it is vacant."
-    # Each row in grid has an x column that is 0 or 1.
-    # The request implies x = 1 is vacant, which is already in the UNKNOWN column.
+# The occupancy status of a cell is represented by 'x', where 'x' is 0 if the cell is occupied and 1 if it is vacant.
+# Each row in grid has an x column that is 0 or 1.
+# The request implies x = 1 is vacant, which is already in the UNKNOWN column.
 
-CONSTRAINT "Additionally, 'n' should be greater than or equal to 6 minus 99 times the occupancy status of the cell and less than or equal to 6 plus 99 times the occupancy status of the cell."
+CONSTRAINT occupied_cells_see_six
     FOREACH g IN grid
     MUSTBE g.n >= cvis - big * g.x AND g.n <= cvis + big * g.x
 
-CONSTRAINT "the sum of vacant cells in the same row, column, and diagonals for each cell should be equal to 'n'."
+CONSTRAINT n_counts_visible_vacant_cells
     FOREACH g IN grid
     # Calculate visible vacant cells:
     # 1. Same row: (Row = g.Row, Col <> g.Col)
@@ -40,5 +40,5 @@ CONSTRAINT "the sum of vacant cells in the same row, column, and diagonals for e
            SUM(grid[Row <> g.Row, Col = g.Col, x = 1].x) +
            SUM(grid[ABS(Row - g.Row) = ABS(Col - g.Col), Row <> g.Row, Col <> g.Col, x = 1].x) = g.n
 
-OBJECTIVE "minimize the number of vacant cells."
+OBJECTIVE fewest_vacant_cells
     MINIMIZE SUM(grid.x)

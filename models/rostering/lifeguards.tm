@@ -21,31 +21,29 @@ TABLE roster
     KNOWN   Day       IN Days
     UNKNOWN Works     IN 0..1
 
-# Requirement 1 has two parts: every day, and the weekend.
-CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
+# Two loops: every day, and the weekend.
+CONSTRAINT enough_lifeguards
     FOREACH day IN DOMAIN(roster.Day)
     MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_guards
-
-CONSTRAINT "At least one lifeguard every day, and two on Saturday and Sunday."
     FOREACH day IN (Sat, Sun)
     MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_weekend
 
-CONSTRAINT "Each lifeguard works between two and three days."
+CONSTRAINT two_or_three_days_each
     FOREACH lifeguard IN DOMAIN(roster.Lifeguard)
     LOCAL days = COUNT(roster[Lifeguard = lifeguard, Works = 1])
     MUSTBE days >= min_days AND days <= max_days
 
-CONSTRAINT "Ana and Bea must not be on duty on the same day."
+CONSTRAINT ana_and_bea_apart
     FOREACH ana IN roster[Lifeguard = Ana]
     MUSTBE ana.Works + roster[Lifeguard = Bea, Day = ana.Day].Works <= 1
 
-CONSTRAINT "Cal is away from Monday to Wednesday."
+CONSTRAINT cal_away_monday_to_wednesday
     FOREACH r IN roster[Lifeguard = Cal, Day IN (Mon, Tue, Wed)]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Dan works the whole weekend."
+CONSTRAINT dan_whole_weekend
     FOREACH r IN roster[Lifeguard = Dan, Day IN (Sat, Sun)]
     MUSTBE r.Works = 1
 
-OBJECTIVE "Spread the days as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(roster[Lifeguard = lifeguard, Works = 1]) FOR lifeguard IN DOMAIN(roster.Lifeguard))

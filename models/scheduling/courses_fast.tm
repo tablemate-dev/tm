@@ -16,27 +16,27 @@ TABLE courses
     KNOWN   Course    IN Courses
     UNKNOWN Semester  IN 1..8
 
-CONSTRAINT "I want to graduate in 3 semesters."
+CONSTRAINT three_semesters
     FOREACH c IN courses
     MUSTBE c.Semester <= semester_count
 
-CONSTRAINT "I can take at most 3 courses per semester."
+CONSTRAINT max_three_per_semester
     FOREACH semester IN DOMAIN(courses.Semester)
     MUSTBE COUNT(courses[Semester = semester]) <= max_courses
 
-CONSTRAINT "Calc2 requires Calc1."
+CONSTRAINT calc2_after_calc1
     MUSTBE courses[Course = Calc1].Semester < courses[Course = Calc2].Semester
 
-CONSTRAINT "DiffEq requires Calc2."
+CONSTRAINT diffeq_after_calc2
     MUSTBE courses[Course = Calc2].Semester < courses[Course = DiffEq].Semester
 
-CONSTRAINT "Prog2 requires Prog1."
+CONSTRAINT prog2_after_prog1
     MUSTBE courses[Course = Prog1].Semester < courses[Course = Prog2].Semester
 
-CONSTRAINT "Algo requires both Prog2 and Discrete."
+CONSTRAINT algo_after_prog2_and_discrete
     FOREACH c IN courses[Course IN (Prog2, Discrete)]
     MUSTBE c.Semester < courses[Course = Algo].Semester
 
-CONSTRAINT "The thesis can only be done after Algo and DiffEq."
+CONSTRAINT thesis_after_algo_and_diffeq
     FOREACH c IN courses[Course IN (Algo, DiffEq)]
     MUSTBE c.Semester < courses[Course = Thesis].Semester

@@ -26,10 +26,10 @@ TABLE requirements
 
 ANSWER facilities
 
-CONSTRAINT "ensure that all 13 locations receive the required level of coverage"
+CONSTRAINT locations_covered
     FOREACH req IN requirements
     MUSTBE COUNT(facilities[Name IN req.Options, Active = 1]) >= req.Need
 
-OBJECTIVE "minimizing the total operational cost"
+OBJECTIVE lowest_cost
     MINIMIZE SUM(x.Cost * x.Active FOR x IN facilities)
 

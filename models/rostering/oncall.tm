@@ -19,23 +19,23 @@ TABLE duty
     KNOWN   (Shift, Week) IN Weeks
     UNKNOWN OnCall        IN 0..1
 
-CONSTRAINT "Exactly one engineer is on call each week."
+CONSTRAINT one_engineer_a_week
     FOREACH week IN DOMAIN(duty.Week)
     MUSTBE COUNT(duty[Week = week, OnCall = 1]) = 1
 
-CONSTRAINT "Nobody is on call two weeks in a row."
+CONSTRAINT no_two_weeks_in_a_row
     FOREACH this IN duty[Week < week_count]
     #MUSTBE this.OnCall + duty[Engineer = this.Engineer, Week = this.Week + 1].OnCall <= 1
     MUSTBE duty[Engineer = this.Engineer, Week = this.Week + 1].OnCall = 0 WHENEVER this.OnCall = 1
 
-CONSTRAINT "Raj is on holiday in week 2."
+CONSTRAINT raj_off_week_2
     MUSTBE duty[Engineer = Raj, Week = raj_holiday].OnCall = 0
 
-CONSTRAINT "Pia has to take week 4."
+CONSTRAINT pia_takes_week_4
     MUSTBE duty[Engineer = Pia, Week = pia_week].OnCall = 1
 
-CONSTRAINT "Ola must be on call at least once."
+CONSTRAINT ola_at_least_once
     MUSTBE COUNT(duty[Engineer = Ola, OnCall = 1]) >= 1
 
-OBJECTIVE "Quin should be on call as little as possible."
+OBJECTIVE fewest_weeks_for_quin
     MINIMIZE COUNT(duty[Engineer = Quin, OnCall = 1])

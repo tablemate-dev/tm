@@ -19,11 +19,11 @@ TABLE skier
     KNOWN   (Skier, Height) IN Skiers
     UNKNOWN Ski IN 1..ski_count
 
-CONSTRAINT "The objective is to find an assignment of skis to skiers such that the sum of disparities is minimized."
+CONSTRAINT one_skier_per_ski
     FOREACH k IN ski
     MUSTBE COUNT(skier[Ski = k.Ski]) <= 1
 
-OBJECTIVE "Find an assignment of skis to skiers such that the sum of disparities is minimized."
+OBJECTIVE lowest_disparity
     MINIMIZE SUM(ABS(x.Height - ski[Ski = x.Ski].Height) FOR x IN skier)
 
 ANSWER skier

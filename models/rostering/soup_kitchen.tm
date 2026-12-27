@@ -19,26 +19,26 @@ TABLE roster
     KNOWN   Day       IN Days
     UNKNOWN Works     IN 0..1
 
-CONSTRAINT "Each session needs at least two volunteers and no more than three."
+CONSTRAINT two_or_three_volunteers
     FOREACH day IN DOMAIN(roster.Day)
     LOCAL volunteers = COUNT(roster[Day = day, Works = 1])
     MUSTBE volunteers >= min_volunteers AND volunteers <= max_volunteers
 
-CONSTRAINT "Every session needs someone with a food-safety certificate: Eva, Gus or Ivo."
+CONSTRAINT food_safety_certificate
     FOREACH day IN DOMAIN(roster.Day)
     MUSTBE COUNT(roster[Day = day, Volunteer IN certified, Works = 1]) >= 1
 
-CONSTRAINT "Fin and Jay always come together."
+CONSTRAINT fin_and_jay_together
     FOREACH fin IN roster[Volunteer = Fin]
     MUSTBE fin.Works = roster[Volunteer = Jay, Day = fin.Day].Works
 
-CONSTRAINT "Hana can only come on Wednesday."
+CONSTRAINT hana_only_wednesday
     FOREACH r IN roster[Volunteer = Hana, Day <> Wed]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Everybody helps at least once."
+CONSTRAINT everybody_at_least_once
     FOREACH volunteer IN DOMAIN(roster.Volunteer)
     MUSTBE COUNT(roster[Volunteer = volunteer, Works = 1]) >= 1
 
-CONSTRAINT "Gus comes at most once."
+CONSTRAINT gus_at_most_once
     MUSTBE COUNT(roster[Volunteer = Gus, Works = 1]) <= 1

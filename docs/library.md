@@ -51,7 +51,7 @@ line 13: roster[Nurse = r.Nurse, Day = r.Day + 1, Part = day] found no row (for 
 
 The last one is found while the model runs: a lookup used as one value raises it, with its line (the label in `find_one/5` above), when it finds no row or several. Old forms (`FIND`, `WHERE`, `BY`, `IMPLIES`) and lower-case keywords are errors that say what to write.
 
-**Tests.** [`tests/tablemate_tests.pl`](../tests/tablemate_tests.pl) loads the 10 models written both ways, `.tm` and `.pl`, and checks each against the same outcomes (below); it also checks that each model's constraint labels match its text's requirements, that the error messages are produced, and that a constraint written on one line or several gives the same Prolog. The other `.tm` models are checked against gold by the benchmark's judge ([benchmark.md](benchmark.md)).
+**Tests.** [`tests/tablemate_tests.pl`](../tests/tablemate_tests.pl) loads the 10 models written both ways, `.tm` and `.pl`, and checks each against the same outcomes (below); it also checks that each model's constraints match its text's requirements (a `.tm`'s by [`bench/gold/names.json`](../bench/gold/names.json)), that the error messages are produced, and that a constraint written on one line or several gives the same Prolog. The other `.tm` models are checked against gold by the benchmark's judge ([benchmark.md](benchmark.md)).
 
 **How the language came about.** The first 10 problems were written in tablemate before the translator existed, which showed what the grammar needed beyond the first sketch: given columns that take their values together (kitchen has no Sunday dinner), named lists (ward's seniors), arithmetic on given values (`Week = this.Week + 1`), `NOT IN` ("no *other* service"), a requirement that holds by the table's design (now a `CONSTRAINT` with no statements), and aggregates both as values and as lists to loop over. In the library these needed `find_one/4`, `sum_of/2`, `group_counts/2`, and expressions in `totals/2`. Later changes came from LLM runs ([benchmark.md](benchmark.md)) and from the web UI ([handover.md](../handover.md)); old forms are dropped, with an error, rather than kept as alternatives.
 
@@ -125,7 +125,7 @@ The table:
 
 Everything else is plain CLP(FD): `#=`, `#<`, `ins`, `sum/3`, `all_distinct/1`.
 
-Translated models use the quoted requirement texts as constraint identifiers. Repeated labels post together, and a conflict reports those labels directly; hand-written Prolog models use numbers.
+Translated models use the constraints' names as their identifiers, and a conflict reports those names; hand-written Prolog models use numbers.
 
 **`for_each/3` scopes variables like a for loop.** The original sketch renamed every variable of the goal, which was the reason a `find_all` nested in it lost its constraints. The fix found during the review renamed only the element. That shared every other variable, including temporaries like `Next` above, so a model had to move them into helper predicates. Now, when a model's clause is loaded, each `for_each` called as a goal is rewritten:
 - variables that also occur elsewhere in the clause (`Rows`) are shared across iterations;

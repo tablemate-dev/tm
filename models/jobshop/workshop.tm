@@ -17,23 +17,23 @@ TABLE steps
     KNOWN   (Order, Step, Machine, Hours) IN Steps
     UNKNOWN Start IN 0..13
 
-CONSTRAINT "An order's second step starts only once its first step is finished."
+CONSTRAINT steps_in_order
     FOREACH second IN steps[Step = 2]
     LOCAL first = steps[Order = second.Order, Step = 1]
     MUSTBE second.Start >= first.Start + first.Hours
 
-CONSTRAINT "A machine works on one order at a time."
+CONSTRAINT one_order_at_a_time
     FOREACH one IN steps
     FOREACH other IN steps[Machine = one.Machine, Order <> one.Order]
     MUSTBE one.Start + one.Hours <= other.Start OR other.Start + other.Hours <= one.Start
 
-CONSTRAINT "Everything must be finished by hour 10."
+CONSTRAINT finished_by_hour_10
     FOREACH s IN steps 
     MUSTBE s.Start + s.Hours <= deadline
 
-CONSTRAINT "Order C can't start before hour 2: its material arrives late."
+CONSTRAINT order_c_from_hour_2
     FOREACH c IN steps[Order = C] MUSTBE c.Start >= material_hour
     # or: MUSTBE COUNT(steps[Order = C, Start < material_hour]) = 0
 
-OBJECTIVE "Finish all the orders as early as possible."
+OBJECTIVE earliest_finish
     MINIMIZE MAX(s.Start + s.Hours FOR s IN steps)

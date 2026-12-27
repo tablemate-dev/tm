@@ -39,6 +39,7 @@ from . import gold as G
 ROOT = Path(__file__).resolve().parent.parent
 EXPORT = Path(__file__).resolve().parent / "export.pl"
 MODELS = ROOT / "models"
+NAMES = ROOT / "bench" / "gold" / "names.json"
 MINIZINC = ROOT / "src" / "answer_minizinc.mjs"
 MZN_MODELS = ROOT / "bench" / "minizinc"
 MZN_SOLVE = MZN_MODELS / "solve.mjs"
@@ -101,42 +102,21 @@ def problem_of(path):
 
 
 def resolve_requirements(problem, exported):
-    """Map quoted requirement labels to the numbered gold requirements (a collection's problem has
-    none: its labels are free)."""
+    """The constraints of a reference by the number of their requirement, as bench/gold/names.json gives
+    them: for each problem, the name of the CONSTRAINT of each requirement in order, or null for one that
+    the tables make hold. (A collection's problem has no numbered requirements: its names are free.)"""
     if exported.get("status") != "ok" or isinstance(problem, G.AnswerProblem):
         return exported
-    requirements = {
-        int(number): text.strip()
-        for number, text in re.findall(r"^(\d+)\.\s+([^\n]+)", problem.text(), re.M)
-    }
-
-    def normalized(text):
-        return " ".join(re.findall(r"\w+", text.casefold()))
-
-    def number(label):
-        if isinstance(label, int) or label.isdecimal():
-            return int(label)
-        matches = [n for n, text in requirements.items() if normalized(text) == normalized(label)]
-        if len(matches) != 1:
-            raise ValueError(f'quoted requirement {label!r} matches {len(matches)} requirements; '
-                             "copy the exact requirement text")
-        return matches[0]
-
-    try:
-        mapped = {}
-        labels = {}
-        for label, block in exported["constraints"].items():
-            n = number(label)
-            if str(n) in mapped:
-                raise ValueError(f"requirement {n} has different labels; repeat exactly the same text")
-            mapped[str(n)] = block
-            labels[label] = n
-        answer = exported["answer"].copy()
-        if answer.get("status") == "unsat":
-            answer["conflict"] = [labels.get(str(label), label) for label in answer["conflict"]]
-        return {**exported, "constraints": mapped, "answer": answer}
-    except ValueError as exc:
-        return {"status": "error", "error": str(exc)}
+    listed = json.loads(NAMES.read_text()).get(f"{problem.domain}/{problem.id}", [])
+    numbers = {name: n for n, name in enumerate(listed, 1) if name}
+    unknown = [name for name in exported["constraints"] if name not in numbers]
+    if unknown:
+        return {"status": "error", "error": f"{', '.join(unknown)}: not a name of {problem.domain}/{problem.id} in bench/gold/names.json"}
+    answer = exported["answer"].copy()
+    if answer.get("status") == "unsat":
+        answer["conflict"] = [numbers[name] for name in answer["conflict"]]
+    return {**exported, "constraints": {str(numbers[name]): block for name, block in exported["constraints"].items()},
+            "held": [n for n, name in enumerate(listed, 1) if name is None], "answer": answer}
 
 
 # --- rows onto gold variables ---------------------------------------------------------------
@@ -415,8 +395,8 @@ def judge_answer(problem, exported):
 
 def judge(problem, exported, facts=None, plan_only=False):
     """The scores of an exported model; facts are the gold facts (cached across trials). plan_only:
-    its plan and answer only, whatever its labels (the benchmark's runs); otherwise also
-    requirement by requirement, its labels mapped to the request's numbers."""
+    its plan and answer only, whatever its names (the benchmark's runs); otherwise also
+    requirement by requirement, by the names in gold/names.json."""
     answer = exported.get("answer") or {}
     if answer.get("status") == "failed":        # the solver itself failed: no answer to judge
         score = judge(problem, {**exported, "answer": {"status": "timeout"}}, facts, plan_only)
@@ -440,7 +420,7 @@ def judge(problem, exported, facts=None, plan_only=False):
         score["error"] = exported.get("error")
         return score
     if not plan_only:
-        numbers = sorted(int(n) for n in exported["constraints"])
+        numbers = sorted([int(n) for n in exported["constraints"]] + exported["held"])
         if numbers != problem.numbers:
             score["numbers"] = f"the model has constraints {numbers}, the request requirements {problem.numbers}"
     score["objective_ok"] = (exported["objective"] is None) == (problem.goal is None)
@@ -462,7 +442,7 @@ def judge(problem, exported, facts=None, plan_only=False):
     elif answer["status"] == "unsat":
         score["conflict"] = answer["conflict"]
         score["answer_ok"] = not facts["has_plan"]
-        if not facts["has_plan"] and not plan_only:     # with free labels, the conflict can't be mapped
+        if not facts["has_plan"] and not plan_only:     # with free names, the conflict can't be mapped
             score["conflict_ok"] = g.is_minimal_conflict(answer["conflict"])
     if plan_only:
         return score

@@ -29,21 +29,20 @@ TABLE costs
 
 ANSWER towns
 
-CONSTRAINT "Every town sends its waste to exactly one depot."
-    # the towns table has one row for each town, and Depot is one value
+# Every town sends its waste to exactly one depot: the towns table has one row for each town, and Depot is one value
 
-CONSTRAINT "A town can only send to a depot that is open."
+CONSTRAINT only_open_depots
     FOREACH t IN towns
     MUSTBE depots[Site = t.Depot].Open = 1
 
-CONSTRAINT "A depot takes at most 9 tonnes a week."
+CONSTRAINT max_nine_tonnes
     FOREACH s IN Sites
     MUSTBE SUM(x.Tonnes * 1 FOR x IN towns[Depot = s]) <= max_tonnes
 
-CONSTRAINT "Brent can't use the Vale depot: there's no road."
+CONSTRAINT brent_not_to_vale
     FOREACH b IN towns[Town = Brent]
     MUSTBE b.Depot <> Vale
 
-OBJECTIVE "The lowest total cost, opening and carrying together."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(d.OpeningCost * d.Open FOR d IN depots)
            + SUM(c.Cost * t.Tonnes FOR t IN towns FOR c IN costs[Town = t.Town, Site = t.Depot])

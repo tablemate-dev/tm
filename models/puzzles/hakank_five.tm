@@ -9,7 +9,7 @@ TABLE grid
     KNOWN   (Row, Col) IN Cells
     UNKNOWN Clicked IN 0..1
 
-CONSTRAINT "Each square is lit if it was clicked or if an orthogonal neighbor was clicked, such that the total number of clicks affecting it is odd."
+CONSTRAINT every_square_lit
     FOREACH r IN grid
     MUSTBE (r.Clicked + 
              COUNT(grid[Row = r.Row, Col = r.Col - 1, Clicked = 1]) +
@@ -17,5 +17,5 @@ CONSTRAINT "Each square is lit if it was clicked or if an orthogonal neighbor wa
              COUNT(grid[Row = r.Row - 1, Col = r.Col, Clicked = 1]) +
              COUNT(grid[Row = r.Row + 1, Col = r.Col, Clicked = 1])) % 2 = 1
 
-OBJECTIVE "light all 25 squares in the least number of moves."
+OBJECTIVE fewest_moves
     MINIMIZE SUM(grid.Clicked)

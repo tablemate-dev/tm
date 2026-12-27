@@ -25,9 +25,9 @@
 
         tables       [_{name, columns, unknown}]: name null for a one-table model; unknown, the
                      chosen columns
-        constraints  the constraints' labels (their quoted texts)
+        constraints  the constraints' names
         objective    true if the model has one
-        objective_text  its quoted text, or null
+        objective_text  its name, or null
         answer_tables  the tables its ANSWER names, or null if it has none
         prolog       the Prolog it is translated into
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,

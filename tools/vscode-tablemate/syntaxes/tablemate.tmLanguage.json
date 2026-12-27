@@ -32,12 +32,16 @@
     },
     "blocks": {
       "patterns": [
+        { "match": "\\b(CONSTRAINT)\\s+(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
         { "match": "\\b(CONSTRAINT)\\b", "name": "keyword.control.block.tablemate" },
         { "match": "\\b(ANSWER)\\b", "name": "keyword.control.block.tablemate" },
         { "match": "\\b(TABLE)\\s+([A-Za-z_]\\w*)",
           "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "entity.name.type.table.tablemate" } } },
         { "match": "\\b(GLOBAL)\\s+([A-Za-z_]\\w*)",
           "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "entity.name.constant.define.tablemate" } } },
+        { "match": "\\b(OBJECTIVE)\\s+(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
         { "match": "\\b(OBJECTIVE)\\b", "name": "keyword.control.block.tablemate" }
       ]
     },

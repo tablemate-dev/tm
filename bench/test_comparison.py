@@ -41,7 +41,7 @@ def random_goal(seed):
            "solve maximize sum(p in PERSON, s in SHIFT)(weight[p, s] * works[p, s]);\n")
     tm = (f"TABLE weights\n    KNOWN (Person IN ({', '.join(PEOPLE)}), Shift IN ({', '.join(SHIFTS)}), Weight) IN "
           f"({', '.join('(' + ', '.join(map(str, r)) + ')' for r in w)})\n",
-          'OBJECTIVE "random"\n    MAXIMIZE SUM(weights[Person = r.Person, Shift = r.Shift].Weight * r.Works FOR r IN rota)\n')
+          'OBJECTIVE random\n    MAXIMIZE SUM(weights[Person = r.Person, Shift = r.Shift].Weight * r.Works FOR r IN rota)\n')
     return mzn, tm
 
 
@@ -49,7 +49,7 @@ def pairs():
     """[(title, MiniZinc model, tablemate model)]"""
     out, data = [], None
     for (_, mzn), (_, tm) in zip(BLOCKS[::2], BLOCKS[1::2]):
-        title = re.search(r'"([^"]+)"', tm)[1]
+        title = re.search(r"^(?:CONSTRAINT|OBJECTIVE) (\w+)", tm, re.M)[1]
         if "ANSWER" in tm:                                              # a whole model; the next ones may add to it
             data = re.split(r"^% [^\n]*\nconstraint", mzn, maxsplit=1, flags=re.M)[0], re.split(r"^CONSTRAINT", tm, maxsplit=1, flags=re.M)[0]
             out.append((title, mzn, tm))
@@ -69,13 +69,6 @@ class ComparisonTest(unittest.TestCase):
         self.assertGreater(len(BLOCKS), 40)
         self.assertEqual([language for language, _ in BLOCKS], ["minizinc", "tablemate"] * (len(BLOCKS) // 2))
 
-    def test_both_state_the_same_requirements(self):
-        # each text in quotes is a comment of the MiniZinc block (one that needs a word more there, or less, is listed)
-        for (_, mzn), (_, tm) in zip(BLOCKS[::2], BLOCKS[1::2]):
-            comments = set(re.findall(r"^% (.*)$", mzn, re.M))
-            for text in re.findall(r'^(?:CONSTRAINT|OBJECTIVE) "(.*)"$', tm, re.M):
-                self.assertIn(text, comments)
-
     def test_every_pair_means_the_same(self):
         found = pairs()
         answers = solved([m for _, mzn, tm in found for m in (("minizinc", mzn), ("tablemate", tm))])
@@ -89,7 +82,7 @@ class ComparisonTest(unittest.TestCase):
         mzn = ("enum PERSON = {V, W}; enum SHIFT = {A, B}; array[PERSON, SHIFT] of var 0..1: works; enum DAY = {Mon, Tue};"
                "array[DAY] of var 0..1: open; var 0..30: x; var 0..30: y;\n")
         tm = ("TABLE rota\n    KNOWN Person IN (Vera, Wyn)\n    KNOWN Shift IN (A, B)\n    UNKNOWN Works IN 0..1\n"
-              "TABLE areas\n    KNOWN (Area, Sites) IN ((1, (A, B)), (2, (B)))\nANSWER rota\nCONSTRAINT \"x\"\n    ")
+              "TABLE areas\n    KNOWN (Area, Sites) IN ((1, (A, B)), (2, (B)))\nANSWER rota\nCONSTRAINT x\n    ")
         wrong = [("minizinc", f"{mzn}{w};\nsolve satisfy;") for w in (
             "constraint forall(s in SHIFT)(sum(p in PERSON) works[p, s] >= 1)", "constraint works[V][A] = 1",
             "array[1..2, 1..2] of int: m = [[1, 2], [3, 4]]", "array[0..2] of int: due = [5, 7, 4]", "constraint if x > 3 then y = 1",

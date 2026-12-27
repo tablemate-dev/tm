@@ -6,9 +6,9 @@
         TABLE chores
           KNOWN   Chore IN (Laundry, Dishes, Shopping, Cooking)
           UNKNOWN Day   IN 1..4
-        CONSTRAINT "Shopping precedes cooking."
+        CONSTRAINT shopping_first
           MUSTBE chores[Chore = Shopping].Day < chores[Chore = Cooking].Day
-        OBJECTIVE "Cook as early as possible."
+        OBJECTIVE earliest_cooking
           MINIMIZE chores[Chore = Cooking].Day
 
     Line breaks and indentation don't matter: a block starts with its keyword (GLOBAL,
@@ -92,7 +92,7 @@ ir_prolog_(File, Text) :-
     nb_setval(ir_directory, Directory),                 % the FILEs are relative to it
     read_file_to_string(Path, String, []),
     split_string(String, "\n", "", Lines),
-    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named]), nb_setval(Key, [])),
+    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named, ir_constraints]), nb_setval(Key, [])),
     nb_setval(ir_partial, false),
     file_tokens(Lines, 1, Tokens),
     blocks(Tokens, Blocks0),
@@ -229,7 +229,7 @@ tokens([0'"|Cs], N, [t(N, quoted(Text))|Ts0], Ts) :-
     quoted_codes(Cs, N, Content, Rest),
     atom_codes(Text, Content),
     normalize_space(atom(NonBlank), Text),
-    ( NonBlank == '' -> note(N, "a quoted requirement cannot be empty") ; true ),
+    ( NonBlank == '' -> note(N, "there is nothing between the quotes") ; true ),
     tokens(Rest, N, Ts0, Ts).
 tokens([C|Cs], N, Ts0, Ts) :-
     code_type(C, space),
@@ -289,7 +289,7 @@ tokens([C|_], N, [t(N, bad)|Ts], Ts) :-
     format(string(Message), "unexpected character '~c'", [C]),
     note(N, Message).
 
-quoted_codes([], N, [], []) :- note(N, "unterminated quoted requirement").
+quoted_codes([], N, [], []) :- note(N, "the closing quote is missing").
 quoted_codes([0'"|Cs], _, [], Cs) :- !.
 quoted_codes([0'\\, C|Cs], N, [C|Text], Rest) :-
     memberchk(C, [0'", 0'\\]),
@@ -589,42 +589,62 @@ declaration(part(N, Lined), D) :-
         D = table(N, Name, Columns)
     ;   Ts = [id('TABLE')|_]
     ->  error(N, "a TABLE needs a name: TABLE name", [])
-    ;   Ts = [id('CONSTRAINT'), quoted(Text)|_]
-    ->  Lined = [_, _|Rest0],
-        constraint_part(Rest0, Rest),
-        statements(Rest, Statements),               % none, if the tables already make it hold
-        D = block(N, constraint(Text), Statements)
+    ;   Ts = [id('CONSTRAINT'), id(Name)|_], \+ keyword(Name)
+    ->  Lined = [_, _|Rest],
+        one_word_name('CONSTRAINT', N, Name, Rest),
+        (   Rest == []
+        ->  error(N, "the CONSTRAINT ~w has no statements: write its MUSTBE, or leave the block out if the tables already \c
+                      make it hold", [Name])
+        ;   true
+        ),
+        own_constraint_name(N, Name),
+        statements(Rest, Statements),
+        D = block(N, constraint(Name), Statements)
     ;   Ts = [id('CONSTRAINT')|_]
-    ->  error(N, "a CONSTRAINT needs its requirement text in quotes", [])
+    ->  error(N, "a CONSTRAINT needs a name, one word, not a text in quotes, that says what it requires: CONSTRAINT max_two_a_day", [])
     ;   Ts = [id('ANSWER')|Names]
     ->  (   phrase(names(Tables), Names)
         ->  D = answer(N, Tables)
         ;   error(N, "an ANSWER names the tables that hold the plan: ANSWER t, or ANSWER t1, t2", [])
         )
-    ;   Ts = [id('OBJECTIVE'), quoted(Text)|_]
+    ;   Ts = [id('OBJECTIVE'), id(Name)|_], \+ keyword(Name)
     ->  Lined = [_, _|Rest],
+        one_word_name('OBJECTIVE', N, Name, Rest),
         statements(Rest, Statements),
-        D = block(N, objective(Text), Statements)
+        D = block(N, objective(Name), Statements)
     ;   Ts = [id('OBJECTIVE')|_]
-    ->  error(N, "an OBJECTIVE needs the goal's text in quotes, in the request's words: \c
-                  OBJECTIVE \"As few shifts as possible for Vera.\"", [])
+    ->  error(N, "an OBJECTIVE needs a name, one word, not a text in quotes, that says what is best: OBJECTIVE fewest_shifts", [])
     ).
 
-% HOLDS "reason" was the way to leave a CONSTRAINT with no statements; now it is simply empty.
+% What follows the name of a CONSTRAINT or OBJECTIVE is a statement, not more words or a text.
+one_word_name(Block, N, Name, Rest) :-
+    (   Rest = [t(_, quoted(_))|_]
+    ->  error(N, "after the name of a ~w come its statements, not a text in quotes: put the text in a comment, ~w ~w  # text", [Block, Block, Name])
+    ;   Rest = [t(N, T)|_], \+ statement_keyword(T)
+    ->  findall(W, ( member(t(N, T1), Rest), ( T1 = id(W) ; T1 = int(W) ), \+ keyword(W) ), Words),
+        atomic_list_concat([Name|Words], '_', Joined),
+        error(N, "the name of a ~w is one word: write ~w ~w, and its statements after it", [Block, Block, Joined])
+    ;   true
+    ).
+
+% Each CONSTRAINT has a name of its own.
+own_constraint_name(N, Name) :-
+    nb_getval(ir_constraints, Names),
+    (   memberchk(Name-Line, Names)
+    ->  error(N, "there is already a CONSTRAINT ~w, at line ~w: put these statements in it, or give this one another \c
+                  name", [Name, Line])
+    ;   nb_setval(ir_constraints, [Name-N|Names])
+    ).
+
+% HOLDS "reason" was the way to have a CONSTRAINT with no statements; now it is left out.
 without_holds(Lined0, Lined) :-
     (   append(Before, [t(N, id('HOLDS'))|After], Lined0)
-    ->  note(N, "there is no HOLDS: a requirement that the tables or the objective already cover needs no \c
-                 statements. Say why in a comment instead, # reason, or leave the CONSTRAINT out"),
+    ->  note(N, "there is no HOLDS: leave out a CONSTRAINT that the tables already make hold, and say why in a \c
+                 comment, # reason"),
         ( After = [t(_, quoted(_))|Rest] -> true ; Rest = After ),
         append(Before, Rest, Lined)
     ;   Lined = Lined0
     ).
-
-constraint_part([t(N, id(Part)), t(_, int(I)), t(_, p('/')), t(_, int(Total))|Rest], Rest) :-
-    memberchk(Part, [part, 'PART']),
-    !,
-    ( I >= 1, I =< Total -> true ; error(N, "part must be between 1 and the total", []) ).
-constraint_part(Rest, Rest).
 
 statements(Lined0, Statements) :-
     without_holds(Lined0, Lined1),

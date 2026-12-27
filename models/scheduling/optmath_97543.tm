@@ -16,23 +16,22 @@ TABLE aircraft
 
 ANSWER aircraft
 
-CONSTRAINT "Aircraft 0, Aircraft 1, and Aircraft 2 must land between 55 and 75 minutes."
-    # the Time column is restricted to earliest..latest
+# Aircraft 0, Aircraft 1, and Aircraft 2 must land between 55 and 75 minutes: the Time column is restricted to earliest..latest
 
-CONSTRAINT "if Aircraft 0 lands before Aircraft 1, there must be at least 4 minutes between their landings; if Aircraft 1 lands before Aircraft 0, the separation must be at least 20 minutes."
+CONSTRAINT separation_0_and_1
     LOCAL t0 = aircraft[ID = 0].Time
     LOCAL t1 = aircraft[ID = 1].Time
     MUSTBE (t0 <= t1 AND t1 - t0 >= gap_0_1) OR (t1 < t0 AND t0 - t1 >= gap_1_0)
 
-CONSTRAINT "if Aircraft 0 lands before Aircraft 2, the separation must be at least 4 minutes; if Aircraft 2 lands before Aircraft 0, the separation must be at least 20 minutes."
+CONSTRAINT separation_0_and_2
     LOCAL t0 = aircraft[ID = 0].Time
     LOCAL t2 = aircraft[ID = 2].Time
     MUSTBE (t0 <= t2 AND t2 - t0 >= gap_0_2) OR (t2 < t0 AND t0 - t2 >= gap_2_0)
 
-CONSTRAINT "if Aircraft 1 lands before Aircraft 2, the separation must be at least 3 minutes; if Aircraft 2 lands before Aircraft 1, the separation must be at least 20 minutes."
+CONSTRAINT separation_1_and_2
     LOCAL t1 = aircraft[ID = 1].Time
     LOCAL t2 = aircraft[ID = 2].Time
     MUSTBE (t1 <= t2 AND t2 - t1 >= gap_1_2) OR (t2 < t1 AND t1 - t2 >= gap_2_1)
 
-OBJECTIVE "The total penalty cost is minimized."
+OBJECTIVE lowest_penalty
     MINIMIZE SUM(x.EarlyCost * MAX(0, x.Target - x.Time) + x.LateCost * MAX(0, x.Time - x.Target) FOR x IN aircraft)

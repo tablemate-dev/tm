@@ -65,11 +65,11 @@ TABLE adj
 
 ANSWER vertices
 
-CONSTRAINT "a clique is a subset of V such that each distinct pair of vertices in this subset are adjacent."
+CONSTRAINT all_pairs_adjacent
     FOREACH v1 IN vertices
     FOREACH v2 IN vertices[ID <> v1.ID]
     MUSTBE COUNT(adj[U = v1.ID, V = v2.ID]) = 1 OR COUNT(adj[U = v2.ID, V = v1.ID]) = 1 
     WHENEVER v1.InClique = 1 AND v2.InClique = 1
 
-OBJECTIVE "to find a clique of largest cardinality within a given graph."
+OBJECTIVE largest_clique
     MAXIMIZE COUNT(vertices[InClique = 1])

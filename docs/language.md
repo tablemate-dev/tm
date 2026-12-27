@@ -1,6 +1,6 @@
 # The tablemate language
 
-tablemate states a problem as a **table**. A `KNOWN` column contains facts fixed in advance. An `UNKNOWN` column contains values the solver must determine so that every requirement holds. Each requirement becomes a `CONSTRAINT` block labelled with its exact text. A goal becomes the `OBJECTIVE`, labelled with its text too.
+tablemate states a problem as a **table**. A `KNOWN` column contains facts fixed in advance. An `UNKNOWN` column contains values the solver must determine so that every requirement holds. Each requirement becomes a `CONSTRAINT` block, with a name that says what it requires. A goal becomes the `OBJECTIVE`, with a name too.
 
 This page is the whole language, for people: [a first example](#a-first-example), [how to get from a request to a model](#from-the-request-to-the-model), [the reference](#blocks), [ready-made patterns](#idioms), [several ways to say the same thing](#several-ways-to-say-it), and [common mistakes](#common-mistakes). Any form with a single meaning is accepted, so most things can be written in more than one way. [mzn_tm_comparison.md](mzn_tm_comparison.md) shows the language beside MiniZinc, and [library.md](library.md) how a model is translated and checked.
 
@@ -21,19 +21,19 @@ TABLE rota
 
 ANSWER rota
 
-CONSTRAINT "Every shift needs someone."
+CONSTRAINT every_shift_staffed
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 1
 
-CONSTRAINT "Wyn can't work on Tuesday."
+CONSTRAINT wyn_off_tuesday
     FOREACH wyn IN rota[Person = Wyn, Day = 2]
     MUSTBE wyn.Works = 0
 
-CONSTRAINT "Nobody works more than 2 shifts."
+CONSTRAINT max_two_shifts
     FOREACH p IN DOMAIN(rota.Person)
     MUSTBE COUNT(rota[Person = p, Works = 1]) <= 2
 
-OBJECTIVE "As few shifts as possible for Vera."
+OBJECTIVE fewest_shifts_for_vera
     MINIMIZE COUNT(rota[Person = Vera, Works = 1])
 ```
 
@@ -68,17 +68,17 @@ A fact about a pair (a cost for each person and job, a distance) goes in a table
 
 **3. Everything else is calculated.** Whether a truck is used, how many people are missing, the total cost: these follow from what is decided. Write them as expressions, where they are needed, even when the request calls them variables ("a binary variable says whether the truck is used"). **An `UNKNOWN` column is free**: the solver gives it whatever value makes the goal best, unless a `MUSTBE` ties it to the rest. So a column `Used IN 0..1` that no statement ties to the parcels is 0 in every row, and the trucks cost nothing.
 ```
-OBJECTIVE "The lowest total fee of the trucks that carry a parcel."
+OBJECTIVE lowest_fee_of_used_trucks
     MINIMIZE SUM(t.Fee * (COUNT(parcels[Truck = t.Truck]) > 0) FOR t IN trucks)
 ```
 If you do declare such a column, tie it with an `=`, for every row, in the `CONSTRAINT` it belongs to:
 ```
-CONSTRAINT "A truck is used if it carries a parcel."
+CONSTRAINT used_if_it_carries
     FOREACH t IN trucks
     MUSTBE t.Used = (COUNT(parcels[Truck = t.Truck]) > 0)
 ```
 
-**4. What must hold?** Each requirement becomes a `MUSTBE`. Leave a block without statements only when **no choice of values could break the requirement** (each parcel has one row and one `Truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `MUSTBE`. But don't state what the rows already say: `MUSTBE COUNT(parcels[Parcel = p]) = 1` has nothing to choose, and is an error. A sentence that only gives data, or says what counts in the goal, needs no `MUSTBE` either. Write also what the request takes for granted, in the block it belongs to: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
+**4. What must hold?** Each requirement becomes a `MUSTBE`. Leave a requirement out only when **no choice of values could break it** (each parcel has one row and one `Truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `MUSTBE`. But don't state what the rows already say: `MUSTBE COUNT(parcels[Parcel = p]) = 1` has nothing to choose, and is an error. A sentence that only gives data, or says what counts in the goal, needs no `MUSTBE` either. Write also what the request takes for granted, in the block it belongs to: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
 
 **5. Check it as the solver would.** The solver looks for the cheapest plan that breaks no statement, however absurd. What is it? If nothing done at all, or everything at the same time, or a cost of 0 passes, a requirement or a tie of step 3 is missing. If two requirements can't both hold (the demand must be met, and a missing person costs 100), the softer one is a cost, not a `MUSTBE`.
 
@@ -106,14 +106,21 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, a matrix's rows, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`. Anywhere else, look the data up in the table |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
-| `CONSTRAINT "exact requirement text"` | a requirement, followed by statements; none only if no choice of values could break it |
-| `OBJECTIVE "exact goal text"` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
+| `CONSTRAINT name` | a requirement, followed by its statements: `CONSTRAINT max_two_shifts` |
+| `OBJECTIVE name` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
 
 Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`.
 
-Every requirement needs a `CONSTRAINT` block with its exact text, without its number, in double quotes; so does the goal, in the `OBJECTIVE`. Escape double quotes as `\"` and backslashes as `\\`. For independent statements or loops use several blocks, repeating the exact same text; optionally append `part 1/2`, `part 2/2` outside the quotes. They all hold. A block for a requirement that the tables make impossible to break has no statements, only a comment that says why, `# each box has one row, and its Van is one van`. The block can also be left out; with it, a reader sees that the requirement wasn't forgotten.
+Every requirement needs a `CONSTRAINT` block, and the goal an `OBJECTIVE`, each with a name. When constraints can't hold together, their names tell you which ones; the goal's is shown with the value of the best plan.
 
-The goal's text is shown with the value of the best plan. `ANSWER` names the tables that hold the plan: the playground shows them first and folds the others away. Without it, every table is shown.
+A name is one word, in any case, that is no keyword: `max_two_shifts`, `MaxTwoShifts`. Each `CONSTRAINT` has its own, and holds all the statements and loops of its requirement: a `FOREACH` that doesn't use the loops before it starts anew. It needs at least one statement: a requirement that the tables make impossible to break has no block. The request's own words, if you want them there, go in a comment.
+```
+CONSTRAINT max_two_shifts       # nobody works more than 2 shifts
+    FOREACH p IN DOMAIN(rota.Person)
+    MUSTBE COUNT(rota[Person = p, Works = 1]) <= 2
+```
+
+`ANSWER` names the tables that hold the plan: the playground shows them first and folds the others away. Without it, every table is shown.
 
 ## More about tables
 
@@ -245,7 +252,7 @@ TABLE trucks
     KNOWN   (Truck, Size) IN ((Small, 25), (Big, 60))
     UNKNOWN Hired         IN 0..1
 
-CONSTRAINT "A parcel only goes on a hired truck."
+CONSTRAINT only_hired_trucks
     FOREACH p IN parcels
     MUSTBE trucks[Truck = p.Truck].Hired = 1
 ```
@@ -306,7 +313,7 @@ MUSTBE p.Truck <> t.Truck
 A `FOREACH` may also come after a statement. It goes inside the loops before it, once for each of their rows, except those that have ended: a loop ends when a new one takes its name, or when nothing from there on uses its row (or a `LOCAL` written in it).
 
 ```
-CONSTRAINT "At least 2 people on every shift, and nobody on more than 3."
+CONSTRAINT enough_people_and_rest
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 2
     FOREACH p IN DOMAIN(rota.Person)                # s is not used any more: a loop of its own
@@ -406,61 +413,61 @@ MUSTBE r.Stock = (IF r.Period = 1 THEN 0 ELSE stock[Period = r.Period - 1].Stock
 
 ## Idioms
 
-Write each requirement's exact text in its `CONSTRAINT` line, and check that every condition in it (who, which shifts, how many) is in the block, and nothing from another requirement. Name each row after what it stands for (`wyn`, `late`, `parcel`), with a short name of its own inside an aggregate (`x`).
+Check that every condition in a requirement (who, which shifts, how many) is in its `CONSTRAINT` block, and nothing from another requirement. Name each row after what it stands for (`wyn`, `late`, `parcel`), with a short name of its own inside an aggregate (`x`).
 
 ### Yes or no for each pair
 
 **One row, some rows, "only".** Look up one row and constrain it; or pick the rows in a `FOREACH`, with every word of the requirement in the lookup. "Only" some means that the others are 0.
 ```
-CONSTRAINT "Zed must work Monday morning."
+CONSTRAINT zed_monday_morning
     MUSTBE rota[Person = Zed, Shift = MonAM].Works = 1
 
-CONSTRAINT "Wyn can't work on Tuesday."
+CONSTRAINT wyn_off_tuesday
     FOREACH wyn IN rota[Person = Wyn, Day = 2]
     MUSTBE wyn.Works = 0
 
-CONSTRAINT "Zed only works mornings."
+CONSTRAINT zed_only_mornings
     FOREACH zed IN rota[Person = Zed, Part <> am]
     MUSTBE zed.Works = 0
 ```
 
 **How many, per group.** Loop over the groups' values with `DOMAIN`, and `COUNT` the rows of each group that are chosen. A kind of thing goes in the lookup.
 ```
-CONSTRAINT "Every afternoon shift needs two people."
+CONSTRAINT two_each_afternoon
     FOREACH s IN DOMAIN(rota[Part = pm].Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
-CONSTRAINT "Nobody works twice on the same day."
+CONSTRAINT one_shift_a_day
     FOREACH p IN DOMAIN(rota.Person)
     FOREACH d IN DOMAIN(rota.Day)
     MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 
-CONSTRAINT "Every shift needs Vera or Zed."
+CONSTRAINT vera_or_zed_each_shift
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Person IN (Vera, Zed), Works = 1]) >= 1
 
-CONSTRAINT "Monday morning needs more people than Monday afternoon."
+CONSTRAINT monday_morning_busier
     MUSTBE COUNT(rota[Shift = MonAM, Works = 1]) > COUNT(rota[Shift = MonPM, Works = 1])
 ```
 
 **Two rows together.** Put both in one lookup and count them; or loop over one, look the other up, and relate them.
 ```
-CONSTRAINT "Vera and Wyn never work the same shift."
+CONSTRAINT vera_and_wyn_apart
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Person IN (Vera, Wyn), Shift = s, Works = 1]) <= 1
 
-CONSTRAINT "Vera and Wyn always work together."
+CONSTRAINT vera_and_wyn_together
     FOREACH vera IN rota[Person = Vera]
     MUSTBE vera.Works = rota[Person = Wyn, Shift = vera.Shift].Works
 
-CONSTRAINT "Nobody works the Monday afternoon and then the Tuesday morning."
+CONSTRAINT not_monday_pm_then_tuesday_am
     FOREACH p IN DOMAIN(rota.Person)
     MUSTBE COUNT(rota[Person = p, Shift IN (MonPM, TueAM), Works = 1]) <= 1
 ```
 
 **The next day, every day.** Give the table a numbered column, and look the next row up with `+ 1`. Leave out the rows that have no next one: a lookup used as one value needs exactly one row.
 ```
-CONSTRAINT "Nobody works an afternoon and then the next morning."
+CONSTRAINT no_morning_after_afternoon
     FOREACH late IN rota[Part = pm, Day < 2]
     MUSTBE rota[Person = late.Person, Day = late.Day + 1, Part = am].Works = 0 WHENEVER late.Works = 1
 ```
@@ -471,7 +478,7 @@ TABLE tickets
     KNOWN   (Ticket, Step) IN ((Child, 1), (Student, 2), (Adult, 3), (Premium, 4))
     UNKNOWN Price          IN 5..40
 
-CONSTRAINT "Each ticket costs at least 3 more than the one before."
+CONSTRAINT three_more_each_step
     FOREACH t IN tickets
     FOREACH next IN tickets[Step = t.Step + 1]
     MUSTBE next.Price >= t.Price + 3
@@ -484,15 +491,15 @@ TABLE stays
     KNOWN   (Guest, Room) IN ((Ann, 1), (Ann, 2), (Bob, 2), (Cy, 2))
     UNKNOWN Happens       IN 0..1
 
-CONSTRAINT "A guest gets at most one room."
+CONSTRAINT one_room_per_guest
     FOREACH g IN DOMAIN(stays.Guest)
     MUSTBE COUNT(stays[Guest = g, Happens = 1]) <= 1
 
-CONSTRAINT "A room takes at most one guest."
+CONSTRAINT one_guest_per_room
     FOREACH r IN DOMAIN(stays.Room)
     MUSTBE COUNT(stays[Room = r, Happens = 1]) <= 1
 
-OBJECTIVE "As many guests as possible get a room."
+OBJECTIVE most_guests_with_a_room
     MAXIMIZE COUNT(stays[Happens = 1])
 ```
 
@@ -501,7 +508,7 @@ OBJECTIVE "As many guests as possible get a room."
 TABLE needs
     KNOWN (Shift, Need) IN ((MonAM, 2), (MonPM, 1), (TueAM, 1), (TuePM, 2))
 
-OBJECTIVE "The lowest cost: each person missing from a shift costs 50, each shift worked 8."
+OBJECTIVE lowest_cost_of_missing_and_worked
     MINIMIZE SUM(50 * MAX(0, n.Need - COUNT(rota[Shift = n.Shift, Works = 1])) FOR n IN needs)
            + 8 * COUNT(rota[Works = 1])
 ```
@@ -519,23 +526,23 @@ TABLE parcels
 TABLE trucks
     KNOWN (Truck, Size, Fee) IN ((Small, 25, 40), (Big, 60, 70))
 
-CONSTRAINT "A truck carries at most its size."
+CONSTRAINT truck_size
     FOREACH t IN trucks
     MUSTBE SUM(parcels[Truck = t.Truck].Kg) <= t.Size
 
-CONSTRAINT "The Desk goes in the Big truck."
+CONSTRAINT desk_in_big_truck
     MUSTBE parcels[Parcel = Desk].Truck = Big
 
-CONSTRAINT "A parcel on the Small truck weighs at most 25 kg."
+CONSTRAINT small_truck_max_25_kg
     FOREACH p IN parcels
     MUSTBE p.Kg <= 25 WHENEVER p.Truck = Small
 
-OBJECTIVE "The lowest total fee of the trucks that carry a parcel."
+OBJECTIVE lowest_fee_of_used_trucks
     MINIMIZE SUM(t.Fee * (COUNT(parcels[Truck = t.Truck]) > 0) FOR t IN trucks)
 ```
 Or, when the goal is the number of trucks:
 ```
-OBJECTIVE "As few trucks as possible."
+OBJECTIVE fewest_trucks
     MINIMIZE COUNT(COUNT(parcels[Truck = t.Truck]) > 0 FOR t IN trucks)
 ```
 
@@ -545,7 +552,7 @@ TABLE costs
     KNOWN (Parcel, Truck, Cost) IN ((Desk, Small, 9), (Desk, Big, 6), (Chair, Small, 3),
                                     (Chair, Big, 4), (Shelf, Small, 5), (Shelf, Big, 5))
 
-OBJECTIVE "The lowest total cost."
+OBJECTIVE lowest_total_cost
     MINIMIZE SUM(costs[Parcel = p.Parcel, Truck = p.Truck].Cost FOR p IN parcels)
 ```
 
@@ -558,7 +565,7 @@ TABLE sites
 TABLE areas
     KNOWN (Area, Need, Sites) IN ((1, 2, (A, B, C)), (2, 1, (B, D)))
 
-CONSTRAINT "Each area is served by as many of its sites as it needs."
+CONSTRAINT enough_sites_per_area
     FOREACH a IN areas
     MUSTBE COUNT(sites[Site IN a.Sites, Open = 1]) >= a.Need
 ```
@@ -568,7 +575,7 @@ TABLE courses
     KNOWN   (Course, Topics) IN ((Basics, (law, tax)), (Plus, (tax, audit)), (Full, (law, tax, audit)))
     UNKNOWN Taken            IN 0..1
 
-CONSTRAINT "Every topic is in at least one course that is taken."
+CONSTRAINT every_topic_taken
     FOREACH t IN DOMAIN(courses.Topics)
     MUSTBE COUNT(t IN x.Topics AND x.Taken = 1 FOR x IN courses) >= 1
 ```
@@ -577,14 +584,14 @@ CONSTRAINT "Every topic is in at least one course that is taken."
 
 **Dates.** One row per task, with a chosen `Day`.
 ```
-CONSTRAINT "The review comes before the print, and the print is on a different day from the layout."
+CONSTRAINT review_before_print_not_on_layout_day
     MUSTBE tasks[Task = Review].Day < tasks[Task = Print].Day AND tasks[Task = Print].Day <> tasks[Task = Layout].Day
 
-CONSTRAINT "At most two tasks a day."
+CONSTRAINT max_two_tasks_a_day
     FOREACH d IN DOMAIN(tasks.Day)
     MUSTBE COUNT(tasks[Day = d]) <= 2
 
-CONSTRAINT "Every task is on a different day."
+CONSTRAINT tasks_on_different_days
     MUSTBE ALLDIFFERENT(tasks.Day)
 ```
 
@@ -594,12 +601,12 @@ TABLE talks
     KNOWN   (Talk, Minutes) IN ((Opening, 40), (Demo, 20), (Panel, 30))
     UNKNOWN Start           IN 0..120
 
-CONSTRAINT "The talks share one room."
+CONSTRAINT one_talk_at_a_time
     FOREACH a IN talks
     FOREACH b IN talks[Talk <> a.Talk]
     MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
-OBJECTIVE "End as early as possible."
+OBJECTIVE earliest_end
     MINIMIZE MAX(x.Start + x.Minutes FOR x IN talks)
 ```
 
@@ -609,7 +616,7 @@ TABLE tasks
     KNOWN   (Task, Due, EarlyCost, LateCost) IN ((Review, 3, 1, 5), (Print, 5, 2, 9))
     UNKNOWN Day IN 1..7
 
-OBJECTIVE "The lowest total cost of being early or late."
+OBJECTIVE lowest_cost_early_or_late
     MINIMIZE SUM(x.EarlyCost * MAX(0, x.Due - x.Day) + x.LateCost * MAX(0, x.Day - x.Due) FOR x IN tasks)
 ```
 
@@ -620,14 +627,14 @@ TABLE months
     UNKNOWN Made                 IN 0..60
     UNKNOWN Left                 IN 0..40
 
-CONSTRAINT "The need of each month is met; 10 are there at the start."
+CONSTRAINT stock_from_month_to_month
     FOREACH m IN months
     MUSTBE m.Left = (IF m.Month = 1 THEN 10 ELSE months[Month = m.Month - 1].Left) + m.Made - m.Need
 
-CONSTRAINT "Nothing is left at the end."
+CONSTRAINT nothing_left_at_end
     MUSTBE months[Month = 3].Left = 0
 
-OBJECTIVE "The lowest cost: each piece costs its month's price, and 2 for each month it is kept."
+OBJECTIVE lowest_cost_of_making_and_keeping
     MINIMIZE SUM(x.Price * x.Made + 2 * x.Left FOR x IN months)
 ```
 
@@ -656,16 +663,13 @@ TABLE legs
 
 ANSWER stops
 
-CONSTRAINT "The van visits each shop once."
+CONSTRAINT each_shop_once
     MUSTBE ALLDIFFERENT(stops.Shop)
 
-CONSTRAINT "The van starts and ends at the Yard."
-    # the Yard is not a stop: the route goes from it to stop 1 and back from stop 3
-
-CONSTRAINT "Baker comes before Cook."
+CONSTRAINT baker_before_cook
     MUSTBE stops[Shop = Baker].Stop < stops[Shop = Cook].Stop
 
-OBJECTIVE "The shortest route."
+OBJECTIVE shortest_route
     MINIMIZE legs[From = Yard, To = stops[Stop = 1].Shop].Km
            + SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..2)
            + legs[From = stops[Stop = 3].Shop, To = Yard].Km
@@ -816,7 +820,7 @@ Aggregates go over the rows of a lookup or over values: a `DOMAIN`, a list (`(Sm
       KNOWN   Day           IN 1..2
       UNKNOWN Does          IN 0..1
 
-  CONSTRAINT "No more than 4 hours of work a day."
+  CONSTRAINT max_four_hours_a_day
       FOREACH d IN DOMAIN(jobs.Day)
       MUSTBE SUM(x.Hours * x.Does FOR x IN jobs[Day = d]) <= 4
   ```

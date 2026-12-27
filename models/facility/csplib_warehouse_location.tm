@@ -49,17 +49,16 @@ TABLE supply_costs
 
 ANSWER warehouse, store
 
-CONSTRAINT "Each store must be supplied by exactly one warehouse."
-    # each store row has exactly one WarehouseID
+# Each store must be supplied by exactly one warehouse: each store row has exactly one WarehouseID
 
-CONSTRAINT "A store can only be supplied by an open warehouse."
+CONSTRAINT only_open_warehouses
     FOREACH w IN warehouse
     MUSTBE warehouse[ID = w.ID].Open = 1 WHENEVER COUNT(store[SuppliedBy = w.ID]) >= 1
 
-CONSTRAINT "A warehouse's capacity cannot be exceeded."
+CONSTRAINT within_capacity
     FOREACH w IN warehouse
     MUSTBE COUNT(store[SuppliedBy = w.ID]) <= w.Capacity
 
-OBJECTIVE "Minimize the sum of maintenance and supply costs."
+OBJECTIVE lowest_cost
     MINIMIZE SUM(w.Open * maintenance_cost FOR w IN warehouse)
            + SUM(warehouse[ID = s.SuppliedBy].Open * supply_costs[Store = s.ID, Warehouse = s.SuppliedBy].Cost FOR s IN store)

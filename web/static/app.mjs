@@ -380,7 +380,7 @@ async function testBlock() {
     const run = solverRun = new AbortController();
     updateControls();
     try {
-        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, empty: block.empty }], run.signal);
+        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label }], run.signal);
     } catch (e) {
         if (run.signal.aborted) {
             if (solverRun === run) solverRun = null;
@@ -606,7 +606,7 @@ function proposalCard(m) {
         : b.status === "adds-columns" ? `<li class="changed">adds ${b.columns.map(escape).join(", ")} to ${escape(b.key)}</li>`
         : b.status === "renamed" ? `<li class="changed">renames ${escape(b.from)} to ${escape(b.key)}</li>`
         : b.status === "removed" ? `<li class="removed">removes ${escape(b.key)}</li>`
-        : `<li>${escape(b.key)}${b.empty ? ' <span class="muted">(no statements)</span>' : ""}</li>`;
+        : `<li>${escape(b.key)}</li>`;
     card.innerHTML = `<h4>Proposal${!p.whole ? "" : tablesOnly(p.text) ? " · the tables" : " · the whole model"}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
                      (reviewing ? '<div class="muted">In the editor: Keep or Discard each change (in red the model\'s lines, in green the proposed ones), or all of them here.</div>' : "");
     const shown = (p.shown ?? p.text).trim();
@@ -823,7 +823,7 @@ async function lookAgain(f, m, model, signal) {
 async function tested(text, blocks, signal) {
     let t;
     try {
-        t = await solver.test(text, blocks.filter((b) => b.status !== "removed").map(({ kind, label, empty }) => ({ kind, label, empty })), signal);
+        t = await solver.test(text, blocks.filter((b) => b.status !== "removed").map(({ kind, label }) => ({ kind, label })), signal);
     } catch (e) {
         t = { status: "error", error: `the test could not run: ${e.message}` };
     }

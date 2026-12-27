@@ -20,30 +20,30 @@ TABLE roster
     KNOWN   (Shift, Day, Part) IN Shifts
     UNKNOWN Works              IN 0..1
 
-CONSTRAINT "Each shift needs exactly two guards."
+CONSTRAINT two_guards_per_shift
     FOREACH day IN DOMAIN(roster.Day)
     FOREACH part IN DOMAIN(roster.Part)
     MUSTBE COUNT(roster[Day = day, Part = part, Works = 1]) = guards_per_shift
 
-CONSTRAINT "Nobody works two shifts on the same day."
+CONSTRAINT one_shift_a_day
     FOREACH guard IN DOMAIN(roster.Guard)
     FOREACH day IN DOMAIN(roster.Day)
     MUSTBE COUNT(roster[Guard = guard, Day = day, Works = 1]) <= 1
 
-CONSTRAINT "Nobody works Saturday evening and then Sunday morning."
+CONSTRAINT no_saturday_evening_then_sunday_morning
     FOREACH evening IN roster[Day = sat, Part = evening]
     MUSTBE evening.Works + roster[Guard = evening.Guard, Day = sun, Part = morning].Works <= 1
 
-CONSTRAINT "Jo only works afternoons."
+CONSTRAINT jo_only_afternoons
     FOREACH r IN roster[Guard = Jo, Part <> afternoon]
     MUSTBE r.Works = 0
 
-CONSTRAINT "Kai must work Saturday evening."
+CONSTRAINT kai_saturday_evening
     MUSTBE roster[Guard = Kai, Day = sat, Part = evening].Works = 1
 
-CONSTRAINT "Gil and Hal never work together."
+CONSTRAINT gil_and_hal_apart
     FOREACH gil IN roster[Guard = Gil]
     MUSTBE gil.Works + roster[Guard = Hal, Day = gil.Day, Part = gil.Part].Works <= 1
 
-OBJECTIVE "Spread the shifts as evenly as possible."
+OBJECTIVE even_spread
     MINIMIZE MAX(COUNT(roster[Guard = guard, Works = 1]) FOR guard IN DOMAIN(roster.Guard))

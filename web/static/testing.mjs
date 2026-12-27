@@ -13,6 +13,8 @@
 // "No plan" is reported as a fact, with the requirements that can't hold together: some requests
 // have no plan.
 
+import { objectivesOf } from "./prompts.mjs";
+
 export const SAMPLE = 4;
 
 // The constraints whose effect is tested: those of blocks ({kind, label}).
@@ -30,12 +32,13 @@ export function shapeTest(raw, blocks) {
         out.tables = answer.tables?.length ? answer.tables.map(tableSummary)
             : raw.tables.map(({ name, columns, unknown }) => ({ name, columns, unknown }));
     const solvedFor = (b) => (b.kind === "CONSTRAINT" ? !raw.left_out?.includes(b.label)
-        : b.kind !== "OBJECTIVE" || !raw.objective_text || b.label === raw.objective_text);
+        : b.kind !== "OBJECTIVE" || !raw.objective_text || (raw.goals ?? [raw.objective_text]).includes(b.label));
     const unused = blocks.filter((b) => b.label && !solvedFor(b)).map((b) => b.label);
     if (unused.length) out.unused = unused;
     blocks = blocks.filter(solvedFor);
     if (blocks.some((b) => b.kind === "OBJECTIVE" || b.kind === "SOLVE") && answer.status === "sat") {
         out.objective = answer.objective;
+        if (raw.goals?.length > 1) out.objectives = objectivesOf(raw);
         out.plan = { tables: answer.tables, answer_tables: answer.answer_tables };
     }
     if (testedLabels(blocks).length && answer.status === "sat") out.rules_out = raw.rules_out;

@@ -11,8 +11,9 @@
                                   objective use; always posted, never part of a conflict
         answer_tables(Tables)     optional: the tables that hold the plan, with several tables
         left_out(Names)           optional: the constraints of the .tm that its SOLVE leaves out, to say so
-        objective(Objective, Rows)  optional: minimize(Expr) or maximize(Expr)
-        objective_text(Text)      optional: the goal in the request's words, shown with its value
+        objective(Objective, Rows)  optional: minimize(Expr) or maximize(Expr); with several clauses, the
+                                  goals in their rank: each chooses among the best plans for those before
+        objective_text(Text)      optional: the goal's name, shown with its value; one for each, in order
         source(File)              optional: the problem's text, relative to the model file, whose
                                   numbered lines are quoted when reporting a conflict
 
@@ -24,6 +25,7 @@
         constraint_numbers/2,
         plan/2,
         objective_value/3,
+        objective_values/3,
         plans/2,
         count_plans/2,
         feasible/2,
@@ -109,10 +111,19 @@ label(Rows, Options) :-
     term_variables(Rows, Variables),
     labeling([ff|Options], Variables).
 
-%   The objective of Problem on Rows, as a labeling option; fails if it has none.
+%   The objective of Problem on Rows, as a labeling option; the first, if it has several; fails if
+%   it has none.
 objective_option(Problem, Rows, Option) :-
     clause(Problem:objective(Objective, Rows), Body),
     !,
+    option_of(Problem, Body, Objective, Option).
+
+% All of them, in their rank.
+objective_options(Problem, Rows, Options) :-
+    findall(Rows1-Body-Objective, catch(clause(Problem:objective(Objective, Rows1), Body), _, fail), Clauses),
+    maplist({Problem, Rows}/[Rows-B-O, Option]>>option_of(Problem, B, O, Option), Clauses, Options).
+
+option_of(Problem, Body, Objective, Option) :-
     once(Problem:Body),
     (   Objective = minimize(E)
     ->  Option = min(E)
@@ -123,14 +134,29 @@ objective_option(Problem, Rows, Option) :-
 
 %!  plan(+Problem, -Rows) is semidet.
 %
-%   A plan that meets every constraint, the best one for the objective if there is one.
+%   A plan that meets every constraint, the best one for the objective if there is one. With several,
+%   the best for the second among the best for the first, and so on. The best values proven so far
+%   are in the global variable tm_settled, for a caller that stops it (service_main.pl).
 plan(Problem, Rows) :-
     rows(Problem, Rows),
     constraint_numbers(Problem, Numbers),
     post(Numbers, Problem, Rows),
-    (   objective_option(Problem, Rows, Option)
+    objective_options(Problem, Rows, Options),
+    nb_setval(tm_settled, []),
+    best(Options, Rows).
+
+best([], Rows) :-
+    once(label(Rows, [])).
+best([Option|Options], Rows) :-
+    (   Options == []
     ->  once(label(Rows, [Option]))
-    ;   once(label(Rows, []))
+    ;   arg(1, Option, E),
+        findall(V, ( once(label(Rows, [Option])), V is E ), [Best]),
+        nb_getval(tm_settled, Settled0),
+        append(Settled0, [Best], Settled),
+        nb_setval(tm_settled, Settled),
+        E #= Best,
+        best(Options, Rows)
     ).
 
 %!  holds_when(+Condition) is det.
@@ -172,6 +198,13 @@ objective_value(Problem, Rows, Value) :-
     objective_option(Problem, Rows, Option),
     arg(1, Option, Expression),
     Value is Expression.
+
+%!  objective_values(+Problem, +Rows, -Values) is det.
+%
+%   The value of each objective on a plan, in their rank; [] if Problem has none.
+objective_values(Problem, Rows, Values) :-
+    objective_options(Problem, Rows, Options),
+    maplist([Option, V]>>( arg(1, Option, E), V is E ), Options, Values).
 
 %!  plans(+Problem, -Rows) is nondet.
 %
@@ -232,13 +265,13 @@ shown_cell(NamesOf, Column, Value, Shown) :-
 answer(Problem) :-
     (   plan(Problem, Rows)
     ->  forall(member(Row, Rows), ( shown_row(Problem, Row, Shown), format("  ~w~n", [Shown]) )),
-        (   objective_value(Problem, Rows, Value)
-        ->  (   catch(Problem:objective_text(Text), _, fail)
-            ->  format("objective (~w): ~w~n", [Text, Value])
-            ;   format("objective: ~w~n", [Value])
-            )
-        ;   true
-        )
+        objective_values(Problem, Rows, Values),
+        findall(Name, catch(Problem:objective_text(Name), _, fail), Goals),
+        forall(nth1(I, Values, Value),
+               (   nth1(I, Goals, Text)
+               ->  format("objective (~w): ~w~n", [Text, Value])
+               ;   format("objective: ~w~n", [Value])
+               ))
     ;   conflict(Problem, Conflict)
     ->  format("No plan. These constraints cannot hold together:~n"),
         forall(member(N, Conflict),

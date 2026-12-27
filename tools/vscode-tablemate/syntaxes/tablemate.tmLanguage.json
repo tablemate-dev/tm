@@ -43,11 +43,15 @@
         { "match": "\\b(OBJECTIVE)\\s+(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)([A-Za-z_]\\w*)",
           "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
         { "match": "\\b(OBJECTIVE)\\b", "name": "keyword.control.block.tablemate" },
-        { "match": "\\b(SOLVE)\\s+(?!WITHOUT\\b)([A-Za-z_]\\w*)",
-          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
+        { "begin": "\\b(SOLVE)\\b", "beginCaptures": { "1": { "name": "keyword.control.block.tablemate" } },
+          "end": "(?=\\b(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|SOLVE|WITHOUT)\\b)",
+          "patterns": [
+            { "include": "#comment" },
+            { "match": "\\bTHEN\\b", "name": "keyword.control.block.tablemate" },
+            { "match": "[A-Za-z_]\\w*", "name": "string.unquoted.label.tablemate" }
+          ] },
         { "match": "\\b(WITHOUT)\\b((?:\\s*[A-Za-z_]\\w*\\s*,?)*)",
-          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
-        { "match": "\\b(SOLVE)\\b", "name": "keyword.control.block.tablemate" }
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } }
       ]
     },
     "columns": {

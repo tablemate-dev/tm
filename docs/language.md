@@ -108,13 +108,13 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
 | `CONSTRAINT name` | a requirement, followed by its statements: `CONSTRAINT max_two_shifts` |
 | `OBJECTIVE name` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
-| `SOLVE name WITHOUT c1, c2` | which `OBJECTIVE` to solve for, and the `CONSTRAINT`s to leave out; [optional](#choosing-what-to-solve) with one goal or none |
+| `SOLVE goal1 THEN goal2 WITHOUT c1, c2` | which `OBJECTIVE` to solve for, or several, the most important first, and the `CONSTRAINT`s to leave out; [optional](#choosing-what-to-solve) with one goal or none |
 
 Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`, the `SOLVE`.
 
 Every requirement needs a `CONSTRAINT` block, and the goal an `OBJECTIVE`, each with a name. When constraints can't hold together, their names tell you which ones; the goal's is shown with the value of the best plan.
 
-A name is one word, in any case, that is no keyword: `max_two_shifts`, `MaxTwoShifts`. Each `CONSTRAINT` has its own, and holds all the statements and loops of its requirement: a `FOREACH` that doesn't use the loops before it starts anew. It needs at least one statement: a requirement that the tables make impossible to break has no block. The request's own words, if you want them there, go in a comment.
+A name is one word, in any case, that is no keyword: `max_two_shifts`, `MaxTwoShifts`. Each `CONSTRAINT` has its own, and holds all the statements of its requirement. It needs at least one statement: a requirement that the tables make impossible to break has no block. The request's own words, if you want them there, go in a comment.
 ```
 CONSTRAINT max_two_shifts       # nobody works more than 2 shifts
     FOREACH p IN DOMAIN(rota.Person)
@@ -134,8 +134,11 @@ SOLVE lowest_cost WITHOUT max_two_shifts, wyn_off_tuesday
 |---|---|
 | no `SOLVE`, or `SOLVE` alone | the only `OBJECTIVE`, if there is one, and every `CONSTRAINT` |
 | `SOLVE goal` | that `OBJECTIVE`; needed when the model has several |
+| `SOLVE goal1 THEN goal2` | the best plans for `goal1` and, among those, the best for `goal2`; and so on, with more `THEN`s |
 | `SOLVE WITHOUT c1, c2` | the only `OBJECTIVE`, if there is one, and every `CONSTRAINT` but these |
-| `SOLVE goal WITHOUT c1, c2` | both |
+| `SOLVE goal WITHOUT c1, c2`, `SOLVE goal1 THEN goal2 WITHOUT c1, c2` | both |
+
+With `THEN`, the first goal is never given up for the second: `SOLVE lowest_cost THEN even_spread` spends nothing more to spread the work better. To trade one for the other, say how much each is worth in one `OBJECTIVE`: `MINIMIZE 10 * SUM(...) + MAX(...)`. The result gives the value of each goal. A plan is an answer only if it is proven best for all of them within the time limit, which they share.
 
 There is at most one `SOLVE`. It names what is left out, not what is used, so a requirement added later holds without being listed. What is left out is still checked for mistakes, and the result says what it was: `left out: max_two_shifts, wyn_off_tuesday`.
 
@@ -274,8 +277,7 @@ CONSTRAINT only_hired_trucks
     MUSTBE trucks[Truck = p.Truck].Hired = 1
 ```
 ```
-FOREACH truck IN trucks
-FOREACH p IN parcels
+FOREACH truck IN trucks, p IN parcels
 MUSTBE truck.Hired = 1 WHENEVER p.Truck = truck.Truck
 ```
 ```
@@ -304,7 +306,7 @@ Then "hire as few trucks as possible" is `MINIMIZE SUM(trucks.Hired)`.
 |---|---|
 | `FOREACH r IN t[...]` | every statement after it, to the end of the block, for each row of the lookup, as `r` |
 | `FOREACH v IN DOMAIN(t.Col)` | the same, for each value; also `IN (v1, v2, ...)`, `IN 1..5` or `IN name` (a `GLOBAL`) |
-| `FOREACH a IN ...` then `FOREACH b IN ...` | one `FOREACH` line per loop, one after the other: for each combination; a later source may use the names before it (`FOREACH b IN t[Day = a.Day]`) |
+| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`) |
 | `LOCAL r = t[...]` | names the one row of a lookup, as `r`, for the statements after it; used only inside aggregates (`SUM(r.Col)`, `COUNT(r)`, `FOR x IN r`), it names all the rows the lookup picks |
 | `LOCAL name = e` | names the value of `e` (a `SUM`, `d.Day + 1`) for the statements after it; `LOCAL z = t[...].Col` used only inside aggregates (`SUM(z)`) names the column |
 | `MUSTBE cond` | a requirement on chosen values |
@@ -319,25 +321,26 @@ How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`,
 
 ### Loops
 
-A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. Each loop variable and `LOCAL` needs a new name, not a table's. A `FOREACH` line has one loop. For several, write a `FOREACH` line for each, together, before the statements they repeat; they nest, and each may use the names before it:
+A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. A block has at most one: to loop over several things, put them all in it, with a comma between them, and each may use the names before it. A requirement that needs another `FOREACH` is two: write two `CONSTRAINT`s. Each loop variable and `LOCAL` needs a new name, not a table's.
 
 ```
-FOREACH t IN trucks
-FOREACH p IN parcels[Kg > t.Size]
+FOREACH t IN trucks, p IN parcels[Kg > t.Size]
 MUSTBE p.Truck <> t.Truck
 ```
 
-A `FOREACH` may also come after a statement. It goes inside the loops before it, once for each of their rows, except those that have ended: a loop ends when a new one takes its name, or when nothing from there on uses its row (or a `LOCAL` written in it).
+A long list of loops can go on over the next lines, after a comma. "Two people in every shift, and at most three shifts each" has two loops with nothing in common, so it is two requirements, and a conflict can say which of them can't hold:
 
 ```
-CONSTRAINT enough_people_and_rest
+CONSTRAINT two_people_a_shift
     FOREACH s IN DOMAIN(rota.Shift)
     MUSTBE COUNT(rota[Shift = s, Works = 1]) >= 2
-    FOREACH p IN DOMAIN(rota.Person)                # s is not used any more: a loop of its own
+
+CONSTRAINT max_three_shifts_each
+    FOREACH p IN DOMAIN(rota.Person)
     MUSTBE COUNT(rota[Person = p, Works = 1]) <= 3
 ```
 
-Inside an aggregate, pairs repeat `FOR` in the same way: `SUM(e FOR x IN a FOR y IN b[...])`.
+The `FOR` of an aggregate takes its loops in the same way: `SUM(e FOR x IN a, y IN b[...])`.
 
 ### Conditions on chosen values
 
@@ -382,12 +385,12 @@ A bare name that is no row, loop variable, `LOCAL` or `GLOBAL` is a value, so it
 | `SUM(e FOR x IN t[...])`, `MAX(...)`, `MIN(...)` | of an expression of each row: `SUM(x.Hours * x.Does FOR x IN jobs)` |
 | `COUNT(cond FOR x IN t[...])` | how many rows meet a condition |
 | `SUM(e FOR v IN DOMAIN(t.Col))`, `MAX`, `MIN`, `COUNT(cond FOR v IN ...)` | over values: a `DOMAIN`, a list `(Van1, Van2)`, `1..5` or a `GLOBAL` |
-| `SUM(e FOR x IN a[...] FOR y IN b[...])`, `COUNT(cond FOR ... FOR ...)` | over pairs of rows of two tables (or twice the same); `b`'s lookup may use `x` |
+| `SUM(e FOR x IN a[...], y IN b[...])`, `COUNT(cond FOR x IN ..., y IN ...)` | over pairs of rows of two tables (or twice the same); `b`'s lookup may use `x` |
 | `MAX(e1, e2, ...)`, `MIN(e1, e2, ...)` | of a few values |
 
 A lookup inside an aggregate may test unknown columns: the row then counts only when the test holds, as the solver decides (`SUM(boxes[Van = Van1].Kg)`, the load of Van1). An aggregate's expression may look rows up with its own row or value: `SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..4)` adds up the legs between consecutive stops.
 
-An aggregate can also range over pairs of rows from two tables (or twice from the same table): `SUM(x.Kg * t.Size FOR x IN parcels FOR t IN trucks[Truck = x.Truck])` has one term per parcel and its truck, and `COUNT(cond FOR x IN parcels FOR t IN trucks[...])` counts the pairs that meet a condition. The second lookup may use the first row. `MAX` and `MIN` over pairs test given columns only.
+An aggregate can also range over pairs of rows from two tables (or twice from the same table): `SUM(x.Kg * t.Size FOR x IN parcels, t IN trucks[Truck = x.Truck])` has one term per parcel and its truck, and `COUNT(cond FOR x IN parcels, t IN trucks[...])` counts the pairs that meet a condition. The second lookup may use the first row. `MAX` and `MIN` over pairs test given columns only.
 
 With a table of pairs, the totals are over the 0/1 choice: `SUM(x.Kg * x.On FOR x IN loads[Truck = t])`, or, the same row by row, `SUM(loads[Truck = t].Kg * loads[Truck = t].On)`: columns of one lookup combine row by row inside an aggregate (of two different lookups, they need `FOR`). A `LOCAL` used only inside aggregates names the rows of its lookup: `LOCAL mine = loads[Truck = t]` then `SUM(mine.Kg * mine.On)`, `COUNT(mine)`; or a column, `LOCAL kg = parcels[Truck = t].Kg` then `SUM(kg)`. Used anywhere as one value, a `LOCAL` of a lookup names its one row.
 
@@ -455,8 +458,7 @@ CONSTRAINT two_each_afternoon
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
 CONSTRAINT one_shift_a_day
-    FOREACH p IN DOMAIN(rota.Person)
-    FOREACH d IN DOMAIN(rota.Day)
+    FOREACH p IN DOMAIN(rota.Person), d IN DOMAIN(rota.Day)
     MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 
 CONSTRAINT vera_or_zed_each_shift
@@ -496,8 +498,7 @@ TABLE tickets
     UNKNOWN Price          IN 5..40
 
 CONSTRAINT three_more_each_step
-    FOREACH t IN tickets
-    FOREACH next IN tickets[Step = t.Step + 1]
+    FOREACH t IN tickets, next IN tickets[Step = t.Step + 1]
     MUSTBE next.Price >= t.Price + 3
 ```
 
@@ -619,8 +620,7 @@ TABLE talks
     UNKNOWN Start           IN 0..120
 
 CONSTRAINT one_talk_at_a_time
-    FOREACH a IN talks
-    FOREACH b IN talks[Talk <> a.Talk]
+    FOREACH a IN talks, b IN talks[Talk <> a.Talk]
     MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
 OBJECTIVE earliest_end
@@ -788,8 +788,7 @@ FOREACH t IN DOMAIN(parcels.Truck)
 MUSTBE COUNT(parcels[Truck = t]) <= 1
 ```
 ```
-FOREACH p IN parcels
-FOREACH q IN parcels[Parcel <> p.Parcel]
+FOREACH p IN parcels, q IN parcels[Parcel <> p.Parcel]
 MUSTBE p.Truck <> q.Truck
 ```
 

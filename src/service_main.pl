@@ -1,11 +1,12 @@
 /*  swipl src/service_main.pl check MODEL.tm
     swipl src/service_main.pl solve MODEL.tm [SECONDS]
     swipl src/service_main.pl test MODEL.tm SECONDS LABELS   (LABELS a JSON list of strings)
-    swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true or false})
+    swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true, false or [Value...]})
     swipl src/service_main.pl minizinc-answer MODEL.tm SECONDS FOUND   ({"values": [...]} or {"conflict": [Place...]})
 
     service.pl's dict for MODEL, printed as JSON on one line. Solving stops after SECONDS
-    (default 60) with the answer _{status: timeout}.
+    (default 60) with the answer _{status: timeout}; with ranked goals of which the first are proven,
+    settled has their best values.
 */
 
 :- use_module(service).
@@ -29,7 +30,7 @@ run(test, File, Seconds, Labels, Dict) :-
           timed_out(File, _{answer: _{status: timeout}, rules_out: null}, Dict)).
 run(solve, File, Seconds, _, Dict) :-
     catch(within(Seconds, solve_model(File, Dict)), out_of_time,
-          timed_out(File, _{answer: _{status: timeout}}, Dict)).
+          ( settled(Answer), timed_out(File, _{answer: Answer}, Dict) )).
 
 run(minizinc, File, Seconds, Wanted, Dict) :-
     catch(within(Seconds, minizinc_model(File, Wanted, Dict)), out_of_time,
@@ -37,6 +38,12 @@ run(minizinc, File, Seconds, Wanted, Dict) :-
 run('minizinc-answer', File, Seconds, Found, Dict) :-
     catch(within(Seconds, minizinc_answer(File, Found, Dict)), out_of_time,
           timed_out(File, _{answer: _{status: timeout}}, Dict)).
+
+settled(Answer) :-
+    (   nb_current(tm_settled, Values), Values \== []
+    ->  Answer = _{status: timeout, settled: Values}
+    ;   Answer = _{status: timeout}
+    ).
 
 % The model as checked, with Answer.
 timed_out(File, Answer, Dict) :-

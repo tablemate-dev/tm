@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Worker as Thread } from "node:worker_threads";
 import { solveWithMiniZinc } from "../web/static/minizinc.mjs";
+import { objectivesOf, settledText } from "../web/static/prompts.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const SERVICE = here("service_main.pl");
@@ -95,14 +96,17 @@ export async function solveFile(file, seconds = 60) {
 // The answer as src/answer.pl prints it.
 export function answerText(result) {
     if (result.status !== "ok") return result.error;
-    const { status, tables, objective, conflict } = result.answer;
+    const { status, tables, conflict } = result.answer;
     const leftOut = result.left_out?.length ? [`left out: ${result.left_out.join(", ")}`] : [];
-    if (status === "timeout") return ["No answer in time.", ...leftOut].join("\n");
+    if (status === "timeout") {
+        const settled = settledText(result);
+        return [`No answer in time${settled && `: ${settled}`}.`, ...leftOut].join("\n");
+    }
     if (status === "unsat")
         return [...(conflict.length ? ["No plan. These constraints cannot hold together:", ...conflict.map((c) => `  ${c}`)]
             : ["No plan, even with no constraint: check the tables."]), ...leftOut].join("\n");
     const lines = tables.flatMap((t) => t.rows.map((row) => `  [${[...(t.name ? [t.name] : []), ...row.map((v) => (Array.isArray(v) ? `[${v}]` : v))]}]`));
-    if (objective !== null) lines.push(`objective${result.objective_text ? ` (${result.objective_text})` : ""}: ${objective}`);
+    for (const { name, value } of objectivesOf(result)) lines.push(`objective${name ? ` (${name})` : ""}: ${value}`);
     return [...lines, ...leftOut].join("\n");
 }
 

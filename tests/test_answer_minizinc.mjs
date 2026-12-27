@@ -32,6 +32,8 @@ test("an answer is printed as src/answer.pl prints it", () => {
                  "  [t,x,[1,2],0]\nobjective (low): 0");
     assert.equal(answerText({ status: "ok", objective_text: null, answer: { status: "sat", objective: null, tables: [table(null)] } }), "  [x,[1,2],0]");
     assert.equal(answerText({ status: "ok", answer: { status: "timeout" } }), "No answer in time.");
+    assert.equal(answerText({ status: "ok", goals: ["low", "even"], answer: { status: "timeout", settled: [3] } }),
+                 "No answer in time: the best low is 3; the time ran out on even.");
     assert.equal(answerText({ status: "ok", answer: { status: "unsat", conflict: ["a", "b"] } }),
                  "No plan. These constraints cannot hold together:\n  a\n  b");
 });
@@ -82,4 +84,12 @@ test("a minimal conflict, and an error with its status", { skip }, () => {
         assert.equal(status, 1);
         assert.match(stderr, /m\.tm: line 3: /);
     });
+});
+
+test("ranked goals, each among the best plans for those before it", { skip }, () => {
+    const goals = "CONSTRAINT two\n  MUSTBE SUM(t.B) = 2\nOBJECTIVE few\n  MINIMIZE SUM(t.B)\nOBJECTIVE heavy\n  MAXIMIZE SUM(t.W * t.B)\n"
+        + "OBJECTIVE no_z\n  MINIMIZE t[A = z].B\n";
+    const objectives = (ranked) => withModel(`${TABLE}${goals}SOLVE ${ranked}\n`, (file) => run(file).stdout.match(/objective.*/g));
+    assert.deepEqual(objectives("few THEN heavy THEN no_z"), ["objective (few): 2", "objective (heavy): 9", "objective (no_z): 1"]);
+    assert.deepEqual(objectives("no_z THEN heavy"), ["objective (no_z): 0", "objective (heavy): 7"]);
 });

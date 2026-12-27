@@ -22,10 +22,11 @@ TABLE roster
     KNOWN   (Shift, Day, Meal) IN Shifts
     UNKNOWN Works              IN 0..1
 
-# Two loops, one for dinners and one for lunches.
-CONSTRAINT enough_cooks
+CONSTRAINT enough_cooks_at_dinners
     FOREACH day IN DOMAIN(roster[Meal = dinner].Day)
     MUSTBE COUNT(roster[Day = day, Meal = dinner, Works = 1]) >= min_dinner
+
+CONSTRAINT enough_cooks_at_lunches
     FOREACH day IN DOMAIN(roster[Meal = lunch].Day)
     MUSTBE COUNT(roster[Day = day, Meal = lunch, Works = 1]) >= min_lunch
 

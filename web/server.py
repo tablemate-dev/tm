@@ -266,8 +266,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(judge(self.read_json()))
         if path == "/api/minizinc":
             request = self.read_json()
+            goal = request.get("goal", True)            # or the best values of the first of ranked goals
             return self.send_result(run_service("minizinc", request.get("model", ""), gone=self.gone,
-                                                data={"keep": request.get("keep"), "goal": bool(request.get("goal", True))}))
+                                                data={"keep": request.get("keep"), "goal": goal if isinstance(goal, list) else bool(goal)}))
         if path == "/api/minizinc-answer":
             request = self.read_json()
             return self.send_result(run_service("minizinc-answer", request.get("model", ""), gone=self.gone,

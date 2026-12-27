@@ -9,7 +9,7 @@ import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
-import { llmMessages, answerTables, FIX, WRITE, testText, cellText } from "./prompts.mjs";
+import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
 import { showAbout, llmLine } from "./about.mjs";
@@ -436,10 +436,12 @@ function resultCard(run) {
         if (r.line) buttons.append(button(`Go to line ${r.line}`, () => goToLine(r.line)));
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else if (a.status === "sat") {
-        const objective = a.objective === null ? "" : ` · objective ${escape(String(a.objective))}`;
+        const goals = objectivesOf(r);
+        const objective = goals.length === 1 ? ` · objective ${escape(String(goals[0].value))}` : "";
         const n = r.constraints.length;
-        const goal = r.objective_text ? `<div>${escape(r.objective_text)}</div>` : "";
-        const scope = `<div class="muted">with ${n} constraint${n === 1 ? "" : "s"}${r.objective ? " and the objective" : ", no objective"}</div>`;
+        const goal = goals.length > 1 ? goals.map((g, i) => `<div>${i ? "then " : ""}${escape(g.name)}: ${escape(String(g.value))}</div>`).join("")
+            : r.objective_text ? `<div>${escape(r.objective_text)}</div>` : "";
+        const scope = `<div class="muted">with ${n} constraint${n === 1 ? "" : "s"}${goals.length > 1 ? ` and ${goals.length} ranked objectives` : r.objective ? " and the objective" : ", no objective"}</div>`;
         const { answer, others } = answerTables(a);
         const more = others.length
             ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(tableHtml).join("")}</details>`
@@ -452,8 +454,9 @@ function resultCard(run) {
             : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`) + leftOut;
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
-        card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>` +
-            `<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}`;
+        const settled = settledText(r);
+        card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>${settled && `<div>${escape(settled)}</div>`}` +
+            `<div class="muted">${settled ? "There are plans, but the best one isn't known" : "This says nothing about whether there is a plan"}: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}`;
     }
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
@@ -932,7 +935,7 @@ async function check() {
         const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
         box.className = "check ok";
         box.textContent = `Reads correctly: ${n(r.tables.length, "table")}, ${n(r.constraints.length, "constraint")}` +
-                          (r.objective ? ", an objective" : "") + (r.left_out?.length ? `; left out: ${r.left_out.join(", ")}` : "");
+                          (r.goals?.length > 1 ? `, ${r.goals.join(" then ")}` : r.objective ? ", an objective" : "") + (r.left_out?.length ? `; left out: ${r.left_out.join(", ")}` : "");
     } else {
         box.className = "check error";
         const message = document.createElement("span");

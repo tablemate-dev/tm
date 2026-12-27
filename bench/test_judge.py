@@ -21,7 +21,8 @@ MODELS = J.MODELS
 
 
 def constraint_label(domain, pid, number):
-    return "CONSTRAINT " + json.loads(J.NAMES.read_text())[f"{domain}/{pid.replace('_', '-')}"][number - 1]
+    name = json.loads(J.NAMES.read_text())[f"{domain}/{pid.replace('_', '-')}"][number - 1]
+    return "CONSTRAINT " + (name if isinstance(name, str) else name[0])         # the first of several
 
 
 def judged(domain, pid, edit):
@@ -72,12 +73,28 @@ class JudgeTest(unittest.TestCase):
         exported["constraints"]["another"] = {}
         self.assertIn("another: not a name of facility/clinics", J.resolve_requirements(problem, exported)["error"])
 
+    def test_a_requirement_said_in_two_constraints(self):
+        problem = G.load("rostering", "kitchen")
+        aux = {"goals": [{"f": "#=", "a": [{"v": "a0"}, {"v": "r1"}]}]}
+        names = ["enough_cooks_at_dinners", "enough_cooks_at_lunches"]
+        exported = {"status": "ok", "constraints": dict.fromkeys(names, aux), "answer": {"status": "unsat", "conflict": names[::-1]}}
+        resolved = J.resolve_requirements(problem, exported)
+        self.assertEqual(resolved["answer"]["conflict"], [1])
+        self.assertEqual(resolved["constraints"], {"1": {"goals": aux["goals"] + [{"f": "#=", "a": [{"v": "a0_1"}, {"v": "r1"}]}]}})
+        exported["constraints"][names[1]] = {"goals": False}
+        self.assertEqual(J.resolve_requirements(problem, exported)["constraints"], {"1": {"goals": False}})
+        # each half counts: with a lower number in one, the first requirement is wrong
+        for wrong in ("min_dinner = 2", "min_lunch = 1"):
+            name = wrong.split()[0]
+            score = judged("rostering", "kitchen", (re.search(rf"{name} = \d+", (MODELS / "rostering" / "kitchen.tm").read_text())[0], wrong))
+            self.assertFalse(J.ok(score), wrong)
+
     def test_the_names_are_those_of_the_problems_requirements(self):
         for key, names in json.loads(J.NAMES.read_text()).items():
             if key == "rostering/nurses":                               # it has no gold
                 continue
             problem = G.load(*key.split("/"))
-            stated = [name for name in names if name]
+            stated = [name for one in names if one for name in ([one] if isinstance(one, str) else one)]
             self.assertEqual(len(stated), len(set(stated)), key)
             self.assertEqual(len(names), len(problem.numbers), key)
 
@@ -229,8 +246,8 @@ class JudgeTest(unittest.TestCase):
     def test_a_condition_on_given_values_inside_mustbe(self):
         # gemma's way of writing "Network and IAM go first", from a smoke run
         score = judged("scheduling", "cloud_migration", (
-            """FOREACH first IN services[Service IN (Network, IAM)]
-    FOREACH other IN services[Service NOT IN (Network, IAM)]
+            """FOREACH first IN services[Service IN (Network, IAM)],
+            other IN services[Service NOT IN (Network, IAM)]
     MUSTBE first.Window < other.Window""",
             """FOREACH s IN services
     MUSTBE s.Service = Network OR s.Service = IAM OR s.Window > MAX(services[Service = Network].Window, services[Service = IAM].Window)"""))

@@ -18,8 +18,7 @@ TABLE desk
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT every_shift_staffed
-    FOREACH day IN DOMAIN(desk.Day)
-    FOREACH part IN DOMAIN(desk.Part)
+    FOREACH day IN DOMAIN(desk.Day), part IN DOMAIN(desk.Part)
     MUSTBE COUNT(desk[Day = day, Part = part, Works = 1]) >= 1
 
 CONSTRAINT mia_off_sunday
@@ -27,8 +26,7 @@ CONSTRAINT mia_off_sunday
     MUSTBE d.Works = 0
 
 CONSTRAINT one_shift_a_day
-    FOREACH person IN DOMAIN(desk.Person)
-    FOREACH day IN DOMAIN(desk.Day)
+    FOREACH person IN DOMAIN(desk.Person), day IN DOMAIN(desk.Day)
     MUSTBE COUNT(desk[Person = person, Day = day, Works = 1]) <= 1
 
 CONSTRAINT kim_and_lee_apart

@@ -21,13 +21,11 @@ TABLE roster
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT two_guards_per_shift
-    FOREACH day IN DOMAIN(roster.Day)
-    FOREACH part IN DOMAIN(roster.Part)
+    FOREACH day IN DOMAIN(roster.Day), part IN DOMAIN(roster.Part)
     MUSTBE COUNT(roster[Day = day, Part = part, Works = 1]) = guards_per_shift
 
 CONSTRAINT one_shift_a_day
-    FOREACH guard IN DOMAIN(roster.Guard)
-    FOREACH day IN DOMAIN(roster.Day)
+    FOREACH guard IN DOMAIN(roster.Guard), day IN DOMAIN(roster.Day)
     MUSTBE COUNT(roster[Guard = guard, Day = day, Works = 1]) <= 1
 
 CONSTRAINT no_saturday_evening_then_sunday_morning

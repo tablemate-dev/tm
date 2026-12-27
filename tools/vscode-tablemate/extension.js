@@ -8,6 +8,7 @@
 const TYPES = ['table', 'define', 'column', 'variable'];
 const MODIFIERS = ['declaration'];
 const BLOCKS = new Set(['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'SOLVE']);
+const STATEMENTS = new Set(['FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE', 'KNOWN', 'UNKNOWN']);
 
 // The words and punctuation of the text, as {text, line, start}, without comments and quoted text.
 function lex(text) {
@@ -54,8 +55,14 @@ function scan(text) {
                 if (depth === 1 && (j === i + 1 || is(j, ','))) declare(j + 1, 'column', global);
             }
         } else if (t.text === 'KNOWN' || t.text === 'UNKNOWN') declare(i + 1, 'column', global);
-        else if ((t.text === 'FOREACH' || t.text === 'FOR') && is(i + 2, 'IN')) declare(i + 1, 'variable', t.block.names);
-        else if (t.text === 'LOCAL' && is(i + 2, '=')) declare(i + 1, 'variable', t.block.names);
+        else if (t.text === 'FOREACH' || t.text === 'FOR') {
+            // the names of its loops: after it, and after each comma that is not in brackets of its own
+            for (let j = i, depth = 0; tokens[j] && depth >= 0 && (j === i || !(BLOCKS.has(tokens[j].text) || STATEMENTS.has(tokens[j].text))); j++) {
+                if ('(['.includes(tokens[j].text)) depth++;
+                else if (')]'.includes(tokens[j].text)) depth--;
+                else if (depth === 0 && (j === i || is(j, ',')) && is(j + 2, 'IN')) declare(j + 1, 'variable', t.block.names);
+            }
+        } else if (t.text === 'LOCAL' && is(i + 2, '=')) declare(i + 1, 'variable', t.block.names);
     });
 
     // Second pass: every use. After a dot it is a column (rota.Shift, late.Person); elsewhere the

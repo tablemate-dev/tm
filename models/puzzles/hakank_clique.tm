@@ -66,8 +66,7 @@ TABLE adj
 ANSWER vertices
 
 CONSTRAINT all_pairs_adjacent
-    FOREACH v1 IN vertices
-    FOREACH v2 IN vertices[ID <> v1.ID]
+    FOREACH v1 IN vertices, v2 IN vertices[ID <> v1.ID]
     MUSTBE COUNT(adj[U = v1.ID, V = v2.ID]) = 1 OR COUNT(adj[U = v2.ID, V = v1.ID]) = 1 
     WHENEVER v1.InClique = 1 AND v2.InClique = 1
 

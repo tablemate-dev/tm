@@ -25,8 +25,7 @@ TABLE roster
     UNKNOWN Works              IN 0..1
 
 CONSTRAINT at_least_two_nurses
-    FOREACH d IN DOMAIN(roster.Day)
-    FOREACH part IN DOMAIN(roster.Part)
+    FOREACH d IN DOMAIN(roster.Day), part IN DOMAIN(roster.Part)
     MUSTBE COUNT(roster[Day = d, Part = part, Works = 1]) >= min_nurses
 
 CONSTRAINT senior_on_every_day_shift

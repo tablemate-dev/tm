@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.11.0 (2026-12-27)
+
+- Changed: a `CONSTRAINT` has at most one `FOREACH`, with a comma between its loops: `FOREACH day IN Days, part IN Parts`. It applies to every statement after it, and a later loop may use the names before it. A second `FOREACH` is an error, which says how to write it: in the first one, or in a `CONSTRAINT` of its own. The rules for where a loop ended are gone.
+- Changed: the loops of an aggregate are separated by a comma too, `SUM(e FOR x IN a, y IN b[...])`, in the place of a second `FOR`, which is now an error.
+- Changed: the reference models, the guide and the documents have one `FOREACH` per block. `kitchen` and `kitchen_tight` say one requirement in two constraints, `enough_cooks_at_dinners` and `enough_cooks_at_lunches`, which the judge takes together; `call_center`, `call_center_holiday` and `lifeguards`, where only the number changes with the day, use an `IF`.
+- New: `SOLVE goal1 THEN goal2` ranks goals: the best plans for the first and, among those, the best for the second, and so on. Both solvers do it, and the result gives the value of each goal. The goals share the time limit; if it runs out, the values already proven are given, but no plan.
+
 ## 0.10.0 (2026-12-27)
 
 - New: `SOLVE goal WITHOUT c1, c2` says which `OBJECTIVE` to solve for, so a model may have several, and which `CONSTRAINT`s to leave out. It is needed only to choose among several goals or to leave something out. What is left out is still checked for mistakes, and every result names it. `SOLVE` and `WITHOUT` are now keywords, and each `OBJECTIVE` has a name of its own.

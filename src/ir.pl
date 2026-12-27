@@ -13,8 +13,8 @@
 
     Line breaks and indentation don't matter: a block starts with its keyword (GLOBAL,
     TABLE, ANSWER, CONSTRAINT, OBJECTIVE, SOLVE) and a statement with its own (FOREACH, LOCAL, MUSTBE,
-    MINIMIZE, MAXIMIZE). FOREACH applies to every statement after it, to the end of
-    the block. See ../README.md for the language. ir_load/2 loads a file as a module;
+    MINIMIZE, MAXIMIZE). A block has at most one FOREACH, for every statement after it, to
+    the end of the block. See ../README.md for the language. ir_load/2 loads a file as a module;
     ir_prolog/2 gives the Prolog it is translated into.
 */
 
@@ -619,18 +619,24 @@ declaration(part(N, Lined), D) :-
     ;   Ts = [id('SOLVE')|_], member(id(W), Ts), W \== 'WITHOUT', upcase_atom(W, 'WITHOUT')     % elsewhere it is a name
     ->  error(N, "keywords are upper case: write WITHOUT, not ~w", [W])
     ;   Ts = [id('SOLVE')|_]
-    ->  (   phrase(solve_declaration(Goal, LeftOut), Ts)
-        ->  D = solve(N, Goal, LeftOut)
-        ;   error(N, "a SOLVE names at most one OBJECTIVE, and then the CONSTRAINTs to leave out: SOLVE goal, \c
-                      SOLVE WITHOUT c1, c2, or SOLVE goal WITHOUT c1, c2", [])
+    ->  (   phrase(solve_declaration(Goals, LeftOut), Ts)
+        ->  D = solve(N, Goals, LeftOut)
+        ;   Ts = [_, id(G1), p(','), id(G2)|_], \+ keyword(G1), \+ keyword(G2)
+        ->  error(N, "goals are ranked with THEN, not a comma: SOLVE ~w THEN ~w is the best for ~w and, among those \c
+                      plans, the best for ~w", [G1, G2, G1, G2])
+        ;   error(N, "a SOLVE names the OBJECTIVE to solve for, and then the CONSTRAINTs to leave out: SOLVE goal, \c
+                      SOLVE goal1 THEN goal2, SOLVE WITHOUT c1, c2, or SOLVE goal WITHOUT c1, c2", [])
         )
     ).
 
-% SOLVE goal WITHOUT c1, c2: each part may be missing (Goal is then none, LeftOut []).
-solve_declaration(Goal, LeftOut) -->
+% SOLVE goal1 THEN goal2 WITHOUT c1, c2: each part may be missing (its list is then empty).
+solve_declaration(Goals, LeftOut) -->
     [id('SOLVE')],
-    ( [id(Goal)], { \+ keyword(Goal) } -> [] ; { Goal = none } ),
+    ( [id(G)], { \+ keyword(G) } -> { Goals = [G|Gs] }, next_goals(Gs) ; { Goals = [] } ),
     ( [id('WITHOUT')] -> names(LeftOut) ; { LeftOut = [] } ).
+
+next_goals([G|Gs]) --> [id('THEN'), id(G)], { \+ keyword(G) }, !, next_goals(Gs).
+next_goals([]) --> [].
 
 % What follows the name of a CONSTRAINT or OBJECTIVE is a statement, not more words or a text.
 one_word_name(Block, N, Name, Rest) :-
@@ -1031,7 +1037,7 @@ integer(I) --> [p('-'), int(I0)], { I is -I0 }.
 %
 % A block's statements are read one by one (part(Line, Tokens) each), into the surface forms:
 %
-%   foreach([Sep-(Var-Source)])  FOREACH v IN source (Sep first; comma or for after it: an error)
+%   foreach([Var-Source, ...])   FOREACH v IN source, w IN source, ...
 %   let(Name, E)                 LOCAL name = e (e may be rows, t[...]: the one row it names)
 %   mustbe(Condition)            MUSTBE c [WHENEVER g]
 %   optimize(Sense, E)           MINIMIZE e, MAXIMIZE e
@@ -1075,7 +1081,7 @@ unreadable(N, Ts) :-
     joined_text(Ts, Text),
     (   unbalanced(Ts, Why)
     ->  error(N, "cannot read `~w`: ~w", [Text, Why])
-    ;   append(_, [id(Loop), id(V), id('IN'), id(R), p('.'), id(C)|_], Ts), memberchk(Loop, ['FOR', 'FOREACH'])
+    ;   append(Before, [id(V), id('IN'), id(R), p('.'), id(C)|_], Ts), loop_name_next(Before, Loop)
     ->  error(N, "cannot read `~w`: a loop goes over rows, or over the values of a DOMAIN, not over \c
                   one cell. For the values of ~w.~w, loop over the rows that have them, ~w ~w IN \c
                   t[Col IN ~w.~w]; for a whole column, ~w ~w IN DOMAIN(~w.~w)",
@@ -1115,7 +1121,9 @@ unreadable(N, Ts) :-
         Parses \== []
     ->  keysort(Parses, [_-[Next|_]|_]),
         token_text(Next, NextText),
-        (   Next == id('WHENEVER')
+        (   Ts = [id('FOREACH')|_], memberchk(Next, [id('FOR'), id('AND')])
+        ->  Hint = ". Between the loops of a FOREACH goes a comma"
+        ;   Next == id('WHENEVER')
         ->  Hint = ". A MUSTBE has one WHENEVER, at its end: join its conditions with AND"
         ;   Hint = ""
         ),
@@ -1238,6 +1246,10 @@ statement_mistake(Ts, "after IN goes a list or a range; for one value, write ~w 
     !,
     ending(Before, Side),
     joined_text(Side, Shown).
+statement_mistake([id('FOREACH'), id(A), p(','), id(B)|After], "each loop has its own IN: FOREACH ~w IN ..., ~w IN ...", [A, B]) :-
+    ( After = [id('IN')|_] ; After = [p(',')|_] ),
+    \+ keyword(A), \+ keyword(B),
+    !.
 statement_mistake(Ts, "equality is one =, not ==", []) :-
     append(_, [p('='), p('=')|_], Ts),
     !.
@@ -1261,7 +1273,7 @@ statement_mistake(Ts, "after IN goes a list, a range, a GLOBAL or DOMAIN(~w[...]
                        count depends on the solver, take them all, and multiply by the 0..1 column that says so, \c
                        looked up for each: SUM(x.Value * ~w[Col = x.Col2].Chosen FOR x IN t)", [Table, Table, Table]) :-
     append(Before, [id('IN')|After0], Ts),
-    \+ ( append(_, [id(Loop), id(_)], Before), memberchk(Loop, ['FOR', 'FOREACH']) ),
+    \+ ( append(Before1, [id(_)], Before), loop_name_next(Before1, _) ),
     ( After0 = [p('(')|After] -> true ; After = After0 ),
     After = [id(Table), p('[')|Rest],
     \+ keyword(Table),
@@ -1291,10 +1303,10 @@ statement_mistake(Ts, "compare one value at a time: ~w, not (~w) ~w (~w)", [Show
 statement_mistake(Ts, "there is no WHERE: the condition goes in the brackets that pick the rows, FOR x IN t[condition]", []) :-
     member(id(W), Ts), upcase_atom(W, 'WHERE'),
     !.
-statement_mistake(Ts, "each source has a FOR of its own, with no comma before it: write ... FOR ~w IN ..., not ..., ~w IN ...", [Var, Var]) :-
-    append(Before, [p(','), id(Var), id('IN')|_], Ts),
-    \+ inside_brackets(Before),
-    memberchk(id('FOR'), Before),
+statement_mistake(Ts, "an aggregate has one FOR: put a comma between its loops, FOR ~w IN ..., ~w IN ...", [First, Second]) :-
+    append(_, [id('FOR')|After], Ts),
+    phrase(loops(Loops), After, [id('FOR'), id(Second), id('IN')|_]),
+    last(Loops, First-_),
     !.
 statement_mistake(Ts, "~w adds up or compares numbers, and this is a condition: put it in parentheses, where it is 1 or \c
                        0, ~w((~w) FOR ...); to count the rows that meet it, COUNT(~w FOR ...)", [F, F, Shown, Shown]) :-
@@ -1493,7 +1505,7 @@ bare_test(Ts, Table, Value) :-
 % that says it, COUNT(t[..., Col = x]), and what to compare it with.
 in_domain_of(Ts, Shown, Count) :-
     append(Before0, [id('IN'), id('DOMAIN'), p('('), id(Table)|After], Ts),
-    \+ ( append(_, [id(Loop), id(_)], Before0), memberchk(Loop, ['FOR', 'FOREACH']) ),
+    \+ ( append(Before1, [id(_)], Before0), loop_name_next(Before1, _) ),
     (   append(Before, [id('NOT')], Before0)
     ->  Count = '= 0'
     ;   Before = Before0, Count = '>= 1'
@@ -1510,6 +1522,27 @@ in_domain_of(Ts, Shown, Count) :-
     append(_, [p('.'), id(Column), p(')')|_], After),
     format(atom(Shown), "COUNT(~w[~w~w = ~w])", [Table, Tests, Column, X]),
     !.
+
+% The name of a loop comes next, after these tokens: after FOR, FOREACH, or a comma between the loops of one.
+loop_name_next(Before, Loop) :-
+    last(Before, Last),
+    (   Last = id(Loop), memberchk(Loop, ['FOR', 'FOREACH'])
+    ->  true
+    ;   Last == p(','),
+        reverse(Before, Back),
+        loop_keyword_back(Back, 0, Loop)
+    ).
+
+% The FOR or FOREACH of the last loop, going back over what is in brackets of its own.
+loop_keyword_back([T|Back], Depth, Loop) :-
+    (   memberchk(T, [p(')'), p(']')])
+    ->  Depth1 is Depth + 1, loop_keyword_back(Back, Depth1, Loop)
+    ;   memberchk(T, [p('('), p('[')])
+    ->  Depth > 0, Depth1 is Depth - 1, loop_keyword_back(Back, Depth1, Loop)
+    ;   Depth =:= 0, T = id(K), memberchk(K, ['FOR', 'FOREACH'])
+    ->  Loop = K
+    ;   loop_keyword_back(Back, Depth, Loop)
+    ).
 
 inside_brackets(Before) :-
     append(_, [p('[')|Rest], Before),
@@ -1562,7 +1595,7 @@ token_text(int(I), I).
 token_text(p(P), P).
 
 statement(foreach(Bindings)) -->
-    [id('FOREACH')], bindings(Bindings, first).
+    [id('FOREACH')], loops(Bindings).
 statement(let(Name, E)) -->
     [id('LOCAL'), id(Name), p('=')], { \+ keyword(Name) }, expression(E).
 statement(mustbe(Condition)) -->
@@ -1572,12 +1605,10 @@ statement(optimize(minimize, E)) -->
 statement(optimize(maximize, E)) -->
     [id('MAXIMIZE')], expression(E).
 
-bindings([Sep-(Var-Source)|Bindings], Sep) -->
+% The loops of a FOREACH or of an aggregate's FOR: v IN source, w IN source, ...
+loops([Var-Source|Loops]) -->
     [id(Var), id('IN')], { \+ keyword(Var) }, source(Source),
-    (   [p(',')] -> bindings(Bindings, comma)
-    ;   [id('FOR')] -> bindings(Bindings, for)
-    ;   { Bindings = [] }
-    ).
+    ( [p(',')] -> loops(Loops) ; { Loops = [] } ).
 
 source(domain(Table, Tests, Column)) -->
     [id('DOMAIN'), p('('), id(Table)], !,
@@ -1611,13 +1642,13 @@ aggregate_function('COUNT', count).
 aggregate_function('MAX', max).
 aggregate_function('MIN', min).
 
-% F(e FOR v IN source [FOR w IN source]), and COUNT(condition FOR v IN source ...): the expression
+% F(e FOR v IN source [, w IN source]), and COUNT(condition FOR v IN source ...): the expression
 % of each row or value. F(e, ...): the short form, SUM(t[...].Col), COUNT(t[...]), MAX(a, b).
 aggregate(comp(count, C, Bindings)) -->
-    [id('COUNT'), p('(')], condition(C), [id('FOR')], !, bindings(Bindings, first), [p(')')].
+    [id('COUNT'), p('(')], condition(C), [id('FOR')], !, loops(Bindings), [p(')')].
 aggregate(comp(F, E, Bindings)) -->
     [id(K), p('(')], { aggregate_function(K, F), F \== count },
-    argument(E), [id('FOR')], !, bindings(Bindings, first), [p(')')].
+    argument(E), [id('FOR')], !, loops(Bindings), [p(')')].
 aggregate(short(F, Es)) -->
     [id(K), p('(')], { aggregate_function(K, F) }, expressions(Es), [p(')')].
 
@@ -1704,8 +1735,8 @@ expressions([E|Es]) --> argument(E), ( [p(',')] -> expressions(Es) ; { Es = [] }
 %
 % in which a lookup used as a value is the column of a findone row placed just before its
 % statement (Alias.Column), and an aggregate is aggregate(F, E, Alias, Source, Where, []).
-% FOREACH lines have one loop each, and nest: the statements after one are its children, to the end of
-% the block (see loop_runs/3 for a FOREACH after a statement). The scope is a list of Kind-Name, Kind row or value.
+% The loops of a FOREACH nest, and the statements after it are the children of the last one, to the end
+% of the block. The scope is a list of Kind-Name, Kind row or value.
 
 desugar(Statements, Ctx, Tree) :-
     findall(Name, member(_-let(Name, _), Statements), Lets),
@@ -1713,80 +1744,26 @@ desugar(Statements, Ctx, Tree) :-
     nb_setval(ir_fresh, 0),
     model_names(Statements-Ctx, Names),
     nb_setval(ir_names, Names),
-    (   member(N1-foreach([_, _|_]), Statements)
-    ->  error(N1, "a FOREACH has one loop: put each on its own line, FOREACH a IN ... then \c
-                  FOREACH b IN ...; the statements after the last one repeat for every combination", [])
-    ;   true
-    ),
-    loop_runs(Statements, [], Runs0),
-    ( Runs0 = [_] -> Runs = Runs0 ; maplist(without_unused_lets, Runs0, Runs) ),
-    maplist(desugar_run(Ctx), Runs, Trees),
-    append(Trees, Tree).
-
-desugar_run(Ctx, Statements, Tree) :-
+    one_foreach(Statements),
     let_aliases(Statements, Ctx, Statements1),
     desugar_statements(Statements1, Ctx, [], Tree).
-
-% --- a FOREACH after a statement -----------------------------------------------------------
-%
-% loop_runs(+Statements, +Before, -Runs): the block as lists of statements in which every loop goes
-% on to the end. A FOREACH after a statement goes inside the loops before it, for whose rows it
-% repeats, except those that have ended: a loop ends, once it has had its statement, at a FOREACH
-% that takes its name again, or when no later statement uses its row or the LOCALs in it (such a
-% loop would only repeat the rest, or drop it if it had no rows). The rest is then a list of its own,
-% that starts with the loops and LOCALs still open. Before: the statements so far, last one first.
-loop_runs([], Before, [Run]) :-
-    reverse(Before, Run).
-loop_runs([S|Rest], Before, Runs) :-
-    (   S = _-foreach([_-(Var-_)]),
-        ended_loop(Before, Var, [S|Rest], Open)
-    ->  reverse(Before, Run),
-        Runs = [Run|Runs1],
-        exclude(required, Open, Open1),
-        loop_runs(Rest, [S|Open1], Runs1)
-    ;   loop_runs(Rest, [S|Before], Runs)
-    ).
 
 required(_-mustbe(_)).
 required(_-optimize(_, _)).
 
-% ended_loop(+Before, +Var, +Rest, -Open): what is open before the outermost loop that ends here.
-ended_loop(Before, Var, Rest, Open) :-
-    append(Inner, [_-foreach([_-(Name-_)])|Outer], Before),        % the innermost loop first
-    include(required, Inner, [_|_]),
-    (   Name == Var
-    ->  true
-    ;   \+ memberchk(_-foreach([_-(Var-_)]), Outer),
-        findall(X, ( X = Name ; member(_-let(X, _), Inner) ; member(_-foreach([_-(X-_)]), Inner) ), Names),
-        \+ ( member(X, Names), used_later(X, Rest) )
-    ),
-    !,
-    ( ended_loop_outside(Outer, Var, Rest, Open0) -> Open = Open0 ; Open = Outer ).
-
-% The loop outside one that ended ends too, on the same terms (its statements are those inside it).
-ended_loop_outside(Before, Var, Rest, Open) :-
-    append(Inner, [_-foreach([_-(Name-_)])|Outer], Before),
-    !,
-    findall(X, ( X = Name ; member(_-let(X, _), Inner) ; member(_-foreach([_-(X-_)]), Inner) ), Names),
-    (   Name == Var
-    ->  true
-    ;   \+ ( member(X, Names), used_later(X, Rest) )
-    ),
-    ( ended_loop_outside(Outer, Var, Rest, Open0) -> Open = Open0 ; Open = Outer ).
-
-% Name is used in the statements, before a loop or LOCAL that takes it again.
-used_later(Name, [_-S|Rest]) :-
-    (   S = foreach([_-(Var-Source)]) -> ( inside_use(Name, Source) -> true ; Var \== Name, used_later(Name, Rest) )
-    ;   S = let(Var, E) -> ( inside_use(Name, E) -> true ; Var \== Name, used_later(Name, Rest) )
-    ;   inside_use(Name, S) -> true
-    ;   used_later(Name, Rest)
+% A block has one FOREACH: for a second one, how to write it, by whether statements come between them.
+one_foreach(Statements) :-
+    (   append(Before, [N-foreach([Second-_|_])|_], Statements),
+        append(_, [_-foreach(Bindings)|Between], Before)
+    ->  (   member(S, Between), required(S)
+        ->  error(N, "a block has one FOREACH, for every statement after it: put this one in another CONSTRAINT, \c
+                      with a name of its own and all the loops that its statements need", [])
+        ;   last(Bindings, First-_),
+            error(N, "a block has one FOREACH: put its loops together with a comma between them, \c
+                      FOREACH ~w IN ..., ~w IN ...", [First, Second])
+        )
+    ;   true
     ).
-
-% A list without the LOCALs that only another one uses.
-without_unused_lets([], []).
-without_unused_lets([S|Rest0], Run) :-
-    without_unused_lets(Rest0, Rest),
-    ( S = _-let(Name, _), \+ used_later(Name, Rest) -> Run = Rest ; Run = [S|Rest] ).
 
 % --- LOCAL as a name for rows or columns -------------------------------------------------
 %
@@ -1819,7 +1796,7 @@ lookup_like(E, Ctx) :-
 
 % A use of Name as one value: outside the aggregates, ALLDIFFERENT and loop sources that take rows.
 outside_use(Name, foreach(Bindings)) :- !,
-    member(_-(_-Source), Bindings), Source \== name(Name), outside_use(Name, Source).
+    member(_-Source, Bindings), Source \== name(Name), outside_use(Name, Source).
 outside_use(_, short(_, _)) :- !, fail.
 outside_use(_, comp(_, _, _)) :- !, fail.
 outside_use(_, alldifferent(_)) :- !, fail.
@@ -1848,20 +1825,20 @@ substitute(Name, E, T, T1) :-
 substitute(_, _, T, T).
 
 desugar_statements([], _, _, []).
-desugar_statements([N-foreach([_-Binding])|Rest], Ctx, Scope, Nodes) :-
+desugar_statements([N-foreach(Bindings)|Rest], Ctx, Scope, Nodes) :-
     !,
     (   Rest == []
     ->  incomplete(N, "FOREACH needs the statements to repeat after it, such as a MUSTBE", [])
     ;   true
     ),
-    desugar_loops([Binding], N, Ctx, Scope, Rest, Nodes).
+    desugar_loops(Bindings, N, Ctx, Scope, Rest, Nodes).
 desugar_statements([N-Statement|Rest], Ctx, Scope, Nodes) :-
     desugar_statement(Statement, N, Ctx, Scope, Scope1, Pre, Statement1),
     append(Pre, [node(N, Statement1, [])], Nodes0),
     desugar_statements(Rest, Ctx, Scope1, Nodes1),
     append(Nodes0, Nodes1, Nodes).
 
-% FOREACH a IN s1: a loop, with the rest of the block (and any FOREACH after it) inside.
+% FOREACH a IN s1, b IN s2: a loop, with the loops after it and the rest of the block inside.
 desugar_loops([], _, Ctx, Scope, Rest, Nodes) :-
     desugar_statements(Rest, Ctx, Scope, Nodes).
 desugar_loops([Var-Source|Bindings], N, Ctx, Scope, Rest, Nodes) :-
@@ -1966,8 +1943,8 @@ with_globals(Globals, Ctx, Statements0, Statements) :-
     no_two_meanings(Names, Ctx, Statements0),
     foldl([G-GE, A, B]>>maplist(substitute_statement(G, GE, _), A, B), Globals, Statements0, Statements).
 
-bound_name(S, Name) :- sub_term(T, S), ( T = let(Name, _) ; T = foreach(Bs), member(_-(Name-_), Bs)
-                                          ; T = comp(_, _, Bs), member(_-(Name-_), Bs) ).
+bound_name(S, Name) :- sub_term(T, S), ( T = let(Name, _) ; T = foreach(Bs), member(Name-_, Bs)
+                                          ; T = comp(_, _, Bs), member(Name-_, Bs) ).
 
 domain_set(Tables, N-Name-domain(Table, Tests0, Column), Sets0, Sets) :-
     known_bounds(Tests0, [], N, ctx(Tables, Sets0), Tests),
@@ -2507,11 +2484,11 @@ desugar_short(F, [E], N, Ctx, Scope, P, A) :-
     ;   Lookups = [T1-_, T2-_|_],
         error(N, "~w(...) combines the columns of one lookup row by row, ~w(t[...].A * t[...].B); \c
                   these come from ~w and ~w, which have no row in common: name the rows with FOR, \c
-                  ~w(x.A * y.B FOR x IN ~w[...] FOR y IN ~w[...])", [K, K, T1, T2, K, T1, T2])
+                  ~w(x.A * y.B FOR x IN ~w[...], y IN ~w[...])", [K, K, T1, T2, K, T1, T2])
     ),
     fresh_alias(Table, Scope, Var),
     row_columns(E, Ctx, Scope, Table, Tests, Var, E1),
-    desugar_comp(F, E1, [first-(Var-rows(Table, Tests))], N, Ctx, Scope, P, A).
+    desugar_comp(F, E1, [Var-rows(Table, Tests)], N, Ctx, Scope, P, A).
 desugar_short(F, [X], N, _, Scope, _, _) :-
     memberchk(F, [sum, max, min]),
     ( X = column(Name, Col) ; X = name(Name), Col = '' ),
@@ -2566,15 +2543,11 @@ column_of_rows(column(Table, Col), Ctx, Scope, Table, [], Col) :-
     \+ memberchk(_-Table, Scope),
     table_columns(Table, Ctx, _).
 
-% F(e FOR x IN source [FOR y IN rows]), COUNT(condition FOR ...): the aggregate, with e (or the
+% F(e FOR x IN source [, y IN rows]), COUNT(condition FOR ...): the aggregate, with e (or the
 % condition) for each row or value. A lookup inside e that doesn't depend on x is placed before
 % the statement, once; one that does (with the lookups that use it) is done for each row or value,
 % within(Lookups, e), and a COUNT of a condition then becomes the SUM of (condition).
-desugar_comp(F0, E, Bindings0, N, Ctx, Scope, P0-P, aggregate(F, Term, Var, Source, Where, [])) :-
-    (   memberchk(comma-(Second-_), Bindings0)
-    ->  error(N, "each source of an aggregate has a FOR of its own, with no comma before it: write ... FOR ~w IN ..., not ..., ~w IN ...", [Second, Second])
-    ;   pairs_values(Bindings0, Bindings)
-    ),
+desugar_comp(F0, E, Bindings, N, Ctx, Scope, P0-P, aggregate(F, Term, Var, Source, Where, [])) :-
     (   Bindings = [Var-S1]
     ->  new_name(Var, N, Ctx, Scope),
         comp_source(S1, Var, N, Ctx, Scope, SP, Source, Where0, Kind),
@@ -2589,14 +2562,14 @@ desugar_comp(F0, E, Bindings0, N, Ctx, Scope, P0-P, aggregate(F, Term, Var, Sour
         (   K1 == row, K2 == row
         ->  true
         ;   error(N, "an aggregate over two sources goes over the rows of two tables: \c
-                      F(e FOR x IN a[...] FOR y IN b[...])", [])
+                      F(e FOR x IN a[...], y IN b[...])", [])
         ),
         append(SP1, SP2, SP),
         Source = '$pair'(Table1, Var2, Table2),
         Inner = [row-Var2|Scope1],
         Own = [Var, Var2],
         and_where(W1, W2, Where0)
-    ;   error(N, "an aggregate goes over at most two sources: F(e FOR x IN a[...] FOR y IN b[...])", [])
+    ;   error(N, "an aggregate goes over at most two sources: F(e FOR x IN a[...], y IN b[...])", [])
     ),
     (   F0 == count
     ->  desugar_cond(E, N, Ctx, Inner, []-EP, Cond)
@@ -2778,7 +2751,7 @@ translated(Declarations, Clauses) :-
     findall(N-Name-E, member(global(N, Name, E), Declarations), Globals0),
     foldl(global_or_broken(resolved_global(Ctx)), Globals0, [], Globals),
     nb_setval(ir_globals, Globals),
-    solved_for(Declarations, Goal, LeftOut),
+    solved_for(Declarations, Goals, LeftOut),
     % every block is translated, and so checked, also those not solved for
     findall(What-Clause,
             (   member(block(BN, What0, Statements), Declarations),
@@ -2787,11 +2760,11 @@ translated(Declarations, Clauses) :-
                 block_result(Statements, BN, What, Partial, Ctx, Clause)
             ),
             Blocks0),
-    % the objective after the constraints, so that each predicate's clauses are together
+    % the objectives after the constraints, in their rank, so that each predicate's clauses are together
     findall(C, ( member(constraint(CName)-C, Blocks0), \+ memberchk(CName, LeftOut) ), Constraints),
-    findall(C, member(objective(Goal)-C, Blocks0), Objectives),
+    findall(C, ( member(Goal, Goals), member(objective(Goal)-C, Blocks0) ), Objectives),
     append([Constraints, Objectives], Blocks),
-    ( Goal == none -> GoalClauses0 = [] ; GoalClauses0 = [clause(objective_text(Goal), true, [])] ),
+    findall(clause(objective_text(Goal), true, []), member(Goal, Goals), GoalClauses0),
     ( LeftOut == [] -> GoalClauses = GoalClauses0 ; append(GoalClauses0, [clause(left_out(LeftOut), true, [])], GoalClauses) ),
     answer_clauses(Declarations, Ctx, AnswerClauses),
     % names/2 (names/3, with the table's name, when there are several tables): for printing a plan
@@ -2835,33 +2808,33 @@ global_or_broken(Goal, N-Name-E, Globals0, Globals) :-
         Globals = Globals0
     ).
 
-% solved_for(+Declarations, -Goal, -LeftOut): the name of the OBJECTIVE to solve for, or none, and those of
+% solved_for(+Declarations, -Ranked, -LeftOut): the names of the OBJECTIVEs to solve for, the first one first, and those of
 % the CONSTRAINTs left out, as SOLVE says; without one, the only OBJECTIVE and every CONSTRAINT.
-solved_for(Declarations, Goal, LeftOut) :-
+solved_for(Declarations, Ranked, LeftOut) :-
     block_names(objective, Declarations, Goals),
     block_names(constraint, Declarations, Constraints),
     findall(solve(N, G, L), member(solve(N, G, L), Declarations), Solves),
-    (   Solves = [solve(N, Goal0, LeftOut0)|More]
+    (   Solves = [solve(N, Ranked0, LeftOut0)|More]
     ->  ( More = [solve(N2, _, _)|_] -> note(N2, "there can be only one SOLVE") ; true ),
         list_to_set(LeftOut0, LeftOut),
         forall(member(C, LeftOut), known_block(C, 'CONSTRAINT', Constraints, Goals, N)),
-        ( Goal0 == none -> true ; known_block(Goal0, 'OBJECTIVE', Goals, Constraints, N) )
-    ;   Goal0 = none, LeftOut = []
+        list_to_set(Ranked0, Different),
+        forall(member(G, Different), known_block(G, 'OBJECTIVE', Goals, Constraints, N)),
+        ( Different == Ranked0 -> true ; note(N, "a SOLVE names each goal once: after THEN goes another one") )
+    ;   Ranked0 = [], LeftOut = []
     ),
-    (   Goal0 \== none
-    ->  Goal = Goal0
-    ;   Goals = [_-Goal|_], nb_getval(ir_broken_solve, true)
-    ->  true                                    % it may have named it
+    (   Ranked0 \== []
+    ->  Ranked = Ranked0
+    ;   nb_getval(ir_broken_solve, true)
+    ->  Ranked = []                             % it may have named them
     ;   Goals = [_-First, L2-Second|_]
-    ->  Goal = First,
+    ->  Ranked = [First],
         length(Goals, NGoals),
         ( Solves = [solve(Line, _, _)|_] -> true ; Line = L2 ),
-        format(string(Message), "there are ~w OBJECTIVEs, and a model is solved for one: choose it, SOLVE ~w or SOLVE ~w; \c
-                                 or, for all the goals together, put them in one OBJECTIVE", [NGoals, First, Second]),
+        format(string(Message), "there are ~w OBJECTIVEs, and a model is solved for one: choose it, SOLVE ~w; rank \c
+                                 them, SOLVE ~w THEN ~w; or put them together in one OBJECTIVE", [NGoals, First, First, Second]),
         note(Line, Message)
-    ;   Goals = [_-Goal]
-    ->  true
-    ;   Goal = none
+    ;   findall(G, member(_-G, Goals), Ranked)                  % the only one, or none
     ).
 
 block_names(Kind, Declarations, Names) :-
@@ -3197,7 +3170,7 @@ row_bound(short(F, [E1, E2|Es]), Item, N, Sets, Tables, V) :-
     memberchk(F, [max, min]), !,
     findall(X, ( member(E, [E1, E2|Es]), row_bound_number(E, Item, N, Sets, Tables, X) ), Xs),
     bound_total(F, Xs, none, N, V).
-row_bound(comp(F, E, [_-(Var-Source)]), none, N, Sets, Tables, V) :-
+row_bound(comp(F, E, [Var-Source]), none, N, Sets, Tables, V) :-
     memberchk(F, [sum, max, min]),
     ( Source = rows(T, Tests) ; Source = name(T), Tests = [] ), !,
     findall(C, sub_term(column(Var, C), E), Cs),

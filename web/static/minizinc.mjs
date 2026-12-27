@@ -4,7 +4,8 @@
 //
 //     model(text, keep, goal, signal)   the model as checked, with minizinc: its MiniZinc text, or
 //                                       null if it already has no plan. keep: the places of the
-//                                       constraints to include, or null for all; goal: with the objective
+//                                       constraints to include, or null for all; goal: with the objective,
+//                                       or, of ranked goals, the best values of the first, for the next
 //     answer(text, found, signal)       the answer, from {values} or {conflict: places}
 //
 // The package (6 MB compressed) is fetched the first time it is used.
@@ -27,7 +28,7 @@ export function loadMiniZinc(base = "minizinc/") {
 
 const PLAN = new Set(["OPTIMAL_SOLUTION", "ALL_SOLUTIONS"]);
 
-// One solve: {values}, {none: true} if there is no plan, or {timeout: true}. With an objective, a
+// One solve: {values, best} (best: the goal's value), {none: true} if there is no plan, or {timeout: true}. With an objective, a
 // plan not known to be the best one is no answer, as with CLP(FD).
 async function run(MiniZinc, text, goal, milliseconds, signal) {
     if (text === null) return { none: true };
@@ -36,13 +37,14 @@ async function run(MiniZinc, text, goal, milliseconds, signal) {
     model.addFile("model.mzn", text);
     const solve = model.solve({ options: { ...OPTIONS, "time-limit": Math.ceil(milliseconds) } });
     let values = null, late = false;
-    solve.on("solution", (s) => { values = s.output.json.plan; });
+    let best = null;
+    solve.on("solution", (s) => { values = s.output.json.plan; best = s.output.json.goal; });
     const abort = () => solve.cancel();
     const timer = setTimeout(() => { late = true; abort(); }, milliseconds + 2000);     // if it doesn't stop itself
     signal?.addEventListener("abort", abort);
     try {
         const { status } = await solve;
-        if (values && (PLAN.has(status) || (!goal && status === "SATISFIED"))) return { values };
+        if (values && (PLAN.has(status) || (!goal && status === "SATISFIED"))) return { values, best };
         if (status === "UNSATISFIABLE") return { none: true };
         if (late || status === "UNKNOWN" || status === "SATISFIED") return { timeout: true };
         throw new Error(`MiniZinc ended with ${status}`);
@@ -58,7 +60,8 @@ async function run(MiniZinc, text, goal, milliseconds, signal) {
 
 // The answer to a model, as solver.solve gives it. With no plan, the conflict is found as in
 // tablemate.pl: each constraint is left out if the others still can't hold together; if time runs
-// out, the ones left are still a conflict, not the smallest.
+// out, the ones left are still a conflict, not the smallest. Ranked goals are solved one after the
+// other, each with the best values of those before it, within the same time.
 export async function solveWithMiniZinc(text, prolog, load = loadMiniZinc, signal, seconds = SECONDS) {
     signal?.throwIfAborted();
     const checked = await prolog.model(text, null, true, signal);
@@ -73,8 +76,16 @@ export async function solveWithMiniZinc(text, prolog, load = loadMiniZinc, signa
     const end = Date.now() + seconds * 1000;
     const { minizinc, ...rest } = checked;
     try {
-        const found = await run(MiniZinc, minizinc, checked.objective, end - Date.now(), signal);
-        if (found.timeout) return { ...rest, answer: { status: "timeout" } };
+        let found = await run(MiniZinc, minizinc, checked.objective, end - Date.now(), signal);
+        const settled = [];
+        while (found.values && settled.length + 1 < (checked.goals?.length ?? 0)) {
+            settled.push(found.best);
+            const next = await prolog.model(text, null, settled, signal);
+            if (next.status !== "ok" || next.answer) return next;
+            found = await run(MiniZinc, next.minizinc, true, end - Date.now(), signal);
+            if (found.none) throw new Error(`no plan has the best values found, ${settled.join(", ")}`);
+        }
+        if (found.timeout) return { ...rest, answer: { status: "timeout", ...(settled.length && { settled }) } };
         if (found.values) return await prolog.answer(text, { values: found.values }, signal);
         let conflict = checked.constraints.map((_, i) => i);
         for (const place of [...conflict]) {

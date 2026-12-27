@@ -21,13 +21,11 @@ CONSTRAINT one_participant_per_car
     MUSTBE COUNT(assignment[Car = c, Assigned = 1]) <= 1
 
 CONSTRAINT no_car_for_0_1_and_3
-    FOREACH p IN (participant_0, participant_1, participant_3)
-    FOREACH c IN Cars
+    FOREACH p IN (participant_0, participant_1, participant_3), c IN Cars
     MUSTBE assignment[Participant = p, Car = c].Assigned = 0
 
 CONSTRAINT only_car_0_for_2_and_4
-    FOREACH p IN (participant_2, participant_4)
-    FOREACH c IN Cars
+    FOREACH p IN (participant_2, participant_4), c IN Cars
     MUSTBE assignment[Participant = p, Car = c].Assigned = 0 WHENEVER c <> car_0
 
 OBJECTIVE most_assignments

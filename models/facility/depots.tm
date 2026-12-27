@@ -45,4 +45,4 @@ CONSTRAINT brent_not_to_vale
 
 OBJECTIVE lowest_cost
     MINIMIZE SUM(d.OpeningCost * d.Open FOR d IN depots)
-           + SUM(c.Cost * t.Tonnes FOR t IN towns FOR c IN costs[Town = t.Town, Site = t.Depot])
+           + SUM(c.Cost * t.Tonnes FOR t IN towns, c IN costs[Town = t.Town, Site = t.Depot])

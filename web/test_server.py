@@ -120,8 +120,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.call("GET", "/minizinc/../package.json")[0], 404)
 
     # 12 rows with different values among 11: no plan, but it takes CLP(FD) far too long to say so.
-    ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT different\n  FOREACH x IN t\n' \
-              '  FOREACH y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE low\n  MINIMIZE SUM(t.B)\n'
+    ENDLESS = 'TABLE t\n  KNOWN A IN 1..12\n  UNKNOWN B IN 1..11\nCONSTRAINT different\n  FOREACH x IN t, y IN t[A > x.A]\n  MUSTBE x.B <> y.B\nOBJECTIVE low\n  MINIMIZE SUM(t.B)\n'
     # Plans are found at once, but not the best one (a knapsack of 40 things).
     LONG = 'TABLE t\n  KNOWN (A, W, V) IN (' + ", ".join(f"({i}, {37 + i * 17 % 41}, {40 + i * 23 % 43})" for i in range(1, 41)) + \
            ')\n  UNKNOWN B IN 0..1\nCONSTRAINT weight\n  MUSTBE SUM(t.W * t.B) <= 900\nOBJECTIVE value\n  MAXIMIZE SUM(t.V * t.B)\n'

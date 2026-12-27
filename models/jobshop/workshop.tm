@@ -23,8 +23,7 @@ CONSTRAINT steps_in_order
     MUSTBE second.Start >= first.Start + first.Hours
 
 CONSTRAINT one_order_at_a_time
-    FOREACH one IN steps
-    FOREACH other IN steps[Machine = one.Machine, Order <> one.Order]
+    FOREACH one IN steps, other IN steps[Machine = one.Machine, Order <> one.Order]
     MUSTBE one.Start + one.Hours <= other.Start OR other.Start + other.Hours <= one.Start
 
 CONSTRAINT finished_by_hour_10

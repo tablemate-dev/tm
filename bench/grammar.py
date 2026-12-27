@@ -92,11 +92,14 @@ cell ::= value | "(" w (value (w "," w value)*)? w ")"
 list ::= "(" w value (w "," w value)* w ")"
 value ::= name | "-"? int
 answer ::= s "ANSWER" ss name (s "," s name)* eol
-constraint ::= s "CONSTRAINT" ss name eol (opening | mustbe)+
-objective ::= s "OBJECTIVE" ss name eol opening* (s ("MINIMIZE" | "MAXIMIZE") ss expr eol)?
+constraint ::= s "CONSTRAINT" ss name eol ((local | mustbe)+ (foreach (local | mustbe)+)? | foreach (local | mustbe)+)
+objective ::= s "OBJECTIVE" ss name eol (foreach | local)* (s ("MINIMIZE" | "MAXIMIZE") ss expr eol)?
 
 # --- statements
-opening ::= s ("FOREACH" ss name ss "IN" ss source | "LOCAL" ss name s "=" w argument) (eol | ss)
+foreach ::= s "FOREACH" ss loops (eol | ss)
+loops ::= loop (s "," w loop)*
+loop ::= name ss "IN" ss source
+local ::= s "LOCAL" ss name s "=" w argument (eol | ss)
 mustbe ::= s "MUSTBE" ss cond (ww "WHENEVER" ss cond)? eol
 source ::= domain | list | expr (".." expr)?
 
@@ -117,8 +120,8 @@ int ::= [0-9]{1,12}
 tests ::= "[" w test (w "," w test)* w "]"
 test ::= ("NOT" s){0,3} expr (relation (ww ("AND" | "OR") ww and-or)* | (ww ("AND" | "OR") ww and-or)+)
 domain ::= "DOMAIN" s "(" s name tests? "." name s ")"
-aggregate ::= "COUNT" s "(" w cond (for for?)? w ")" | ("SUM" | "ABS") s "(" w argument (for for?)? w ")" | ("MAX" | "MIN") s "(" w argument (for for? | (w "," w argument)+)? w ")"
-for ::= ww "FOR" ss name ss "IN" ss source
+aggregate ::= "COUNT" s "(" w cond for? w ")" | ("SUM" | "ABS") s "(" w argument for? w ")" | ("MAX" | "MIN") s "(" w argument (for | (w "," w argument)+)? w ")"
+for ::= ww "FOR" ss loop (s "," w loop)?
 '''
 
 

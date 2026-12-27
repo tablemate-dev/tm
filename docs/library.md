@@ -125,7 +125,7 @@ The table:
 
 Everything else is plain CLP(FD): `#=`, `#<`, `ins`, `sum/3`, `all_distinct/1`.
 
-Translated models use the constraints' names as their identifiers, and a conflict reports those names; hand-written Prolog models use numbers. A `.tm`'s `SOLVE` is applied by the translator: the module has only the chosen objective and the constraints in use, and `left_out/1` names the others.
+Translated models use the constraints' names as their identifiers, and a conflict reports those names; hand-written Prolog models use numbers. A `.tm`'s `SOLVE` is applied by the translator: the module has only the chosen objective, or the ranked ones as clauses of `objective/2` in their order, and the constraints in use, and `left_out/1` names the others.
 
 **`for_each/3` scopes variables like a for loop.** The original sketch renamed every variable of the goal, which was the reason a `find_all` nested in it lost its constraints. The fix found during the review renamed only the element. That shared every other variable, including temporaries like `Next` above, so a model had to move them into helper predicates. Now, when a model's clause is loaded, each `for_each` called as a goal is rewritten:
 - variables that also occur elsewhere in the clause (`Rows`) are shared across iterations;

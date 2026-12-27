@@ -15,7 +15,8 @@
                                     text of the model, or null if it is already clear that it has
                                     no plan. Wanted is _{keep: Keep, goal: Goal}. Keep: the places
                                     (from 0) in constraints of the ones to include, or null for all;
-                                    Goal: whether to include the objective
+                                    Goal: whether to include the objective, or, of ranked ones, the
+                                    best values of the first, to include the next
         minizinc_answer(+File, +Found, -Dict)  solve_model/2's dict, from what that solver found:
                                     _{values: Values}, the text's plan, checked here against every
                                     constraint, or _{conflict: Places}
@@ -27,12 +28,14 @@
                      chosen columns
         constraints  the constraints' names
         objective    true if the model has one
-        objective_text  its name, or null
+        objective_text  its name, or null; the first's, if several are ranked
+        goals        the names of all, in their rank
         left_out     the constraints that its SOLVE leaves out (they are not in constraints)
         answer_tables  the tables its ANSWER names, or null if it has none
         prolog       the Prolog it is translated into
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
-                     rows}], objective: Value or null} or _{status: unsat, conflict: [Label]};
+                     rows}], objective: Value or null, objectives: [Value], one
+                     for each of goals} or _{status: unsat, conflict: [Label]};
                      either with answer_tables, as above
 */
 
@@ -103,7 +106,7 @@ failed(Error, Dict) :-
     error_dict(Error, Dict).
 
 checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
-                   objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut}) :-
+                   objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut, goals: Goals}) :-
     ir_prolog(File, Prolog),
     ir_load(File, M),
     rows(M, Rows),
@@ -113,7 +116,8 @@ checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: O
     (   catch(clause(M:objective(_, _), _), _, fail) -> Objective = true ; Objective = false ),
     (   catch(M:objective_text(ObjectiveText0), _, fail) -> ObjectiveText = ObjectiveText0 ; ObjectiveText = null ),
     (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ),
-    (   catch(M:left_out(LeftOut0), _, fail) -> LeftOut = LeftOut0 ; LeftOut = [] ).
+    (   catch(M:left_out(LeftOut0), _, fail) -> LeftOut = LeftOut0 ; LeftOut = [] ),
+    findall(G, catch(M:objective_text(G), _, fail), Goals).
 
 % The tables of M, each with its columns and those that are chosen (a variable in some row).
 tables(M, Rows, Tables) :-
@@ -156,10 +160,11 @@ answer(M, Tables, Answer) :-
     ;   Answer = _{status: unsat, conflict: []}
     ).
 
-solved(M, Tables, Rows, _{status: sat, tables: Solved, objective: V}) :-
+solved(M, Tables, Rows, _{status: sat, tables: Solved, objective: V, objectives: Vs}) :-
     maplist(shown(M), Rows, Shown),
     maplist(solved_table(Shown), Tables, Solved),
-    ( objective_value(M, Rows, V) -> true ; V = null ).
+    objective_values(M, Rows, Vs),
+    ( Vs = [V|_] -> true ; V = null ).
 
 shown(M, Row, Shown) :-
     tablemate:shown_row(M, Row, Shown).

@@ -18,8 +18,7 @@ CONSTRAINT all_different
     MUSTBE ALLDIFFERENT(places.Value)
 
 CONSTRAINT increasing_in_each_subset
-    FOREACH p IN places
-    FOREACH q IN places[Subset = p.Subset, Place = p.Place + 1]
+    FOREACH p IN places, q IN places[Subset = p.Subset, Place = p.Place + 1]
     MUSTBE p.Value < q.Value
 
 CONSTRAINT a_less_than_e

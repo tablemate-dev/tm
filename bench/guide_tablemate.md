@@ -130,14 +130,14 @@ A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `
 |---|---|
 | `FOREACH r IN t[...]` | every statement after it, to the end of the block, for each row of the lookup, as `r` |
 | `FOREACH v IN DOMAIN(t.Col)` | the same, for each value; also `IN (v1, v2, ...)`, `IN 1..5` or `IN name` (a `GLOBAL`) |
-| `FOREACH a IN ...` then `FOREACH b IN ...` | one `FOREACH` line per loop, one after the other: for each combination; a later source may use the names before it (`FOREACH b IN t[Day = a.Day]`) |
+| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`) |
 | `LOCAL r = t[...]` | names the one row of a lookup, as `r`, for the statements after it; used only inside aggregates (`SUM(r.Col)`, `COUNT(r)`, `FOR x IN r`), it names all the rows the lookup picks |
 | `LOCAL name = e` | names the value of `e` (a `SUM`, `d.Day + 1`) for the statements after it; `LOCAL z = t[...].Col` used only inside aggregates (`SUM(z)`) names the column |
 | `MUSTBE cond` | a requirement on chosen values |
 | `MUSTBE cond WHENEVER cond2` | the requirement `cond`, only when `cond2` holds: a condition on chosen values; one `WHENEVER`, at the end |
 | `MINIMIZE e`, `MAXIMIZE e` | the goal; last statement of the `OBJECTIVE` |
 
-A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. To loop over several things, write one `FOREACH` line for each, together, before the statements they repeat. A `FOREACH` after a statement goes inside the loops before it when it, or what follows, uses their rows; otherwise, or if it takes a loop's name again, that loop has ended and it starts a new one. Each loop variable and `LOCAL` needs a new name, not a table's.
+A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. A block has at most one: to loop over several things, put them all in it, with a comma between them, and each may use the names before it. A requirement that needs another `FOREACH` is two: write two `CONSTRAINT`s. Each loop variable and `LOCAL` needs a new name, not a table's.
 
 A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and `n % 2`, the remainder of a division, on numbers. `n % 2 = 1` says that `n` is odd, and `s.Place % 6 + 1` is the place after `s.Place` in a circle of six, numbered from 1. What follows `%` is known and positive, and the result goes from 0 to one less, also when `n` is negative: `-1 % 6` is 5. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
@@ -155,7 +155,7 @@ How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`,
 | `SUM(e FOR x IN t[...])`, `MAX(...)`, `MIN(...)` | of an expression of each row: `SUM(x.Hours * x.Does FOR x IN jobs)` |
 | `COUNT(cond FOR x IN t[...])` | how many rows meet a condition |
 | `SUM(e FOR v IN DOMAIN(t.Col))`, `MAX`, `MIN`, `COUNT(cond FOR v IN ...)` | over values: a `DOMAIN`, a list `(Van1, Van2)`, `1..5` or a `GLOBAL` |
-| `SUM(e FOR x IN a[...] FOR y IN b[...])`, `COUNT(cond FOR ... FOR ...)` | over pairs of rows of two tables (or twice the same); `b`'s lookup may use `x` |
+| `SUM(e FOR x IN a[...], y IN b[...])`, `COUNT(cond FOR x IN ..., y IN ...)` | over pairs of rows of two tables (or twice the same); `b`'s lookup may use `x` |
 | `MAX(e1, e2, ...)`, `MIN(e1, e2, ...)` | of a few values |
 
 A lookup inside an aggregate may test unknown columns: the row then counts only when the test holds, as the solver decides (`SUM(boxes[Van = Van1].Kg)`, the load of Van1). An aggregate's expression may look rows up with its own row or value: `SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..4)` adds up the legs between consecutive stops.
@@ -194,8 +194,7 @@ CONSTRAINT two_each_afternoon
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
 CONSTRAINT one_shift_a_day
-    FOREACH p IN DOMAIN(rota.Person)
-    FOREACH d IN DOMAIN(rota.Day)
+    FOREACH p IN DOMAIN(rota.Person), d IN DOMAIN(rota.Day)
     MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 
 CONSTRAINT vera_or_zed_each_shift
@@ -235,8 +234,7 @@ TABLE tickets
     UNKNOWN Price          IN 5..40
 
 CONSTRAINT three_more_each_step
-    FOREACH t IN tickets
-    FOREACH next IN tickets[Step = t.Step + 1]
+    FOREACH t IN tickets, next IN tickets[Step = t.Step + 1]
     MUSTBE next.Price >= t.Price + 3
 ```
 
@@ -358,8 +356,7 @@ TABLE talks
     UNKNOWN Start           IN 0..120
 
 CONSTRAINT one_talk_at_a_time
-    FOREACH a IN talks
-    FOREACH b IN talks[Talk <> a.Talk]
+    FOREACH a IN talks, b IN talks[Talk <> a.Talk]
     MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
 OBJECTIVE earliest_end

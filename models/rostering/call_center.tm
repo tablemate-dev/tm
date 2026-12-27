@@ -24,12 +24,9 @@ TABLE roster
     KNOWN   Day   IN Days
     UNKNOWN Works IN 0..1
 
-# Two loops, one for Monday and Friday and one for the other days.
 CONSTRAINT enough_agents
-    FOREACH day IN (Mon, Fri)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_busy
-    FOREACH day IN DOMAIN(roster[Day NOT IN (Mon, Fri)].Day)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_other
+    FOREACH day IN Days
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= (IF day IN (Mon, Fri) THEN min_busy ELSE min_other)
 
 CONSTRAINT max_three_agents
     FOREACH day IN Days

@@ -2,7 +2,9 @@
     that are mostly sums and costs, which CLP(FD) is slow on.
 
         minizinc_text(+Problem, +Numbers, +Goal, -Text)   the MiniZinc model of Problem with the
-                                    constraints Numbers, and its objective if Goal is true; fails if
+                                    constraints Numbers. Goal: false for no objective, true for the first,
+                                    or the best values of the first ones, for the next, with those
+                                    settled; fails if
                                     posting them already shows that there is no plan
         minizinc_plan(+Problem, +Values, -Rows)   the plan that gives the chosen cells Values, in
                                     the order of plan, the text's array; fails if a constraint of
@@ -32,8 +34,13 @@ minizinc_text(Problem, Numbers, Goal, Text) :-
     rows(Problem, Rows),
     term_variables(Rows, Cells0),
     tablemate:post(Numbers, Problem, Rows),
-    (   Goal == true, tablemate:objective_option(Problem, Rows, Option)
-    ->  Option =.. [Sense0, E0]
+    ( Goal == true -> Settled = [] ; Settled = Goal ),
+    (   is_list(Settled),
+        tablemate:objective_options(Problem, Rows, Options),
+        length(Settled, NSettled), length(Before, NSettled),
+        append(Before, [Option|_], Options)
+    ->  maplist([O, V]>>( arg(1, O, E1), E1 #= V ), Before, Settled),
+        Option =.. [Sense0, E0]
     ;   Sense0 = none, E0 = 0
     ),
     copy_term(Cells0-E0, Cells-E, Goals0),

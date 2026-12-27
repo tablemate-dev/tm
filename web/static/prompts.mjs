@@ -11,7 +11,7 @@ The request is prose: find its requirements yourself. Each becomes a CONSTRAINT,
 
 The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT name, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
 
-The user's model may end with a SOLVE, which is theirs: SOLVE goal WITHOUT c1, c2 says which OBJECTIVE to solve for, if there are several, and which CONSTRAINTs to leave out. Keep it as it is, unless they ask for something else.
+The user's model may end with a SOLVE, which is theirs: SOLVE goal WITHOUT c1, c2 says which OBJECTIVE to solve for, if there are several, and which CONSTRAINTs to leave out; SOLVE goal1 THEN goal2 is the best plan for goal1 and, among those, the best for goal2. Keep it as it is, unless they ask for something else.
 
 When the model is solved you see the result, and for an example problem whether the plan is right against the correct answer.`;
 
@@ -36,7 +36,8 @@ export function testText(t, what = "The proposal") {
             : "With it, no plan meets every block, even with no requirement: check the tables.");
     if (t.rules_out === true) out.push("It rules out some plans that the other blocks allow.");
     if (t.rules_out === false) out.push("It rules out no plan that the other blocks allow: as written, it adds nothing. That is right only if the tables already make it hold (then leave the block out, with a comment that says why).");
-    if (t.objective != null) out.push(`The best plan has objective ${t.objective}.`);
+    if (t.objectives?.length > 1) out.push(`The best plan has ${t.objectives.map((o) => `${o.name} ${o.value}`).join(", then ")}.`);
+    else if (t.objective != null) out.push(`The best plan has objective ${t.objective}.`);
     return out.join("\n");
 }
 
@@ -61,18 +62,35 @@ export function answerTables(a) {
     return { answer: a.tables.filter(named), others: a.tables.filter((t) => !named(t)) };
 }
 
+// The goals of a plan with their values, in their rank: [{name or null, value}].
+export function objectivesOf(result) {
+    const a = result.answer;
+    if (a.objectives && result.goals?.length) return a.objectives.map((value, i) => ({ name: result.goals[i], value }));
+    return a.objective === null ? [] : [{ name: result.objective_text ?? null, value: a.objective }];
+}
+
+// For a time-out with the first goals already proven: their best values, and the goal it stopped at. Else "".
+export function settledText(result) {
+    const { settled = [] } = result.answer, goals = result.goals ?? [];
+    if (!settled.length || !goals[settled.length]) return "";
+    return `${settled.map((v, i) => `the best ${goals[i]} is ${v}`).join(", ")}; the time ran out on ${goals[settled.length]}`;
+}
+
 // A service result (src/service.pl) as text, for the LLM and for copying: the ANSWER's tables.
 export function resultText(result) {
     if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
     const a = result.answer;
     if (!a) return "The model reads correctly.";
     const leftOut = result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "";
-    if (a.status === "timeout") return `The solver found no answer in time.${leftOut}`;
+    if (a.status === "timeout") {
+        const settled = settledText(result);
+        return `The solver found no answer in time${settled && `: ${settled}`}.${leftOut}`;
+    }
     if (a.status === "unsat")
         return (a.conflict.length
             ? `No plan. These constraints cannot hold together:\n${a.conflict.map((c) => `- ${c}`).join("\n")}`
             : "No plan, even with no constraint: check the tables.") + leftOut;
-    const objective = a.objective === null ? "" : `\nObjective${result.objective_text ? ` (${result.objective_text})` : ""}: ${a.objective}`;
+    const objective = objectivesOf(result).map((o) => `\nObjective${o.name ? ` (${o.name})` : ""}: ${o.value}`).join("");
     const { answer, others } = answerTables(a);
     const rest = others.length ? `\n\n(Not shown: ${others.map((t) => `TABLE ${t.name}`).join(", ")}.)` : "";
     return `The best plan:\n${answer.map(tableText).join("\n\n")}${objective}${leftOut}${rest}`;

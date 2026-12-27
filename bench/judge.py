@@ -101,21 +101,40 @@ def problem_of(path):
     return G.load(path.parent.name, "library" if pid == "library-desk" else pid)
 
 
+def together(blocks):
+    """Constraints as one: the goals of all, or false if any can't hold. Each has auxiliary variables of
+    its own, a0, a1, ..., so those of the second get names of their own, and so on."""
+    def renamed(t, k):
+        if isinstance(t, list):
+            return [renamed(x, k) for x in t]
+        if isinstance(t, dict):
+            return {key: f"{x}_{k}" if key == "v" and x.startswith("a") else renamed(x, k) for key, x in t.items()}
+        return t
+    if len(blocks) == 1:
+        return blocks[0]
+    if any(b["goals"] is False for b in blocks):
+        return {"goals": False}
+    return {"goals": [g for k, b in enumerate(blocks) for g in (renamed(b["goals"], k) if k else b["goals"])]}
+
+
 def resolve_requirements(problem, exported):
     """The constraints of a reference by the number of their requirement, as bench/gold/names.json gives
-    them: for each problem, the name of the CONSTRAINT of each requirement in order, or null for one that
-    the tables make hold. (A collection's problem has no numbered requirements: its names are free.)"""
+    them: for each problem, the name of the CONSTRAINT of each requirement in order, a list of names for one
+    said in several, or null for one that the tables make hold. (A collection's problem has no numbered requirements: its names are free.)"""
     if exported.get("status") != "ok" or isinstance(problem, G.AnswerProblem):
         return exported
     listed = json.loads(NAMES.read_text()).get(f"{problem.domain}/{problem.id}", [])
-    numbers = {name: n for n, name in enumerate(listed, 1) if name}
+    numbers = {name: n for n, names in enumerate(listed, 1) if names for name in ([names] if isinstance(names, str) else names)}
     unknown = [name for name in exported["constraints"] if name not in numbers]
     if unknown:
         return {"status": "error", "error": f"{', '.join(unknown)}: not a name of {problem.domain}/{problem.id} in bench/gold/names.json"}
     answer = exported["answer"].copy()
     if answer.get("status") == "unsat":
-        answer["conflict"] = [numbers[name] for name in answer["conflict"]]
-    return {**exported, "constraints": {str(numbers[name]): block for name, block in exported["constraints"].items()},
+        answer["conflict"] = sorted({numbers[name] for name in answer["conflict"]})
+    blocks = {}
+    for name, block in exported["constraints"].items():
+        blocks.setdefault(str(numbers[name]), []).append(block)
+    return {**exported, "constraints": {n: together(bs) for n, bs in blocks.items()},
             "held": [n for n, name in enumerate(listed, 1) if name is None], "answer": answer}
 
 

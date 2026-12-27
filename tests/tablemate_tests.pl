@@ -161,7 +161,7 @@ test(every_numbered_requirement_is_a_constraint, [forall((expected(M, _), (Model
     maplist(requirement_number(Model), Labels, Stated),
     findall(N, ( \+ clause(Model:source(_), _), requirement_names(Model, Names), nth1(N, Names, null) ), Held),
     append(Stated, Held, Unsorted),
-    msort(Unsorted, Numbers).
+    sort(Unsorted, Numbers).                    % a requirement may be said in two
 
 :- end_tests(models).
 
@@ -180,14 +180,15 @@ check(conflicts(Minimal), Model) :-
     memberchk(Numbers, Minimal).
 
 % A .tm's constraints have names: bench/gold/names.json lists those of each problem by the number of
-% their requirement, null for one that the tables make hold.
+% their requirement, a list of names for one said in several, null for one that the tables make hold.
 requirement_number(_, Number, Number) :-
     integer(Number),
     !.
 requirement_number(Model, Name, Number) :-
     requirement_names(Model, Names),
     atom_string(Name, Text),
-    nth1(Number, Names, Text),
+    nth1(Number, Names, Listed),
+    ( Listed = Text ; is_list(Listed), memberchk(Text, Listed) ),
     !.
 
 requirement_names(Model, Names) :-
@@ -441,38 +442,34 @@ test(count_of_a_condition) :-
     ir_plans(T2, P2),
     P2 =:= 3.                                   % all on the same day
 
-% A FOREACH after a statement: a loop of its own, when it takes the name again or nothing after it
-% uses the loop before; inside that loop otherwise.
-test(foreach_after_a_statement) :-
+% A block has one FOREACH, with a comma between its loops, for every statement after it.
+test(one_foreach_a_block) :-
     forall(member(Rest-Count,
-                  ["MUSTBE c.Day <= 2\n  FOREACH c IN chores\n  MUSTBE c.Day >= 2\n"-1,
-                   "MUSTBE c.Day <= 2\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1,
-                   "MUSTBE c.Day <= 3\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n"-6,
-                   "LOCAL later = c.Day + 1\n  MUSTBE later <= 3\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2\n"-1]),
-           (   string_concat("CONSTRAINT r1\n  FOREACH c IN chores\n  ", Rest, Block),
+                  ["FOREACH c IN chores, d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n"-6,
+                   "FOREACH c IN chores,\n          d IN chores[Chore <> c.Chore, Chore IN (cooking, laundry)],\n    v IN (1, 2)\n  MUSTBE c.Day <> d.Day + v - v\n"-6,
+                   "FOREACH v IN 1..2, c IN chores\n  MUSTBE c.Day <= v + 1\n  MUSTBE c.Day >= v\n"-1,
+                   % after a statement, for those that follow
+                   "LOCAL last = 2\n  MUSTBE chores[Chore = cooking].Day = 1\n  FOREACH c IN chores\n  MUSTBE c.Day <= last\n"-4]),
+           (   string_concat("CONSTRAINT r1\n  ", Rest, Block),
                ir_model(Block, Text),
                ir_plans(Text, Plans),
-               Plans =:= Count
-           )),
-    % a loop with no rows doesn't take the next one with it
-    ir_model("CONSTRAINT r1\n  FOREACH v IN DOMAIN(chores.Day)\n  FOREACH c IN chores[Chore <> cooking, Chore <> dishes, Chore <> laundry]\n\c
-              MUSTBE c.Day <= v\n  FOREACH d IN chores\n  MUSTBE d.Day = 1\n", Empty),
-    ir_plans(Empty, 1),
-    % an inner loop still in use keeps the outer one
-    ir_model("CONSTRAINT r1\n  FOREACH v IN (1, 2)\n  FOREACH c IN chores\n  MUSTBE c.Day <= v + 1\n\c
-              FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day = d.Day\n", Kept),
-    ir_plans(Kept, 2),
-    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Twice),
-    ir_error(Twice, Message),
-    contains(Message, "c is already a name here").
+               assertion(Plans =:= Count)
+           )).
 
-test(foreach_lines_nest) :-
-    ir_model("CONSTRAINT r1\n  FOREACH c IN chores, d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", Comma),
-    ir_error(Comma, CommaMessage),
-    contains(CommaMessage, "put each on its own line"),
-    ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  FOREACH d IN chores[Chore <> c.Chore]\n  MUSTBE c.Day <> d.Day\n", T2),
-    ir_plans(T2, P2),
-    P2 =:= 6.
+test(foreach_mistakes) :-
+    forall(member(Rest-Hint,
+                  ["FOREACH c IN chores\n  FOREACH d IN chores\n  MUSTBE c.Day <= d.Day"-"a block has one FOREACH: put its loops together with a comma between them, FOREACH c IN ..., d IN ...",
+                   "FOREACH c IN chores\n  LOCAL e = c.Day\n  FOREACH d IN chores\n  MUSTBE e <= d.Day"-"FOREACH c IN ..., d IN ...",
+                   "FOREACH c IN chores\n  MUSTBE c.Day <= 2\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2"-"put this one in another CONSTRAINT",
+                   "FOREACH c, d IN chores\n  MUSTBE c.Day <= d.Day"-"each loop has its own IN: FOREACH c IN ..., d IN ...",
+                   "FOREACH c IN chores FOR d IN chores\n  MUSTBE c.Day <= d.Day"-"Between the loops of a FOREACH goes a comma",
+                   "FOREACH c IN chores,\n  MUSTBE c.Day <= 2"-"cannot read `FOREACH c IN chores,`",
+                   "FOREACH c IN chores, c IN chores\n  MUSTBE c.Day <= 2"-"c is already a name here"]),
+           (   string_concat("CONSTRAINT r1\n  ", Rest, Block),
+               ir_model(Block, Text),
+               ir_error(Text, Message),
+               assertion(contains(Message, Hint))
+           )).
 
 test(one_row_needs_no_brackets) :-
     forall(member(Lookup-Hint, ["plan[x1].x1"-"write plan.x1, not plan[x1]", "plan[1].x1"-"write plan.Col, not plan[1]"]),
@@ -503,7 +500,10 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"a range goes from one number to another",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
                    "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
-                   "MUSTBE SUM(c.Day * d.Day FOR c IN chores, d IN chores) = 1"-"write ... FOR d IN ..., not ..., d IN ...",
+                   "MUSTBE SUM(c.Day * d.Day FOR c IN chores FOR d IN chores) = 1"-"an aggregate has one FOR: put a comma between its loops, FOR c IN ..., d IN ...",
+                   "MUSTBE COUNT(c.Day = d.Day FOR c IN chores[Day = 1] FOR d IN chores) = 1"-"FOR c IN ..., d IN ...",
+                   "MUSTBE SUM(1 FOR c IN chores, d IN c.Day) = 1"-"a loop goes over rows",
+                   "MUSTBE SUM(1 FOR c IN chores, d IN chores, e IN chores) = 1"-"at most two sources: F(e FOR x IN a[...], y IN b[...])",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 ENDIF)"-"an IF has no ENDIF: it ends with its closing parenthesis",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 endif) + 1"-"Leave the endif out",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= IF c.Chore = cooking THEN 2 ELSE 3 END IF"-"an IF has no END",
@@ -805,7 +805,7 @@ test(aggregates_that_depend_on_the_solver) :-
 test(loop_values_without_a_row_count_as_none) :-
     Tables = "TABLE t\n  KNOWN P IN ~w\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
               TABLE likes\n  KNOWN (P, C, N) IN ((~w, 1, 5), (~w, 2, 5))\n\c
-              CONSTRAINT r\n  FOREACH p IN ~w\n  FOREACH c IN DOMAIN(t.C)\n  MUSTBE t[P = p, C = c].X = 0 WHENEVER ~w\n",
+              CONSTRAINT r\n  FOREACH p IN ~w, c IN DOMAIN(t.C)\n  MUSTBE t[P = p, C = c].X = 0 WHENEVER ~w\n",
     forall(( member(Ps-A-B, ["0..2"-1-2, "(ann, bob, cy)"-bob-cy]),
              member(Loop, ["DOMAIN(t.P)", Ps]),
              member(When, ["COUNT(likes[P = p, C = c]) = 0", "SUM(likes[P = p, C = c].N) = 0",
@@ -834,7 +834,7 @@ test(in_domain_in_a_condition_points_to_count) :-
                         "MUSTBE t[P = p, C = c].X = 0 WHENEVER c IN DOMAIN(likes.C)"-"COUNT(likes[C = c]) >= 1"]),
            (   format(string(Text), "TABLE t\n  KNOWN P IN 1..2\n  KNOWN C IN 1..2\n  UNKNOWN X IN 0..1\n\c
                                      TABLE likes\n  KNOWN (P, C) IN ((1, 1), (2, 2))\nCONSTRAINT r\n\c
-                                       FOREACH p IN 1..2\n  FOREACH c IN 1..2\n  ~w\n", [S]),
+                                       FOREACH p IN 1..2, c IN 1..2\n  ~w\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
            )).
@@ -856,7 +856,7 @@ test(in_domain_in_brackets) :-
                    "FOREACH r IN DOMAIN(regions.R)\n  MUSTBE COUNT(f[ID IN DOMAIN(serves[R = r].F), X = 1]) <= 1"-54,
                    "FOREACH r IN 1..2\n  MUSTBE COUNT(f[ID NOT IN DOMAIN(serves[R = r].F), X = 1]) = 0"-9,
                    "FOREACH r IN 3..3\n  MUSTBE COUNT(f[ID NOT IN DOMAIN(serves[R = r].F), X = 1]) = 0"-9,
-                   "FOREACH r IN regions\n  FOREACH x IN f[ID IN DOMAIN(serves[R = r.R, W > r.R + 4].F)]\n  MUSTBE x.X = 1"-18,
+                   "FOREACH r IN regions, x IN f[ID IN DOMAIN(serves[R = r.R, W > r.R + 4].F)]\n  MUSTBE x.X = 1"-18,
                    "FOREACH r IN regions[R = 2]\n  MUSTBE f[ID IN DOMAIN(serves[R = r.R].F)].X = 1"-36,
                    "MUSTBE COUNT(f[ID IN DOMAIN(serves[R = 1].F), X = 1]) = 2"-18,
                    "MUSTBE COUNT(f[ID IN DOMAIN(serves.F), X = 1]) = 3"-9,
@@ -902,15 +902,15 @@ test(lists_in_cells) :-
                    "FOREACH k IN DOMAIN(l.K)\n  MUSTBE COUNT(f[ID IN l[K = k].Opts, X = 1]) >= l[K = k].Need"-27,
                    "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN DOMAIN(l[K = r.K].Opts), X = 1]) >= r.Need"-27,
                    "FOREACH r IN l[K = 1]\n  MUSTBE COUNT(f[ID NOT IN r.Opts, X = 1]) = 0"-36,
-                   "FOREACH r IN l[K = 1]\n  FOREACH x IN f[ID IN r.Opts]\n  MUSTBE x.X = 1"-18,
+                   "FOREACH r IN l[K = 1], x IN f[ID IN r.Opts]\n  MUSTBE x.X = 1"-18,
                    "LOCAL r = l[K = 1]\n  MUSTBE SUM(f[ID IN r.Opts].X) = 2"-18,
                    "FOREACH o IN DOMAIN(l[K = 1].Opts)\n  MUSTBE f[ID = o].X = 1"-18,
                    "MUSTBE COUNT(f[ID IN DOMAIN(l.Opts), X = 1]) = 3"-9,
                    "MUSTBE SUM(COUNT(f[ID IN r.Opts, X = 1]) FOR r IN l) = 3"-9,
                    "FOREACH x IN f\n  MUSTBE COUNT(x.ID IN r.Opts FOR r IN l) * x.X = 0"-9,
                    % a chosen value in the list: a name, a number, an expression
-                   "FOREACH r IN l[K = 1]\n  FOREACH q IN z\n  MUSTBE q.By IN r.Opts"-48,
-                   "FOREACH r IN l[K = 1]\n  FOREACH q IN z\n  MUSTBE q.By NOT IN r.Opts"-24,
+                   "FOREACH r IN l[K = 1], q IN z\n  MUSTBE q.By IN r.Opts"-48,
+                   "FOREACH r IN l[K = 1], q IN z\n  MUSTBE q.By NOT IN r.Opts"-24,
                    "FOREACH q IN z\n  MUSTBE q.By IN l[K = 3].Opts WHENEVER f[ID = a].X = 1"-36,
                    "MUSTBE COUNT(z[By IN l[K = 1].Opts]) = 1"-48,
                    "FOREACH q IN z\n  MUSTBE q.Num IN l[K = 1].Nums"-48,
@@ -929,7 +929,7 @@ test(lists_in_cells_errors) :-
                    "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.K, X = 1]) = 1"-"K holds one value",
                    "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.Optz, X = 1]) = 1"-"no column Optz",
                    "MUSTBE COUNT(f[ID IN l.Opts, X = 1]) = 1"-"DOMAIN(l.Opts)",
-                   "FOREACH r IN l\n  FOREACH o IN r.Opts\n  MUSTBE f[ID = o].X = 1"-"a loop goes over rows",
+                   "FOREACH r IN l, o IN r.Opts\n  MUSTBE f[ID = o].X = 1"-"a loop goes over rows",
                    "FOREACH q IN z\n  MUSTBE q.By IN l[K = q.Num].Opts"-"a row that the solver chooses",
                    "FOREACH q IN z\n  MUSTBE q.Num IN l[K = 1].Opts"-"the list holds names",
                    "MUSTBE COUNT(f[ID = a, X = 1) = 1"-"a ] is missing"]),
@@ -993,7 +993,7 @@ test(abs_is_the_absolute_value) :-
               CONSTRAINT r\n  MUSTBE MAX(ABS(t.X - t.T)) = 0\n", One),
     One =:= 1,
     ir_plans("TABLE t\n  KNOWN D IN 1..4\n  UNKNOWN X IN 0..1\n\c
-              CONSTRAINT r\n  FOREACH a IN t[D = 1]\n  FOREACH b IN t[D = ABS(a.D - 3)]\n  MUSTBE b.X = 1\n", Eight),
+              CONSTRAINT r\n  FOREACH a IN t[D = 1], b IN t[D = ABS(a.D - 3)]\n  MUSTBE b.X = 1\n", Eight),
     Eight =:= 8.
 
 test(abs_in_a_test_on_known_values) :-
@@ -1085,6 +1085,36 @@ test(solve_chooses_the_goal_and_leaves_constraints_out) :-
     service(solve_model, All, C),
     C.left_out == [], C.answer.conflict == [x_three, x_two].
 
+% The goals of the example: the total is least for 9 plans, whose spread and z differ.
+ranked_example("TABLE t\n  KNOWN A IN (x, y, z)\n  UNKNOWN B IN 0..3\nCONSTRAINT total\n  MUSTBE SUM(t.B) >= 4\n\c
+                OBJECTIVE few\n  MINIMIZE SUM(t.B)\nOBJECTIVE even\n  MINIMIZE MAX(t.B) - MIN(t.B)\n\c
+                OBJECTIVE high_z\n  MAXIMIZE t[A = z].B\n").
+
+% THEN: each goal among the best plans for those before it. Checked against all the plans, in both solvers' texts.
+test(ranked_goals) :-
+    ranked_example(Model),
+    forall(member(Goals-Plans-Values,
+                  [[few, even, high_z]-[[1, 1, 2]]-[4, 1, 2],
+                   [few, high_z, even]-[[0, 1, 3], [1, 0, 3]]-[4, 3, 3],
+                   [high_z, even, few]-[[3, 3, 3]]-[3, 0, 9],
+                   [even, few]-[[2, 2, 2]]-[0, 6]]),
+           (   atomic_list_concat(Goals, ' THEN ', Ranked),
+               format(string(Text), "~wSOLVE ~w\n", [Model, Ranked]),
+               service(solve_model, Text, D),
+               D.answer.tables = [T],
+               findall(B, member([_, B], T.rows), Plan),
+               assertion(memberchk(Plan, Plans)),
+               assertion([D.goals, D.answer.objectives] == [Goals, Values]),
+               Goals = [First|_], Values = [Best|_],
+               assertion([D.objective_text, D.answer.objective] == [First, Best])
+           )),
+    string_concat(Model, "SOLVE high_z THEN few WITHOUT total\n", Without),
+    service(solve_model, Without, W),
+    W.answer.objectives == [3, 3], W.left_out == [total],
+    string_concat(Model, "CONSTRAINT none\n  MUSTBE SUM(t.B) <= 3\nSOLVE few THEN even\n", None),
+    service(solve_model, None, N),
+    msort(N.answer.conflict, [none, total]).
+
 test(solve_is_optional_with_one_goal_or_none) :-
     Model = "TABLE t\n  KNOWN A IN (x)\n  UNKNOWN B IN 1..3\nCONSTRAINT high\n  MUSTBE t[A = x].B >= 2\n",
     forall(member(More-Value, [""-null, "SOLVE\n"-null, "OBJECTIVE low\n  MINIMIZE t[A = x].B\n"-2, "OBJECTIVE low\n  MINIMIZE t[A = x].B\nSOLVE\n"-2,
@@ -1094,9 +1124,14 @@ test(solve_is_optional_with_one_goal_or_none) :-
 test(solve_mistakes) :-
     solve_example(Model),
     forall(member(Solve-Hint,
-                  [""-"line 12: there are 2 OBJECTIVEs, and a model is solved for one: choose it, SOLVE low_y or SOLVE high_y",
+                  [""-"line 12: there are 2 OBJECTIVEs, and a model is solved for one: choose it, SOLVE low_y; rank them, SOLVE low_y THEN high_y; or put them together",
                    "SOLVE WITHOUT x_two\n"-"line 14: there are 2 OBJECTIVEs",
-                   "SOLVE low_y, high_y\n"-"a SOLVE names at most one OBJECTIVE",
+                   "SOLVE low_y, high_y\n"-"goals are ranked with THEN, not a comma: SOLVE low_y THEN high_y",
+                   "SOLVE low_y THEN\n"-"SOLVE goal1 THEN goal2",
+                   "SOLVE low_y then high_y\n"-"write THEN, not then",
+                   "SOLVE low_y THEN low_y\n"-"names each goal once",
+                   "SOLVE low_y THEN differ\n"-"differ is a CONSTRAINT, not an OBJECTIVE",
+                   "SOLVE low_y THEN high\n"-"there is no OBJECTIVE high:",
                    "SOLVE low_y WITHOUT\n"-"SOLVE goal WITHOUT c1, c2",
                    "SOLVE low_y without x_two\n"-"write WITHOUT, not without",
                    "SOLVE lowy WITHOUT x_two\n"-"there is no OBJECTIVE lowy: the model has low_y, high_y",
@@ -1193,7 +1228,7 @@ test(ends_of_a_range_that_are_not_numbers) :-
                     ["0..MAX(h)", C]-"p is a name",
                     ["3..MIN(d.V) - 3", C]-"the range is empty: it goes from 3 to 2",
                     ["0..(IF 1 = 1 THEN 2 ELSE 3)", C]-"MAX, MIN, SUM or COUNT",
-                    ["0..9", "FOREACH i IN 1..2\n  FOREACH j IN i + 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"test j in the requirement",
+                    ["0..9", "FOREACH i IN 1..2, j IN i + 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"test j in the requirement",
                     ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"the ends of a loop's range are known"
                   ]),
            (   format(string(Text), Model, [X, S]),
@@ -1389,37 +1424,38 @@ pair_tables("TABLE items\n  KNOWN Item IN (a, b)\n  UNKNOWN Selected IN 0..1\n\c
 test(aggregate_over_two_tables) :-
     pair_tables(Tables),
     string_concat(Tables, "CONSTRAINT r1\n\c
-      MUSTBE SUM(x.Selected * p.Cost FOR x IN items FOR p IN prices[Item = x.Item]) <= 2\n", Model),
+      MUSTBE SUM(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]) <= 2\n", Model),
     ir_plans(Model, Plans),
     Plans =:= 2,
     string_concat(Tables, "CONSTRAINT r1\n\c
-      MUSTBE COUNT(x.Selected = 1 FOR x IN items FOR p IN prices[Item = x.Item]) = 1\n", Count),
+      MUSTBE COUNT(x.Selected = 1 FOR x IN items, p IN prices[Item = x.Item]) = 1\n", Count),
     ir_plans(Count, CountPlans),
     CountPlans =:= 2,
     string_concat(Tables, "CONSTRAINT r1\n  FOREACH outer IN items\n\c
-      MUSTBE SUM(x.Selected * p.Cost FOR x IN items[Item = outer.Item] FOR p IN prices[Item = x.Item]) = outer.Selected * 2\n", Correlated),
+      MUSTBE SUM(x.Selected * p.Cost FOR x IN items[Item = outer.Item], p IN prices[Item = x.Item]) = outer.Selected * 2\n", Correlated),
     ir_plans(Correlated, CorrelatedPlans),
     CorrelatedPlans =:= 2,
+    % the comma of the loops and that of MAX's values
     string_concat(Tables, "CONSTRAINT r1\n\c
-      MUSTBE SUM(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]) <= 2\n", Comma),
-    ir_error(Comma, CommaMessage),
-    contains(CommaMessage, "has a FOR of its own").
+      MUSTBE MAX(SUM(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]), 1) <= 2\n", Values),
+    ir_plans(Values, ValuesPlans),
+    ValuesPlans =:= 2.
 
 test(aggregate_over_pairs_of_the_same_table_shares_choices) :-
     pair_tables(Tables),
     string_concat(Tables, "CONSTRAINT r1\n\c
-      MUSTBE COUNT(x.Selected = 1 AND y.Selected = 1 FOR x IN items FOR y IN items) = 4\n", Model),
+      MUSTBE COUNT(x.Selected = 1 AND y.Selected = 1 FOR x IN items, y IN items) = 4\n", Model),
     ir_plans(Model, Plans),
     Plans =:= 1.
 
 test(two_table_aggregate_extremes) :-
     pair_tables(Tables),
     string_concat(Tables, "CONSTRAINT r1\n\c
-      MUSTBE MAX(x.Selected * p.Cost FOR x IN items FOR p IN prices[Item = x.Item]) <= 2\n", Extreme),
+      MUSTBE MAX(x.Selected * p.Cost FOR x IN items, p IN prices[Item = x.Item]) <= 2\n", Extreme),
     ir_plans(Extreme, ExtremePlans),
     ExtremePlans =:= 2,
     string_concat(Tables, "CONSTRAINT r1\n  FOREACH outer IN items\n\c
-      MUSTBE MAX(x.Selected + outer.Selected FOR x IN items FOR p IN prices[Item = x.Item]) = outer.Selected\n", Correlated),
+      MUSTBE MAX(x.Selected + outer.Selected FOR x IN items, p IN prices[Item = x.Item]) = outer.Selected\n", Correlated),
     ir_plans(Correlated, CorrelatedPlans),
     CorrelatedPlans =:= 1.
 
@@ -1727,7 +1763,7 @@ test(errors_show_what_to_write) :-
                    "FOREACH r IN t\n  MUSTBE t[r.A].X = 1"-"write t[A = r.A]",
                    "FOREACH r IN t\n  MUSTBE r.X = sizes[1]"-"sizes is a GLOBAL list, and a list has no positions",
                    "FOREACH r IN t\n  MUSTBE r.X[A = a] = 1"-"r.X is one value, so it can't be looked into with [...]",
-                   "FOREACH r IN t\n  FOREACH s IN t\n  MUSTBE (r.A, s.A) IN pairs OR r.X = 1"-"COUNT(pairs[P = r.A, Q = s.A]) >= 1, not (r.A, s.A) IN pairs",
+                   "FOREACH r IN t, s IN t\n  MUSTBE (r.A, s.A) IN pairs OR r.X = 1"-"COUNT(pairs[P = r.A, Q = s.A]) >= 1, not (r.A, s.A) IN pairs",
                    "MUSTBE SUM(t[X IN 1].X) = 1"-"for one value, write X = 1",
                    "FOREACH r IN t\n  MUSTBE COUNT(pairs[P = r]) = r.X"-"r is a row: write one of its values, r.A or r.X",
                    "MUSTBE SUM(X FOR r IN t) = 1"-"X is a column of t, and needs the row it is taken from: name the row and write x.X",
@@ -2049,6 +2085,18 @@ test(minizinc_text_and_answer) :-
     D5.answer.conflict == [one_each].
 
 % Every kind of goal that CLP(FD) leaves has its MiniZinc, or an error that says which doesn't.
+% For MiniZinc, the next goal is asked for with the best values of those before it.
+test(ranked_goals_in_minizinc) :-
+    plunit_ir:ranked_example(Model0),
+    string_concat(Model0, "SOLVE few THEN high_z\n", Model),
+    service(to_minizinc(null, true), Model, D1),
+    contains(D1.minizinc, "solve minimize goal;"),
+    service(to_minizinc(null, [4]), Model, D2),
+    contains(D2.minizinc, "solve maximize goal;"),
+    contains(D2.minizinc, "constraint (4 = ("),
+    service(from_minizinc(_{values: [1, 0, 3]}), Model, D3),
+    D3.answer.objectives == [4, 3].
+
 test(minizinc_goals) :-
     Texts = [ '$v'(1) + 2 * '$v'(2) + -3 #=< max('$v'(3), 4) - "((v1 + (2 * v2) + (-3)) <= max(v3, 4))",
               '$v'(1) ^ 2 + 1 #= '$v'(2)                     - "(((v1 * v1) + 1) = v2)",

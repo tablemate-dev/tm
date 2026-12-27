@@ -67,8 +67,8 @@ What differs:
 | what is decided | arrays of `var` | `UNKNOWN` columns: the solver chooses the value in each row |
 | all the combinations | an array with two indexes, `[PERSON, SHIFT]` | two `KNOWN` lines: every value of one with every value of the other |
 | one value | `works[Vera, MonAM]`, by its indexes | `rota[Person = Vera, Shift = MonAM].Works`, by the values of named columns |
-| a requirement | `constraint ...;`, with its text in a comment | `CONSTRAINT name`, then `FOREACH` lines, then `MUSTBE` |
-| for each | `forall(s in SHIFT)(...)` | `FOREACH s IN DOMAIN(rota.Shift)`, for the values of a column, or `FOREACH r IN rota[...]`, for the rows; it holds for the lines after it, to the end of the block |
+| a requirement | `constraint ...;`, with its text in a comment | `CONSTRAINT name`, then a `FOREACH` if needed, then `MUSTBE` |
+| for each | `forall(s in SHIFT)(...)` | `FOREACH s IN DOMAIN(rota.Shift)`, for the values of a column, or `FOREACH r IN rota[...]`, for the rows; it holds for the lines after it, to the end of the block; `FOREACH a IN ..., b IN ...` for each combination |
 | the goal | `solve minimize e;`, `solve maximize e;`; without one, `solve satisfy;` | `OBJECTIVE name` and `MINIMIZE e` or `MAXIMIZE e`; without one, nothing |
 | the order | `include`, sets, data, variables, constraints, `solve` | `GLOBAL`s, `TABLE`s, `ANSWER` (the table with the plan), `CONSTRAINT`s, `OBJECTIVE` |
 | form | every item ends with `;`; comments start with `%` | nothing ends a line; keywords are in capitals; comments start with `#` |
@@ -135,8 +135,7 @@ CONSTRAINT two_each_afternoon
     MUSTBE COUNT(rota[Shift = s, Works = 1]) = 2
 
 CONSTRAINT one_shift_a_day
-    FOREACH p IN DOMAIN(rota.Person)
-    FOREACH d IN DOMAIN(rota.Day)
+    FOREACH p IN DOMAIN(rota.Person), d IN DOMAIN(rota.Day)
     MUSTBE COUNT(rota[Person = p, Day = d, Works = 1]) <= 1
 
 CONSTRAINT senior_on_every_shift
@@ -627,8 +626,7 @@ TABLE talks
 ANSWER talks
 
 CONSTRAINT one_talk_at_a_time
-    FOREACH a IN talks
-    FOREACH b IN talks[Talk <> a.Talk]
+    FOREACH a IN talks, b IN talks[Talk <> a.Talk]
     MUSTBE a.Start + a.Minutes <= b.Start OR b.Start + b.Minutes <= a.Start
 
 OBJECTIVE earliest_end
@@ -656,8 +654,7 @@ TABLE tickets
 ANSWER tickets
 
 CONSTRAINT three_more_each_step
-    FOREACH t IN tickets
-    FOREACH next IN tickets[Place = t.Place + 1]
+    FOREACH t IN tickets, next IN tickets[Place = t.Place + 1]
     MUSTBE next.Price >= t.Price + 3
 
 OBJECTIVE lowest_total
@@ -727,7 +724,7 @@ OBJECTIVE shortest_route
 | a sum over things | `sum(p in PARCEL)(kg[p] * taken[p])` | `SUM(x.Kg * x.Taken FOR x IN parcels)` |
 | a sum of some of them | `sum(p in PARCEL where kg[p] > 9)(taken[p])` | `SUM(parcels[Kg > 9].Taken)` |
 | how many meet a condition | `sum(p in PARCEL)(truck[p] = Big)` | `COUNT(parcels[Truck = Big])` |
-| over pairs | `sum(a, b in TASK where a < b)(...)` | `SUM(... FOR a IN tasks FOR b IN tasks[Place > a.Place])`, with a numbered column |
+| over pairs | `sum(a, b in TASK where a < b)(...)` | `SUM(... FOR a IN tasks, b IN tasks[Place > a.Place])`, with a numbered column |
 | a condition as 0 or 1 | `(load > 0)`, `bool2int(load > 0)` | `(load > 0)` |
 | a number with a name | `int: cap = 35;` | `GLOBAL cap = 35` |
 | a list with a name | `set of PERSON: seniors = {Vera, Zed};` | `GLOBAL seniors = (Vera, Zed)` |

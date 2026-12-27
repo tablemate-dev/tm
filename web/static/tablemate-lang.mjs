@@ -51,7 +51,7 @@ const tablemateLanguage = StreamLanguage.define({
         state.after = null;
         if (after === "dot") return "propertyName";
         if (BLOCKS.has(w) || STATEMENTS.has(w) || CONNECTIVES.has(w)) {
-            if (w !== "WITHOUT") state.solve = w === "SOLVE";                // its names may go on, on the next lines
+            if (w !== "WITHOUT" && w !== "THEN") state.solve = w === "SOLVE";                // its names may go on, on the next lines
             if (w === "CONSTRAINT" || w === "OBJECTIVE") state.after = "label";
             return "keyword";
         }
@@ -105,8 +105,14 @@ export function scan(text) {
                 if (depth === 1 && (j === i + 1 || is(j, ","))) declare(j + 1, "column", global);
             }
         } else if (t.text === "KNOWN" || t.text === "UNKNOWN") declare(i + 1, "column", global);
-        else if ((t.text === "FOREACH" || t.text === "FOR") && is(i + 2, "IN")) declare(i + 1, "variable", t.block.names);
-        else if (t.text === "LOCAL" && is(i + 2, "=")) declare(i + 1, "variable", t.block.names);
+        else if (t.text === "FOREACH" || t.text === "FOR") {
+            // the names of its loops: after it, and after each comma that is not in brackets of its own
+            for (let j = i, depth = 0; tokens[j] && depth >= 0 && (j === i || !(BLOCKS.has(tokens[j].text) || STATEMENTS.has(tokens[j].text))); j++) {
+                if ("([".includes(tokens[j].text)) depth++;
+                else if (")]".includes(tokens[j].text)) depth--;
+                else if (depth === 0 && (j === i || is(j, ",")) && is(j + 2, "IN")) declare(j + 1, "variable", t.block.names);
+            }
+        } else if (t.text === "LOCAL" && is(i + 2, "=")) declare(i + 1, "variable", t.block.names);
     });
     const found = [];
     tokens.forEach((t, i) => {

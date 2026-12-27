@@ -21,8 +21,7 @@ TABLE schedule
 # Every day, each shift is assigned to a single nurse: by design: each row is a day and a shift, with one Nurse
 
 CONSTRAINT one_shift_a_day
-    FOREACH day IN DOMAIN(schedule.Day)
-    FOREACH nurse IN DOMAIN(schedule.Nurse)
+    FOREACH day IN DOMAIN(schedule.Day), nurse IN DOMAIN(schedule.Nurse)
     MUSTBE COUNT(schedule[Day = day, Nurse = nurse]) <= 1
 
 CONSTRAINT at_least_two_shifts

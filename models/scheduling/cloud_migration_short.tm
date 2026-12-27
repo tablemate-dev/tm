@@ -30,8 +30,8 @@ CONSTRAINT max_three_per_window
     MUSTBE COUNT(services[Window = window]) <= max_services
 
 CONSTRAINT network_and_iam_first
-    FOREACH first IN services[Service IN (Network, IAM)]
-    FOREACH other IN services[Service NOT IN (Network, IAM)]
+    FOREACH first IN services[Service IN (Network, IAM)],
+            other IN services[Service NOT IN (Network, IAM)]
     MUSTBE first.Window < other.Window
 
 CONSTRAINT database_before_its_users

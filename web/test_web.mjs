@@ -187,6 +187,17 @@ test("what a SOLVE leaves out is said, with a plan or without, and isn't tested"
     assert.equal(shapeTest(raw, [{ kind: "SOLVE", label: null }]).objective, 1);
 });
 
+test("ranked goals are shown with their values, and each is solved for", () => {
+    const table = { name: null, columns: ["A"], unknown: ["A"], rows: [[1]] };
+    const raw = { status: "ok", tables: [], objective: true, objective_text: "low", goals: ["low", "even"], rules_out: null,
+                  answer: { status: "sat", objective: 1, objectives: [1, 4], tables: [table] } };
+    assert.match(resultText(raw), /\nObjective \(low\): 1\nObjective \(even\): 4$/);
+    const t = shapeTest(raw, [{ kind: "OBJECTIVE", label: "even" }]);
+    assert.equal(t.unused, undefined);
+    assert.match(testText(t), /The best plan has low 1, then even 4\./);
+    assert.deepEqual(shapeTest(raw, [{ kind: "OBJECTIVE", label: "third" }]).unused, ["third"]);
+});
+
 test("a test shows a table's rows with its chosen values as ?, and what a constraint rules out", () => {
     const raw = { status: "ok", tables: [], rules_out: false,
                   answer: { status: "sat", objective: null, tables: [{ name: null, columns: ["A", "B"], unknown: ["B"], rows: [["x", 1], ["y", 2]] }] } };
@@ -268,11 +279,11 @@ test("the static build's solver stops on request, and later calls get a new work
 
 // MiniZinc's driver, with stand-ins for Prolog and MiniZinc: a text is the list of its constraints,
 // and results says how a solve of it ends (a status, with a plan if it has one).
-function minizincWith(results, constraints = ["a", "b", "c"], objective = true) {
+function minizincWith(results, constraints = ["a", "b", "c"], objective = true, goals = undefined) {
     const solved = [];
     const prolog = {
         async model(text, keep, goal) {
-            return { status: "ok", constraints, objective, minizinc: `${(keep ?? constraints.map((_, i) => i)).join("")}${goal ? " goal" : ""}` };
+            return { status: "ok", constraints, objective, goals, minizinc: `${(keep ?? constraints.map((_, i) => i)).join("")}${goal ? " goal" : ""}${Array.isArray(goal) ? ` ${goal}` : ""}` };
         },
         async answer(text, found) { return { status: "ok", found }; },
     };
@@ -280,13 +291,13 @@ function minizincWith(results, constraints = ["a", "b", "c"], objective = true) 
         addFile(name, text) { this.text = text; }
         solve() {
             solved.push(this.text);
-            const [status, plan] = results[this.text];
+            const [status, plan, goal] = results[this.text];
             let stop;
             const end = new Promise((resolve, reject) => {
                 stop = () => reject(new Error("cancelled"));
                 if (status !== "never") setTimeout(() => resolve({ status }), 1);
             });
-            return { on: (_, f) => plan && f({ output: { json: { plan } } }), then: end.then.bind(end), cancel: () => stop() };
+            return { on: (_, f) => plan && f({ output: { json: { plan, goal } } }), then: end.then.bind(end), cancel: () => stop() };
         }
     }
     return { solved, solve: (signal, seconds) => solveWithMiniZinc("m", prolog, async () => ({ Model }), signal, seconds) };
@@ -305,6 +316,18 @@ test("with no plan, MiniZinc finds a minimal conflict, or a larger one if time r
     assert.deepEqual((await all.solve()).found, { conflict: [1, 2] });
     assert.deepEqual(all.solved, ["012 goal", "12", "2", "1"]);
     assert.deepEqual((await minizincWith({ "012 goal": none, 12: none, 2: ["UNKNOWN"] }).solve()).found, { conflict: [1, 2] });
+});
+
+test("ranked goals are solved in turn by MiniZinc, and all must be proven", async () => {
+    const goals = ["low", "even", "late"];
+    const first = { "012 goal": ["OPTIMAL_SOLUTION", [1], 5], "012 goal 5": ["OPTIMAL_SOLUTION", [2], 0] };
+    const all = minizincWith({ ...first, "012 goal 5,0": ["OPTIMAL_SOLUTION", [3], 7] }, undefined, true, goals);
+    assert.deepEqual((await all.solve()).found, { values: [3] });
+    assert.deepEqual(all.solved, ["012 goal", "012 goal 5", "012 goal 5,0"]);
+    const late = await minizincWith({ ...first, "012 goal 5,0": ["SATISFIED", [3], 7] }, undefined, true, goals).solve();
+    assert.deepEqual(late.answer, { status: "timeout", settled: [5, 0] });
+    assert.match(resultText(late), /no answer in time: the best low is 5, the best even is 0; the time ran out on late\./);
+    assert.match((await minizincWith({ ...first, "012 goal 5": ["UNSATISFIABLE"] }, undefined, true, goals).solve()).error, /no plan has the best values/);
 });
 
 test("MiniZinc stops on request", async () => {

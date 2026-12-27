@@ -21,12 +21,9 @@ TABLE roster
     KNOWN   Day       IN Days
     UNKNOWN Works     IN 0..1
 
-# Two loops: every day, and the weekend.
 CONSTRAINT enough_lifeguards
     FOREACH day IN DOMAIN(roster.Day)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_guards
-    FOREACH day IN (Sat, Sun)
-    MUSTBE COUNT(roster[Day = day, Works = 1]) >= min_weekend
+    MUSTBE COUNT(roster[Day = day, Works = 1]) >= (IF day IN (Sat, Sun) THEN min_weekend ELSE min_guards)
 
 CONSTRAINT two_or_three_days_each
     FOREACH lifeguard IN DOMAIN(roster.Lifeguard)

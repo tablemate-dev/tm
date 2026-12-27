@@ -11,6 +11,8 @@ The request is prose: find its requirements yourself. Each becomes a CONSTRAINT,
 
 The editor is the user's. To propose, put one \`\`\`tablemate code block in your reply, of either kind: only the new or changed blocks, which replace those of the same name (TABLE name, CONSTRAINT name, OBJECTIVE) when the user applies them; or the whole model, with its TABLE blocks, which replaces the editor's: blocks it leaves out are removed, so send the whole model to rename or remove a block. Propose what the user asks for, and no more. Each proposal is tested: whether the model reads with it, whether a plan still meets every block, and whether a constraint rules out any plan at all; you see the test with the user's next message. "No plan" is not always a mistake: some requests have no plan. Answer questions plainly and briefly.
 
+The user's model may end with a SOLVE, which is theirs: SOLVE goal WITHOUT c1, c2 says which OBJECTIVE to solve for, if there are several, and which CONSTRAINTs to leave out. Keep it as it is, unless they ask for something else.
+
 When the model is solved you see the result, and for an example problem whether the plan is right against the correct answer.`;
 
 export const FIX = "Please propose a fix. I'll decide whether to keep it.";
@@ -27,6 +29,7 @@ export function testText(t, what = "The proposal") {
     for (const table of t.tables || [])
         if (table.count != null)
             out.push(`${table.name ? `TABLE ${table.name}` : "The table"}: ${table.count} rows; chosen: ${table.unknown.join(", ") || "nothing"}.`);
+    if (t.unused?.length) out.push(`Not solved for, as the SOLVE says: ${t.unused.join(", ")}.`);
     if (t.plans === "none")
         out.push(t.conflict?.length
             ? `With it, no plan meets every block. These can't hold together:\n${t.conflict.map((c) => `- ${c}`).join("\n")}\nThat is right if the request has no plan; otherwise one of them forbids too much.`
@@ -63,15 +66,16 @@ export function resultText(result) {
     if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
     const a = result.answer;
     if (!a) return "The model reads correctly.";
-    if (a.status === "timeout") return "The solver found no answer in time.";
+    const leftOut = result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "";
+    if (a.status === "timeout") return `The solver found no answer in time.${leftOut}`;
     if (a.status === "unsat")
-        return a.conflict.length
+        return (a.conflict.length
             ? `No plan. These constraints cannot hold together:\n${a.conflict.map((c) => `- ${c}`).join("\n")}`
-            : "No plan, even with no constraint: check the tables.";
+            : "No plan, even with no constraint: check the tables.") + leftOut;
     const objective = a.objective === null ? "" : `\nObjective${result.objective_text ? ` (${result.objective_text})` : ""}: ${a.objective}`;
     const { answer, others } = answerTables(a);
     const rest = others.length ? `\n\n(Not shown: ${others.map((t) => `TABLE ${t.name}`).join(", ")}.)` : "";
-    return `The best plan:\n${answer.map(tableText).join("\n\n")}${objective}${rest}`;
+    return `The best plan:\n${answer.map(tableText).join("\n\n")}${objective}${leftOut}${rest}`;
 }
 
 // The plan's verdict against gold (bench/verdict.py) as text, for the LLM and the page.

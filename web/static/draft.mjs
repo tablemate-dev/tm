@@ -1,10 +1,11 @@
-// The model draft as blocks (GLOBAL, TABLE, ANSWER, CONSTRAINT, OBJECTIVE), so that
+// The model draft as blocks (GLOBAL, TABLE, ANSWER, CONSTRAINT, OBJECTIVE, SOLVE), so that
 // a proposal replaces the blocks it redefines and adds the others where they belong. Pure: no DOM.
 
-const KEYWORD = /^\s*(GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE)\b\s*(.*)$/;
-const ORDER = { GLOBAL: 1, TABLE: 2, ANSWER: 3, CONSTRAINT: 4, OBJECTIVE: 6 };
+const KEYWORD = /^\s*(GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|SOLVE)\b\s*(.*)$/;
+const ORDER = { GLOBAL: 1, TABLE: 2, ANSWER: 3, CONSTRAINT: 4, OBJECTIVE: 6, SOLVE: 7 };
 
-// The block's identity: TABLE/GLOBAL by name, CONSTRAINT by its name.
+// The block's identity: TABLE/GLOBAL by name, CONSTRAINT by its name. An OBJECTIVE is the only one, whatever its
+// name, until there are several to choose from (byName).
 export function blockKey(kind, rest) {
     if (kind === "TABLE" || kind === "GLOBAL") return `${kind} ${(rest.match(/^[A-Za-z_][\w]*/) || [""])[0]}`;
     if (kind === "CONSTRAINT") return `${kind} ${labelOf(rest) ?? rest.trim()}`;
@@ -14,6 +15,15 @@ export function blockKey(kind, rest) {
 // What names a CONSTRAINT or OBJECTIVE in what follows the keyword, or null.
 function labelOf(rest) {
     return rest.match(/^\s*(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\b)([A-Za-z_]\w*)/)?.[1] ?? null;
+}
+
+// The texts' blocks (splitBlocks) with their OBJECTIVEs told apart by name in all, if one of them has several or a
+// SOLVE, which chooses one; otherwise a proposal's OBJECTIVE takes the place of the model's.
+function byName(...splits) {
+    if (splits.some(({ blocks }) => blocks.some((b) => b.kind === "SOLVE") || blocks.filter((b) => b.kind === "OBJECTIVE").length > 1))
+        for (const { blocks } of splits)
+            for (const b of blocks.filter((o) => o.kind === "OBJECTIVE")) b.key = `OBJECTIVE ${blockInfo(b).label ?? ""}`.trim();
+    return splits;
 }
 
 // {preamble: lines before the first block, blocks: [{kind, key, lines}]}. Comment lines just
@@ -34,7 +44,7 @@ export function splitBlocks(text) {
         current = [...comments, line];
         blocks.push({ kind: m[1], key: blockKey(m[1], m[2]), lines: current });
     }
-    return { preamble, blocks };
+    return byName({ preamble, blocks })[0];
 }
 
 const trimmed = (lines) => {
@@ -57,7 +67,7 @@ export const isModel = (code) => splitBlocks(code).blocks.length > 0;
 
 // The draft with the proposal's blocks in it: {text, replaced: [key], added: [key]}.
 export function merge(draft, proposal) {
-    const d = splitBlocks(draft), p = splitBlocks(proposal);
+    const [d, p] = byName(splitBlocks(draft), splitBlocks(proposal));
     const replaced = [], added = [];
     for (const block of p.blocks) {
         const i = d.blocks.findIndex((b) => b.key === block.key);
@@ -77,8 +87,7 @@ export function merge(draft, proposal) {
 // What changed from one draft to another, block by block: {added, removed, changed} (block keys).
 export function changes(before, after) {
     const text = (b) => b.lines.map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).join("\n");
-    const index = (draft) => new Map(splitBlocks(draft).blocks.map((b) => [b.key, text(b)]));
-    const old = index(before), now = index(after);
+    const [old, now] = byName(splitBlocks(before), splitBlocks(after)).map(({ blocks }) => new Map(blocks.map((b) => [b.key, text(b)])));
     return {
         added: [...now.keys()].filter((k) => !old.has(k)),
         removed: [...old.keys()].filter((k) => !now.has(k)),
@@ -100,8 +109,8 @@ const significant = (b) => b.lines.map((l) => l.replace(/#.*/, "").trim().replac
 // last versions (an LLM may rewrite a block several times while it reasons).
 export function proposalOf(codes) {
     const last = new Map();
-    for (const code of codes) {
-        for (const block of splitBlocks(code).blocks) {
+    for (const { blocks } of byName(...codes.map(splitBlocks))) {
+        for (const block of blocks) {
             last.delete(block.key);
             last.set(block.key, block);
         }
@@ -117,7 +126,7 @@ export function proposalOf(codes) {
 // added, columns: their names), "renamed" (from: its old key; the same block under another name)
 // or "removed" (whole proposals only); blocks the model already has as they are are left out.
 export function compare(accepted, proposal) {
-    const a = splitBlocks(accepted), p = splitBlocks(proposal);
+    const [a, p] = byName(splitBlocks(accepted), splitBlocks(proposal));
     const have = new Map(a.blocks.map((b) => [b.key, b]));
     const whole = p.blocks.some((b) => b.kind === "TABLE");
     const kept = [], blocks = [];
@@ -198,7 +207,8 @@ export function blockAt(text, line) {
 export function reviewChanges(original, proposed) {
     const text = (b) => trimmed(b.lines).join("\n");
     const body = (b) => significant(b).slice(1).join("\n");
-    const before = splitBlocks(original).blocks, ranges = blockRanges(proposed);
+    const [{ blocks: before }, { blocks: after }] = byName(splitBlocks(original), splitBlocks(proposed));
+    const ranges = blockRanges(proposed).map((r, i) => ({ ...r, key: after[i].key }));
     const keys = new Set(ranges.map((r) => r.key));
     const gone = before.filter((b) => !keys.has(b.key));
     const out = [];

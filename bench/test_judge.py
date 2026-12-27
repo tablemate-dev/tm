@@ -79,8 +79,17 @@ class JudgeTest(unittest.TestCase):
             problem = G.load(*key.split("/"))
             stated = [name for name in names if name]
             self.assertEqual(len(stated), len(set(stated)), key)
-            if key != "assignment/projects-crowded":                    # its reference stops at the second: no plan already
-                self.assertEqual(len(names), len(problem.numbers), key)
+            self.assertEqual(len(names), len(problem.numbers), key)
+
+    def test_a_conflict_counts_with_what_the_tables_hold(self):
+        # every village has a clinic by the table: the conflict is of the other three, and a constraint too many isn't minimal
+        for domain, pid, conflict in (("facility", "clinics", [2, 3, 4]), ("assignment", "projects_crowded", [2])):
+            path = MODELS / domain / f"{pid}.tm"
+            problem, exported = J.problem_of(path), J.export(path)
+            self.assertTrue(J.ok(J.judge(problem, exported)), pid)
+            self.assertEqual(sorted(J.resolve_requirements(problem, exported)["answer"]["conflict"]), conflict)
+            exported["answer"]["conflict"] = list(exported["constraints"])[:len(conflict) + 1] if pid != "clinics" else exported["answer"]["conflict"][:2]
+            self.assertFalse(J.judge(problem, exported)["conflict_ok"], pid)
 
     def test_a_missing_requirement_is_told(self):
         text = (MODELS / "scheduling" / "chores.tm").read_text()

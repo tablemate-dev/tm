@@ -1,7 +1,7 @@
 {
  "assignment/labs": [null, "max_two_sessions_each", "no_overlapping_sessions", "ben_off_wednesday", "ana_and_cy_at_least_one"],
  "assignment/projects": [null, "max_two_students", "no_empty_project", "dan_and_eva_apart", "gia_on_robot_or_radio"],
- "assignment/projects-crowded": [null, "max_one_student"],
+ "assignment/projects-crowded": [null, "max_one_student", "no_empty_project", "dan_and_eva_apart", "gia_on_robot_or_radio"],
  "assignment/translators": ["one_translator_per_document", "max_one_document_each", "jon_not_on_contract", "iris_or_lea_not_both"],
  "facility/clinics": [null, "only_open_clinics", "max_two_clinics", "max_20_minutes"],
  "facility/depots": [null, "only_open_depots", "max_nine_tonnes", "brent_not_to_vale"],

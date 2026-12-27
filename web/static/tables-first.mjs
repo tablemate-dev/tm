@@ -28,7 +28,7 @@ Then write only the TABLE blocks you chose, with all the data of the request, in
 // Added to what the user writes while the tables are being decided.
 export const DECIDING = "(We are still deciding the tables. If this changes them, send only the TABLE blocks, all of them. Write the rest of the model only if I ask for it here.)";
 
-const REST = ["CONSTRAINT", "OBJECTIVE"];
+const REST = ["CONSTRAINT", "OBJECTIVE", "SOLVE"];
 
 // Whether a model's text has tables and nothing that uses them yet.
 export function tablesOnly(text) {

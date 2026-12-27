@@ -42,4 +42,6 @@ CONSTRAINT max_two_clinics
 CONSTRAINT max_20_minutes
     FOREACH v IN villages
     MUSTBE distances[Village = v.Name, Town = v.ServedBy].Time <= max_minutes
-    
+
+OBJECTIVE least_travel
+    MINIMIZE SUM(distances[Village = v.Name, Town = v.ServedBy].Time FOR v IN villages)

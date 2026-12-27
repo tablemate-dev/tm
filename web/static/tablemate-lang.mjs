@@ -5,9 +5,9 @@
 
 import { StreamLanguage, ViewPlugin, Decoration, RangeSetBuilder } from "./vendor/codemirror.js";
 
-const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE"]);
+const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE", "SOLVE"]);
 const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
-const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS", "IF", "THEN", "ELSE"]);
+const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS", "IF", "THEN", "ELSE", "WITHOUT"]);
 const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT", "FILE"]);
 
 // A keyword in another case where the keyword belongs, as the translator reads it (src/ir.pl's
@@ -27,7 +27,7 @@ export function mistyped(word, atLineStart, rest) {
 
 const tablemateLanguage = StreamLanguage.define({
     name: "tablemate",
-    startState: () => ({ after: null }),
+    startState: () => ({ after: null, solve: false }),
     token(stream, state) {
         if (stream.sol()) state.after = null;           // what follows a word ends with its line
         if (stream.eatSpace()) return null;
@@ -51,10 +51,11 @@ const tablemateLanguage = StreamLanguage.define({
         state.after = null;
         if (after === "dot") return "propertyName";
         if (BLOCKS.has(w) || STATEMENTS.has(w) || CONNECTIVES.has(w)) {
+            if (w !== "WITHOUT") state.solve = w === "SOLVE";                // its names may go on, on the next lines
             if (w === "CONSTRAINT" || w === "OBJECTIVE") state.after = "label";
             return "keyword";
         }
-        if (after === "label") return "string";         // its name
+        if (after === "label" || state.solve) return "string";         // a block's name
         if (FUNCTIONS.has(w) && stream.match(/^\s*(?=\()/, false)) return "keyword";
         if (mistyped(w, !stream.string.slice(0, stream.start).trim(), stream.string.slice(stream.pos))) return "invalid";
         return /^[A-Z]/.test(w) ? "atom" : "variableName";
@@ -84,7 +85,7 @@ export function scan(text) {
     const is = (i, t) => tokens[i] && tokens[i].text === t;
     const blocks = [];
     tokens.forEach((t) => {
-        if (BLOCKS.has(t.text) || blocks.length === 0) blocks.push({ names: new Map() });
+        if (BLOCKS.has(t.text) || blocks.length === 0) blocks.push({ names: new Map(), solve: t.text === "SOLVE" });
         t.block = blocks[blocks.length - 1];
     });
     const global = new Map(), declarations = new Set();
@@ -109,7 +110,7 @@ export function scan(text) {
     });
     const found = [];
     tokens.forEach((t, i) => {
-        if (!word(i) || is(i - 1, "CONSTRAINT") || is(i - 1, "OBJECTIVE")) return;     // a block's name is its own
+        if (!word(i) || t.block.solve || is(i - 1, "CONSTRAINT") || is(i - 1, "OBJECTIVE")) return;     // a block's name is its own
         const type = is(i - 1, ".") ? (global.get(t.text) === "column" ? "column" : null)
             : t.block.names.get(t.text) || global.get(t.text);
         if (type) found.push({ token: t, type, declaration: declarations.has(i) });

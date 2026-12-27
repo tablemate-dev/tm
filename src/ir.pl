@@ -12,7 +12,7 @@
           MINIMIZE chores[Chore = Cooking].Day
 
     Line breaks and indentation don't matter: a block starts with its keyword (GLOBAL,
-    TABLE, ANSWER, CONSTRAINT, OBJECTIVE) and a statement with its own (FOREACH, LOCAL, MUSTBE,
+    TABLE, ANSWER, CONSTRAINT, OBJECTIVE, SOLVE) and a statement with its own (FOREACH, LOCAL, MUSTBE,
     MINIMIZE, MAXIMIZE). FOREACH applies to every statement after it, to the end of
     the block. See ../README.md for the language. ir_load/2 loads a file as a module;
     ir_prolog/2 gives the Prolog it is translated into.
@@ -92,7 +92,7 @@ ir_prolog_(File, Text) :-
     nb_setval(ir_directory, Directory),                 % the FILEs are relative to it
     read_file_to_string(Path, String, []),
     split_string(String, "\n", "", Lines),
-    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named, ir_constraints]), nb_setval(Key, [])),
+    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named, ir_block_names, ir_broken_solve]), nb_setval(Key, [])),
     nb_setval(ir_partial, false),
     file_tokens(Lines, 1, Tokens),
     blocks(Tokens, Blocks0),
@@ -319,7 +319,7 @@ fixed_case(Line0, N, Line) :-
 mistyped_keyword(K, _, _) :-
     memberchk(K, ['IN', 'FOR', 'AND', 'OR', 'NOT', 'WHENEVER', 'OF', 'IF', 'THEN', 'ELSE']).
 mistyped_keyword(K, [], _) :-
-    memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'KNOWN', 'UNKNOWN',
+    memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'SOLVE', 'KNOWN', 'UNKNOWN',
                   'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE']).
 mistyped_keyword(K, _, [t(_, p('('))|_]) :-
     memberchk(K, ['SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'DOMAIN', 'ALLDIFFERENT', 'FILE']).
@@ -338,12 +338,12 @@ span(_, Cs, [], Cs).
 
 keyword(K) :-
     memberchk(K, ['GLOBAL', 'TABLE', 'KNOWN', 'UNKNOWN', 'CONSTRAINT', 'OBJECTIVE', 'ANSWER',
-                  'IN', 'NOT',
+                  'SOLVE', 'WITHOUT', 'IN', 'NOT',
                   'AND', 'OR', 'WHENEVER', 'FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE',
                   'SUM', 'COUNT', 'MAX', 'MIN', 'ABS', 'FOR', 'DOMAIN', 'ALLDIFFERENT', 'OF', 'ROWS', 'FILE', 'IF', 'THEN', 'ELSE']).
 
 block_keyword(id(K)) :-
-    memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE']).
+    memberchk(K, ['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'SOLVE']).
 
 statement_keyword(id(K)) :- memberchk(K, ['FOREACH', 'LOCAL', 'MUSTBE', 'MINIMIZE', 'MAXIMIZE']).
 
@@ -365,7 +365,7 @@ take_until(_, Rest, [], Rest).
 
 blocks(Tokens, Blocks) :-
     (   Tokens = [t(N, T)|_], \+ block_keyword(T)
-    ->  ( T == bad -> true ; note(N, "expected GLOBAL, TABLE, ANSWER, CONSTRAINT or OBJECTIVE") ),
+    ->  ( T == bad -> true ; note(N, "expected GLOBAL, TABLE, ANSWER, CONSTRAINT, OBJECTIVE or SOLVE") ),
         ( append(_, [t(N1, T1)|Rest], Tokens), block_keyword(T1) -> Tokens1 = [t(N1, T1)|Rest] ; Tokens1 = [] )
     ;   Tokens1 = Tokens
     ),
@@ -537,6 +537,7 @@ broken_declaration(part(_, Lined)) :-
     (   Ts = [id('TABLE'), id(Name)|_] -> break_table(Name)
     ;   Ts = [id('GLOBAL'), id(Name)|_] -> break_name(Name)
     ;   Ts = [id(K)|_], memberchk(K, ['TABLE', 'GLOBAL']) -> break_name('$all')
+    ;   Ts = [id('SOLVE')|_] -> nb_setval(ir_broken_solve, true)
     ;   true
     ).
 
@@ -558,7 +559,7 @@ declared(D) :-
 
 declaration(part(N, Lined), D) :-
     plain(Lined, Ts),
-    ( Ts = [id(Block)|_], memberchk(Block, ['TABLE', 'GLOBAL', 'ANSWER']), Block \== 'TABLE', memberchk(bad, Ts) -> skip(N) ; true ),
+    ( Ts = [id(Block)|_], memberchk(Block, ['GLOBAL', 'ANSWER', 'SOLVE']), memberchk(bad, Ts) -> skip(N) ; true ),
     (   Ts = [id('GLOBAL')|_]
     ->  (   phrase(set_declaration(Name, Values), Ts)
         ->  D = set(N, Name, Values)
@@ -597,7 +598,7 @@ declaration(part(N, Lined), D) :-
                       make it hold", [Name])
         ;   true
         ),
-        own_constraint_name(N, Name),
+        own_name('CONSTRAINT', N, Name),
         statements(Rest, Statements),
         D = block(N, constraint(Name), Statements)
     ;   Ts = [id('CONSTRAINT')|_]
@@ -610,11 +611,26 @@ declaration(part(N, Lined), D) :-
     ;   Ts = [id('OBJECTIVE'), id(Name)|_], \+ keyword(Name)
     ->  Lined = [_, _|Rest],
         one_word_name('OBJECTIVE', N, Name, Rest),
+        own_name('OBJECTIVE', N, Name),
         statements(Rest, Statements),
         D = block(N, objective(Name), Statements)
     ;   Ts = [id('OBJECTIVE')|_]
     ->  error(N, "an OBJECTIVE needs a name, one word, not a text in quotes, that says what is best: OBJECTIVE fewest_shifts", [])
+    ;   Ts = [id('SOLVE')|_], member(id(W), Ts), W \== 'WITHOUT', upcase_atom(W, 'WITHOUT')     % elsewhere it is a name
+    ->  error(N, "keywords are upper case: write WITHOUT, not ~w", [W])
+    ;   Ts = [id('SOLVE')|_]
+    ->  (   phrase(solve_declaration(Goal, LeftOut), Ts)
+        ->  D = solve(N, Goal, LeftOut)
+        ;   error(N, "a SOLVE names at most one OBJECTIVE, and then the CONSTRAINTs to leave out: SOLVE goal, \c
+                      SOLVE WITHOUT c1, c2, or SOLVE goal WITHOUT c1, c2", [])
+        )
     ).
+
+% SOLVE goal WITHOUT c1, c2: each part may be missing (Goal is then none, LeftOut []).
+solve_declaration(Goal, LeftOut) -->
+    [id('SOLVE')],
+    ( [id(Goal)], { \+ keyword(Goal) } -> [] ; { Goal = none } ),
+    ( [id('WITHOUT')] -> names(LeftOut) ; { LeftOut = [] } ).
 
 % What follows the name of a CONSTRAINT or OBJECTIVE is a statement, not more words or a text.
 one_word_name(Block, N, Name, Rest) :-
@@ -627,13 +643,14 @@ one_word_name(Block, N, Name, Rest) :-
     ;   true
     ).
 
-% Each CONSTRAINT has a name of its own.
-own_constraint_name(N, Name) :-
-    nb_getval(ir_constraints, Names),
-    (   memberchk(Name-Line, Names)
-    ->  error(N, "there is already a CONSTRAINT ~w, at line ~w: put these statements in it, or give this one another \c
-                  name", [Name, Line])
-    ;   nb_setval(ir_constraints, [Name-N|Names])
+% Each CONSTRAINT has a name of its own, and so has each OBJECTIVE.
+own_name(Block, N, Name) :-
+    nb_getval(ir_block_names, Names),
+    (   memberchk(Block/Name-Line, Names)
+    ->  ( Block == 'CONSTRAINT' -> A = a ; A = an ),
+        error(N, "there is already ~w ~w ~w, at line ~w: put these statements in it, or give this one another \c
+                  name", [A, Block, Name, Line])
+    ;   nb_setval(ir_block_names, [Block/Name-N|Names])
     ).
 
 % HOLDS "reason" was the way to have a CONSTRAINT with no statements; now it is left out.
@@ -2704,6 +2721,8 @@ expr_text(_, '...').
 translate(Declarations0, Clauses) :-
     findall(D, ( member(D0, Declarations0), D0 \== broken, ( D0 = block(_, _, _) -> surface_block(D0, D) ; D = D0 ) ),
             Declarations),
+    ( memberchk(broken, Declarations0) -> Unread = true ; Unread = false ),
+    nb_setval(ir_unread, Unread),
     catch(once(translated(Declarations, Clauses)), ir_error(Line, Message), note(Line, Message)),
     throw_errors.
 
@@ -2759,7 +2778,9 @@ translated(Declarations, Clauses) :-
     findall(N-Name-E, member(global(N, Name, E), Declarations), Globals0),
     foldl(global_or_broken(resolved_global(Ctx)), Globals0, [], Globals),
     nb_setval(ir_globals, Globals),
-    findall(Clause,
+    solved_for(Declarations, Goal, LeftOut),
+    % every block is translated, and so checked, also those not solved for
+    findall(What-Clause,
             (   member(block(BN, What0, Statements), Declarations),
                 \+ mentions_broken(Statements),
                 ( What0 = partial(What) -> Partial = true ; What = What0, Partial = false ),
@@ -2767,11 +2788,11 @@ translated(Declarations, Clauses) :-
             ),
             Blocks0),
     % the objective after the constraints, so that each predicate's clauses are together
-    partition([clause(H, _, _)]>>(H = objective(_, _)), Blocks0, Objectives, Constraints),
+    findall(C, ( member(constraint(CName)-C, Blocks0), \+ memberchk(CName, LeftOut) ), Constraints),
+    findall(C, member(objective(Goal)-C, Blocks0), Objectives),
     append([Constraints, Objectives], Blocks),
-    findall(GN-GText, ( member(block(GN, G, _), Declarations), memberchk(G, [objective(GText), partial(objective(GText))]) ), Goals),
-    ( Goals = [_, GN2-_|_] -> note(GN2, "there can be only one OBJECTIVE") ; true ),
-    findall(clause(objective_text(GText), true, []), member(_-GText, Goals), GoalClauses),
+    ( Goal == none -> GoalClauses0 = [] ; GoalClauses0 = [clause(objective_text(Goal), true, [])] ),
+    ( LeftOut == [] -> GoalClauses = GoalClauses0 ; append(GoalClauses0, [clause(left_out(LeftOut), true, [])], GoalClauses) ),
     answer_clauses(Declarations, Ctx, AnswerClauses),
     % names/2 (names/3, with the table's name, when there are several tables): for printing a plan
     findall(clause(Fact, true, []),
@@ -2812,6 +2833,59 @@ global_or_broken(Goal, N-Name-E, Globals0, Globals) :-
     ->  true
     ;   break_name(Name),
         Globals = Globals0
+    ).
+
+% solved_for(+Declarations, -Goal, -LeftOut): the name of the OBJECTIVE to solve for, or none, and those of
+% the CONSTRAINTs left out, as SOLVE says; without one, the only OBJECTIVE and every CONSTRAINT.
+solved_for(Declarations, Goal, LeftOut) :-
+    block_names(objective, Declarations, Goals),
+    block_names(constraint, Declarations, Constraints),
+    findall(solve(N, G, L), member(solve(N, G, L), Declarations), Solves),
+    (   Solves = [solve(N, Goal0, LeftOut0)|More]
+    ->  ( More = [solve(N2, _, _)|_] -> note(N2, "there can be only one SOLVE") ; true ),
+        list_to_set(LeftOut0, LeftOut),
+        forall(member(C, LeftOut), known_block(C, 'CONSTRAINT', Constraints, Goals, N)),
+        ( Goal0 == none -> true ; known_block(Goal0, 'OBJECTIVE', Goals, Constraints, N) )
+    ;   Goal0 = none, LeftOut = []
+    ),
+    (   Goal0 \== none
+    ->  Goal = Goal0
+    ;   Goals = [_-Goal|_], nb_getval(ir_broken_solve, true)
+    ->  true                                    % it may have named it
+    ;   Goals = [_-First, L2-Second|_]
+    ->  Goal = First,
+        length(Goals, NGoals),
+        ( Solves = [solve(Line, _, _)|_] -> true ; Line = L2 ),
+        format(string(Message), "there are ~w OBJECTIVEs, and a model is solved for one: choose it, SOLVE ~w or SOLVE ~w; \c
+                                 or, for all the goals together, put them in one OBJECTIVE", [NGoals, First, Second]),
+        note(Line, Message)
+    ;   Goals = [_-Goal]
+    ->  true
+    ;   Goal = none
+    ).
+
+block_names(Kind, Declarations, Names) :-
+    What =.. [Kind, Name],
+    findall(N-Name, ( member(block(N, W, _), Declarations), memberchk(W, [What, partial(What)]) ), Names).
+
+% known_block(+Name, +Block, +Names, +OtherNames, +N): an error of the SOLVE at line N if there is no
+% such block; not if some block couldn't be read, as it may be that one.
+known_block(Name, Block, Names, OtherNames, N) :-
+    (   memberchk(_-Name, Names)
+    ->  true
+    ;   nb_getval(ir_unread, true)
+    ->  true
+    ;   memberchk(_-Name, OtherNames)
+    ->  ( Block == 'CONSTRAINT' -> Is = 'an OBJECTIVE, not a CONSTRAINT' ; Is = 'a CONSTRAINT, not an OBJECTIVE' ),
+        format(string(Message), "~w is ~w: SOLVE names the OBJECTIVE to solve for, and after WITHOUT \c
+                                 the CONSTRAINTs to leave out", [Name, Is]),
+        note(N, Message)
+    ;   findall(K, member(_-K, Names), Ks), Ks \== []
+    ->  atomic_list_concat(Ks, ', ', Known),
+        format(string(Message), "there is no ~w ~w: the model has ~w", [Block, Name, Known]),
+        note(N, Message)
+    ;   format(string(Message), "there is no ~w ~w: the model has none", [Block, Name]),
+        note(N, Message)
     ).
 
 % ANSWER t1, t2: the tables that hold the plan, as answer_tables([t1, t2]); at most one ANSWER.

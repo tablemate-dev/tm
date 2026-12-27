@@ -1063,6 +1063,62 @@ test(constraints_and_objectives_have_names) :-
                assertion(contains(Message, Hint))
            )).
 
+solve_example("TABLE t\n  KNOWN A IN (x, y, z)\n  UNKNOWN B IN 1..3\nCONSTRAINT differ\n  MUSTBE ALLDIFFERENT(t.B)\n\c
+               CONSTRAINT x_two\n  MUSTBE t[A = x].B = 2\nCONSTRAINT x_three\n  MUSTBE t[A = x].B = 3\n\c
+               OBJECTIVE low_y\n  MINIMIZE t[A = y].B\nOBJECTIVE high_y\n  MAXIMIZE t[A = y].B\n").
+
+% SOLVE chooses the OBJECTIVE and leaves CONSTRAINTs out, wherever it is written.
+test(solve_chooses_the_goal_and_leaves_constraints_out) :-
+    solve_example(Model),
+    forall(member(Solve-Goal-LeftOut-Constraints-Value,
+                  ["SOLVE low_y WITHOUT x_two\n"-low_y-[x_two]-[differ, x_three]-1,
+                   "SOLVE high_y WITHOUT x_two,\n  x_two\n"-high_y-[x_two]-[differ, x_three]-2,
+                   "SOLVE high_y WITHOUT x_three, x_two, differ\n"-high_y-[x_three, x_two, differ]-[]-3]),
+           (   string_concat(Model, Solve, After), string_concat(Solve, Model, Before),
+               forall(member(Text, [After, Before]),
+                      (   service(solve_model, Text, D),
+                          assertion([D.objective_text, D.left_out, D.constraints, D.answer.objective]
+                                    == [Goal, LeftOut, Constraints, Value])
+                      ))
+           )),
+    string_concat(Model, "SOLVE low_y\n", All),
+    service(solve_model, All, C),
+    C.left_out == [], C.answer.conflict == [x_three, x_two].
+
+test(solve_is_optional_with_one_goal_or_none) :-
+    Model = "TABLE t\n  KNOWN A IN (x)\n  UNKNOWN B IN 1..3\nCONSTRAINT high\n  MUSTBE t[A = x].B >= 2\n",
+    forall(member(More-Value, [""-null, "SOLVE\n"-null, "OBJECTIVE low\n  MINIMIZE t[A = x].B\n"-2, "OBJECTIVE low\n  MINIMIZE t[A = x].B\nSOLVE\n"-2,
+                               "OBJECTIVE low\n  MINIMIZE t[A = x].B\nSOLVE WITHOUT high\n"-1]),
+           ( string_concat(Model, More, Text), service(solve_model, Text, D), assertion(D.answer.objective == Value) )).
+
+test(solve_mistakes) :-
+    solve_example(Model),
+    forall(member(Solve-Hint,
+                  [""-"line 12: there are 2 OBJECTIVEs, and a model is solved for one: choose it, SOLVE low_y or SOLVE high_y",
+                   "SOLVE WITHOUT x_two\n"-"line 14: there are 2 OBJECTIVEs",
+                   "SOLVE low_y, high_y\n"-"a SOLVE names at most one OBJECTIVE",
+                   "SOLVE low_y WITHOUT\n"-"SOLVE goal WITHOUT c1, c2",
+                   "SOLVE low_y without x_two\n"-"write WITHOUT, not without",
+                   "SOLVE lowy WITHOUT x_two\n"-"there is no OBJECTIVE lowy: the model has low_y, high_y",
+                   "SOLVE low_y WITHOUT two\n"-"there is no CONSTRAINT two: the model has differ, x_two, x_three",
+                   "SOLVE differ\n"-"differ is a CONSTRAINT, not an OBJECTIVE",
+                   "SOLVE low_y WITHOUT high_y\n"-"high_y is an OBJECTIVE, not a CONSTRAINT",
+                   "SOLVE low_y\nSOLVE high_y\n"-"line 15: there can be only one SOLVE",
+                   "OBJECTIVE low_y\n  MINIMIZE t[A = z].B\nSOLVE low_y\n"-"there is already an OBJECTIVE low_y, at line 10",
+                   % a constraint left out is checked all the same
+                   "CONSTRAINT wrong\n  MUSTBE t[A = x].C = 2\nSOLVE low_y WITHOUT wrong\n"-"the table has no column C"]),
+           (   string_concat(Model, Solve, Text),
+               ir_error(Text, Message),
+               assertion(contains(Message, Hint))
+           )),
+    % a block that couldn't be read isn't said to be missing, nor are the goals counted with a wrong SOLVE
+    string_concat(Model, "CONSTRAINT empty\nSOLVE low_y WITHOUT empty\n", Unread),
+    ir_error(Unread, M1),
+    \+ contains(M1, "there is no CONSTRAINT"),
+    string_concat(Model, "SOLVE low_y, high_y\n", Wrong),
+    ir_error(Wrong, M2),
+    \+ contains(M2, "there are 2").
+
 test(an_objective_needs_a_name) :-
     ir_error("TABLE t\n  KNOWN A IN (a)\n  UNKNOWN X IN 1..3\nOBJECTIVE\n  MINIMIZE t[A = a].X\n", Message),
     contains(Message, "an OBJECTIVE needs a name"),

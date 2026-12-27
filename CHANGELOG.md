@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.10.0 (2026-12-27)
+
+- New: `SOLVE goal WITHOUT c1, c2` says which `OBJECTIVE` to solve for, so a model may have several, and which `CONSTRAINT`s to leave out. It is needed only to choose among several goals or to leave something out. What is left out is still checked for mistakes, and every result names it. `SOLVE` and `WITHOUT` are now keywords, and each `OBJECTIVE` has a name of its own.
+- Fixed: two reference models were incomplete. `clinics` has its goal, and `projects_crowded` all its requirements and its goal; the judge now accepts every reference.
+- Fixed: the judge counts a reference's conflict together with the requirements that its tables make hold, which a conflict never names.
+
 ## 0.9.0 (2026-12-27)
 
 - Changed: a `CONSTRAINT` or `OBJECTIVE` has a name in the place of its text in quotes: `CONSTRAINT max_two_a_day`, `OBJECTIVE lowest_cost`. The name is one word, in any case, and each `CONSTRAINT` has its own; it is what "These constraints cannot hold together" shows, and what tells the playground which block a proposal replaces. A `CONSTRAINT` holds all the statements of its requirement, at least one: a requirement that the tables make hold has no block. **Texts in quotes are no longer read**, nor is `part 1/2`: models saved or shared with them need names.

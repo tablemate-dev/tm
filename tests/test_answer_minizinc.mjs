@@ -53,6 +53,12 @@ test("the best plan, as text and as JSON", { skip }, () => {
     });
 });
 
+test("the goal and the constraints a SOLVE chooses", { skip }, () => {
+    withModel(`${TABLE}CONSTRAINT weight\n  MUSTBE SUM(t.W * t.B) <= 8\nCONSTRAINT all\n  MUSTBE SUM(t.B) = 3\n`
+        + `OBJECTIVE most\n  MAXIMIZE SUM(t.W * t.B)\nOBJECTIVE least\n  MINIMIZE SUM(t.W * t.B)\nSOLVE most WITHOUT all\n`,
+              (file) => assert.match(run(file).stdout, /objective \(most\): 8\nleft out: all\n$/));
+});
+
 test("a remainder goes from 0 up, also of a negative number and in a condition", { skip }, () => {
     const model = (table, goal) => `TABLE t\n  KNOWN I IN 1..3\n  UNKNOWN A IN -4..${table}\nCONSTRAINT c\n  FOREACH r IN t\n`
         + `  MUSTBE r.A % 3 = 2\n  MUSTBE r.A < -2 WHENEVER NOT (r.A % 2 = 1)\nOBJECTIVE o\n  ${goal} SUM(t.A)\n`;

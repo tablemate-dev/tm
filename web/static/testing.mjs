@@ -8,6 +8,7 @@
 //                         out any plan the other blocks allow (if not, it adds nothing as written)
 //             helper      whether a plan still meets every block
 //             objective   the best plan and its value
+//             any the SOLVE leaves out: that it does, and no more
 //
 // "No plan" is reported as a fact, with the requirements that can't hold together: some requests
 // have no plan.
@@ -28,7 +29,12 @@ export function shapeTest(raw, blocks) {
     if (["TABLE", "GLOBAL", "ANSWER"].some((k) => kinds.has(k)))
         out.tables = answer.tables?.length ? answer.tables.map(tableSummary)
             : raw.tables.map(({ name, columns, unknown }) => ({ name, columns, unknown }));
-    if (kinds.has("OBJECTIVE") && answer.status === "sat") {
+    const solvedFor = (b) => (b.kind === "CONSTRAINT" ? !raw.left_out?.includes(b.label)
+        : b.kind !== "OBJECTIVE" || !raw.objective_text || b.label === raw.objective_text);
+    const unused = blocks.filter((b) => b.label && !solvedFor(b)).map((b) => b.label);
+    if (unused.length) out.unused = unused;
+    blocks = blocks.filter(solvedFor);
+    if (blocks.some((b) => b.kind === "OBJECTIVE" || b.kind === "SOLVE") && answer.status === "sat") {
         out.objective = answer.objective;
         out.plan = { tables: answer.tables, answer_tables: answer.answer_tables };
     }

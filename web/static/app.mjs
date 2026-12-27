@@ -425,6 +425,7 @@ function blockTestCard(t) {
 function resultCard(run) {
     const r = run.result, a = r.answer;
     const card = document.createElement("div");
+    const leftOut = r.left_out?.length ? `<div>left out: ${r.left_out.map(escape).join(", ")}</div>` : "";
     const kind = r.status !== "ok" ? "error" : a?.status || "ok";
     card.className = `card ${kind}`;
     const stale = run.draft !== file.draft ? '<span class="muted"> · the model has changed since</span>' : "";
@@ -443,16 +444,16 @@ function resultCard(run) {
         const more = others.length
             ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(tableHtml).join("")}</details>`
             : "";
-        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${scope}` + answer.map(tableHtml).join("") + more;
+        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${leftOut}${scope}` + answer.map(tableHtml).join("") + more;
     } else if (a.status === "unsat") {
         card.innerHTML = (a.conflict.length
             ? `<h3>No plan: these requirements can't hold together${stale}</h3><ul>${a.conflict.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>` +
               '<div class="muted">That is right if the request has no plan; otherwise one of them forbids too much.</div>'
-            : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`);
+            : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`) + leftOut;
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
         card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>` +
-            `<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>`;
+            `<div class="muted">This says nothing about whether there is a plan: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}`;
     }
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
@@ -931,7 +932,7 @@ async function check() {
         const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
         box.className = "check ok";
         box.textContent = `Reads correctly: ${n(r.tables.length, "table")}, ${n(r.constraints.length, "constraint")}` +
-                          (r.objective ? ", an objective" : "");
+                          (r.objective ? ", an objective" : "") + (r.left_out?.length ? `; left out: ${r.left_out.join(", ")}` : "");
     } else {
         box.className = "check error";
         const message = document.createElement("span");

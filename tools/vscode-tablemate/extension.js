@@ -7,7 +7,7 @@
 
 const TYPES = ['table', 'define', 'column', 'variable'];
 const MODIFIERS = ['declaration'];
-const BLOCKS = new Set(['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE']);
+const BLOCKS = new Set(['GLOBAL', 'TABLE', 'ANSWER', 'CONSTRAINT', 'OBJECTIVE', 'SOLVE']);
 
 // The words and punctuation of the text, as {text, line, start}, without comments and quoted text.
 function lex(text) {
@@ -31,7 +31,7 @@ function scan(text) {
     // Blocks: from one block keyword to the next.
     const blocks = [];
     tokens.forEach((t, i) => {
-        if (BLOCKS.has(t.text) || blocks.length === 0) blocks.push({ from: i, names: new Map() });
+        if (BLOCKS.has(t.text) || blocks.length === 0) blocks.push({ from: i, names: new Map(), solve: t.text === 'SOLVE' });
         t.block = blocks[blocks.length - 1];
     });
 
@@ -62,7 +62,7 @@ function scan(text) {
     // block's own names come first, as they hide global ones.
     const found = [];
     tokens.forEach((t, i) => {
-        if (!word(i) || is(i - 1, 'CONSTRAINT') || is(i - 1, 'OBJECTIVE')) return;      // a block's name is its own
+        if (!word(i) || t.block.solve || is(i - 1, 'CONSTRAINT') || is(i - 1, 'OBJECTIVE')) return;      // a block's name is its own
         const type = is(i - 1, '.')
             ? (global.get(t.text) === 'column' ? 'column' : null)
             : t.block.names.get(t.text) || global.get(t.text);

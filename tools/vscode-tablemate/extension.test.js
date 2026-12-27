@@ -17,6 +17,7 @@ test('declared names keep their type everywhere; a block\'s names stay in their 
         '  MUSTBE SUM(x.Used FOR x IN Legs[From = l.To]) <= 1',
         'OBJECTIVE Used',
         '  MINIMIZE COUNT(Legs[Used = 1]) + l',
+        'SOLVE Used WITHOUT Legs',
     ].join('\n');
     assert.deepStrictEqual(types(text), [
         '1:Legs=table', '2:Legs=table*', '3:From=column*', '3:To=column*', '4:Used=column*',

@@ -6,6 +6,7 @@
 It is the first stage: the syntax, with any names. Which tables, columns and rows exist is for the translator.
 It follows src/ir.pl's grammar, but for what helps an LLM:
 - tuples are as long as their columns, and names are never keywords;
+- SOLVE is left out: it is for people who compare goals and requirements, and the LLM's guide doesn't have it;
 - decimals and / are let through, as is a FOREACH with nothing to repeat or a condition with no comparison: the
   translator explains what to write instead, and an LLM that can't write 0.5 when it means it writes something worse
   (0*0*0 + 0*0*0 + ..., to the end of its context);
@@ -20,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 KEYWORDS = """GLOBAL TABLE KNOWN UNKNOWN CONSTRAINT OBJECTIVE ANSWER IN NOT AND OR WHENEVER FOREACH LOCAL MUSTBE MINIMIZE
-MAXIMIZE SUM COUNT MAX MIN ABS FOR DOMAIN ALLDIFFERENT OF ROWS FILE IF THEN ELSE HOLDS""".split()
+MAXIMIZE SUM COUNT MAX MIN ABS FOR DOMAIN ALLDIFFERENT OF ROWS FILE IF THEN ELSE HOLDS SOLVE WITHOUT""".split()
 CONNECTIVES = "IN FOR AND OR NOT WHENEVER OF IF THEN ELSE".split()      # not names in any case (ir.pl, mistyped_keyword/3)
 MAX_COLUMNS = 12                                                        # of a list of tuples
 

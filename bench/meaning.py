@@ -395,9 +395,9 @@ def judge(problem, exported, plan_only=False):
             if plan_only:
                 score["answer_ok"] = not has_plan       # its names aren't gold's numbers: no conflict check
             elif not has_plan:
-                c = answer["conflict"]
-                score["conflict_ok"] = bool(c) and not sat(gold.constraints(c)) and all(
-                    sat(gold.constraints([m for m in c if m != n])) for n in c)
+                c, held = answer["conflict"], exported["held"]      # the tables' requirements always hold, and are never named
+                score["conflict_ok"] = bool(c) and not sat(gold.constraints(held + c)) and all(
+                    sat(gold.constraints(held + [m for m in c if m != n])) for n in c)
                 score["answer_ok"] = score["conflict_ok"]
         if plan_only:
             return score

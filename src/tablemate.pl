@@ -10,6 +10,7 @@
         helper(Text, Rows)        optional: defines chosen values the constraints or the
                                   objective use; always posted, never part of a conflict
         answer_tables(Tables)     optional: the tables that hold the plan, with several tables
+        left_out(Names)           optional: the constraints of the .tm that its SOLVE leaves out, to say so
         objective(Objective, Rows)  optional: minimize(Expr) or maximize(Expr)
         objective_text(Text)      optional: the goal in the request's words, shown with its value
         source(File)              optional: the problem's text, relative to the model file, whose
@@ -248,6 +249,11 @@ answer(Problem) :-
                ;   format("  ~w~n", [N])
                ))
     ;   format("No plan, even with no constraint: check row/1.~n")
+    ),
+    (   catch(Problem:left_out(Names), _, fail)
+    ->  atomic_list_concat(Names, ', ', Text1),
+        format("left out: ~w~n", [Text1])
+    ;   true
     ).
 
 constraint_text(Problem, N, Text) :-

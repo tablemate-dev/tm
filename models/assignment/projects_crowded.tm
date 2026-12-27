@@ -9,28 +9,41 @@
 # Goal: The highest total of the students' rankings.
 
 GLOBAL Rankings = (
-    (Dan, 3, 1, 2),
-    (Eva, 3, 2, 1),
-    (Finn, 2, 3, 1),
-    (Gia, 3, 1, 2),
-    (Hal, 1, 2, 3)
+    (Dan, Robot, 3), (Dan, Garden, 1), (Dan, Radio, 2),
+    (Eva, Robot, 3), (Eva, Garden, 2), (Eva, Radio, 1),
+    (Finn, Robot, 2), (Finn, Garden, 3), (Finn, Radio, 1),
+    (Gia, Robot, 3), (Gia, Garden, 1), (Gia, Radio, 2),
+    (Hal, Robot, 1), (Hal, Garden, 2), (Hal, Radio, 3)
 )
 GLOBAL Students = (Dan, Eva, Finn, Gia, Hal)
 GLOBAL Projects = (Robot, Garden, Radio)
+GLOBAL max_students = 1
 
-TABLE students
-    KNOWN (Name, Robot, Garden, Radio) IN Rankings
+TABLE project_points
+    KNOWN (Student, Project, Points) IN Rankings
 
-TABLE projects
-    KNOWN Student   IN Students
+TABLE assignments
+    KNOWN Student IN Students
     UNKNOWN Project IN Projects
 
-ANSWER projects
+ANSWER assignments
 
-# Every student works on exactly one project: by design of the projects table
+# Every student works on exactly one project: each student has exactly one row in assignments
 
+# With this requirement there is no plan: three projects take three students at most, and there are five.
 CONSTRAINT max_one_student
-    MUSTBE ALLDIFFERENT(projects.Project)
+    FOREACH p IN Projects
+    MUSTBE COUNT(assignments[Project = p]) <= max_students
 
-# Already here this problem has no solution: we cannot assign 3 single-student courses to 5 students
-# The whole students table is completely irrelevant.
+CONSTRAINT no_empty_project
+    FOREACH p IN Projects
+    MUSTBE COUNT(assignments[Project = p]) >= 1
+
+CONSTRAINT dan_and_eva_apart
+    MUSTBE assignments[Student = Dan].Project <> assignments[Student = Eva].Project
+
+CONSTRAINT gia_on_robot_or_radio
+    MUSTBE assignments[Student = Gia].Project IN (Robot, Radio)
+
+OBJECTIVE highest_rankings
+    MAXIMIZE SUM(project_points[Student = s, Project = assignments[Student = s].Project].Points FOR s IN Students)

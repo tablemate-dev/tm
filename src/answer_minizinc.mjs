@@ -96,13 +96,14 @@ export async function solveFile(file, seconds = 60) {
 export function answerText(result) {
     if (result.status !== "ok") return result.error;
     const { status, tables, objective, conflict } = result.answer;
-    if (status === "timeout") return "No answer in time.";
+    const leftOut = result.left_out?.length ? [`left out: ${result.left_out.join(", ")}`] : [];
+    if (status === "timeout") return ["No answer in time.", ...leftOut].join("\n");
     if (status === "unsat")
-        return conflict.length ? ["No plan. These constraints cannot hold together:", ...conflict.map((c) => `  ${c}`)].join("\n")
-            : "No plan, even with no constraint: check the tables.";
+        return [...(conflict.length ? ["No plan. These constraints cannot hold together:", ...conflict.map((c) => `  ${c}`)]
+            : ["No plan, even with no constraint: check the tables."]), ...leftOut].join("\n");
     const lines = tables.flatMap((t) => t.rows.map((row) => `  [${[...(t.name ? [t.name] : []), ...row.map((v) => (Array.isArray(v) ? `[${v}]` : v))]}]`));
     if (objective !== null) lines.push(`objective${result.objective_text ? ` (${result.objective_text})` : ""}: ${objective}`);
-    return lines.join("\n");
+    return [...lines, ...leftOut].join("\n");
 }
 
 async function main() {

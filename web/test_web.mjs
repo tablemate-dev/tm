@@ -8,7 +8,7 @@ import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
-import { llmMessages, verdictText, resultText } from "./static/prompts.mjs";
+import { llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
@@ -153,6 +153,38 @@ test("a share link carries the model, its name and its example, and nothing else
     assert.deepEqual((await readShare(new URL(await shareLink("http://x/", { title: "", model: "TABLE t" })).hash)),
                      { title: "Shared model", model: "TABLE t", source: null });
     for (const hash of ["#mxqqawyaagkuvl", "#share=", "#share=zAAAA", "#share=r" + btoa('{"m": 3}')]) assert.equal(await readShare(hash), null);
+});
+
+test("a SOLVE is a block, and with it the OBJECTIVEs are told apart by name", () => {
+    const goal = (name, e = 1) => `\nOBJECTIVE ${name}\n  MINIMIZE ${e}\n`;
+    const keys = (text) => splitBlocks(text).blocks.map((b) => b.key);
+    // one goal: a proposal's takes its place, whatever its name
+    assert.deepEqual(keys(merge(TABLE + goal("low"), goal("other", 2)).text), ["TABLE chores", "OBJECTIVE"]);
+    // several, or a SOLVE in either text: by name
+    const model = TABLE + goal("low") + goal("high") + "\nSOLVE low\n";
+    assert.deepEqual(keys(model), ["TABLE chores", "OBJECTIVE low", "OBJECTIVE high", "SOLVE"]);
+    const { text, replaced, added } = merge(model, goal("high", 2) + goal("third", 3) + "\nSOLVE high WITHOUT One\n");
+    assert.deepEqual([replaced, added], [["OBJECTIVE high", "SOLVE"], ["OBJECTIVE third"]]);
+    assert.deepEqual(keys(text), ["TABLE chores", "OBJECTIVE low", "OBJECTIVE high", "OBJECTIVE third", "SOLVE"]);
+    assert.deepEqual(keys(merge(TABLE + goal("low"), goal("other") + "\nSOLVE other\n").text), ["TABLE chores", "OBJECTIVE low", "OBJECTIVE other", "SOLVE"]);
+    assert.deepEqual(changes(model, model.replace("SOLVE low", "SOLVE high")).changed, ["SOLVE"]);
+    assert.deepEqual(reviewChanges(TABLE + goal("low"), TABLE + goal("low") + goal("other") + "\nSOLVE other\n").map((c) => [c.status, c.key]),
+                     [["new", "OBJECTIVE other"], ["new", "SOLVE"]]);
+    assert.deepEqual(keys(proposalOf([goal("a"), goal("b", 2)])), ["OBJECTIVE"]);
+    assert.ok(!tablesOnly(TABLE + "\nSOLVE\n"));
+});
+
+test("what a SOLVE leaves out is said, with a plan or without, and isn't tested", () => {
+    const table = { name: null, columns: ["A"], unknown: ["A"], rows: [[1]] };
+    const raw = { status: "ok", tables: [], objective_text: "low", left_out: ["early"], rules_out: null, answer: { status: "sat", objective: 1, tables: [table] } };
+    assert.match(resultText(raw), /Objective \(low\): 1\n\nLeft out by the SOLVE: early\./);
+    assert.match(resultText({ ...raw, answer: { status: "unsat", conflict: ["late"] } }), /- late\n\nLeft out by the SOLVE: early\./);
+    const t = shapeTest(raw, [{ kind: "CONSTRAINT", label: "early" }]);
+    assert.deepEqual([t.unused, t.rules_out], [["early"], undefined]);
+    assert.match(testText(t), /Not solved for, as the SOLVE says: early\./);
+    assert.deepEqual(shapeTest(raw, [{ kind: "OBJECTIVE", label: "high" }]).objective, undefined);
+    assert.equal(shapeTest(raw, [{ kind: "OBJECTIVE", label: "low" }]).objective, 1);
+    assert.equal(shapeTest(raw, [{ kind: "SOLVE", label: null }]).objective, 1);
 });
 
 test("a test shows a table's rows with its chosen values as ?, and what a constraint rules out", () => {

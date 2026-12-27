@@ -108,8 +108,9 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
 | `CONSTRAINT name` | a requirement, followed by its statements: `CONSTRAINT max_two_shifts` |
 | `OBJECTIVE name` | only if the request has a goal: statements ending with `MINIMIZE e` or `MAXIMIZE e` |
+| `SOLVE name WITHOUT c1, c2` | which `OBJECTIVE` to solve for, and the `CONSTRAINT`s to leave out; [optional](#choosing-what-to-solve) with one goal or none |
 
-Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`.
+Write the blocks in this order: the `GLOBAL`s that list values, the `TABLE`s, the `ANSWER`, the other `GLOBAL`s, the `CONSTRAINT`s, the `OBJECTIVE`, the `SOLVE`.
 
 Every requirement needs a `CONSTRAINT` block, and the goal an `OBJECTIVE`, each with a name. When constraints can't hold together, their names tell you which ones; the goal's is shown with the value of the best plan.
 
@@ -121,6 +122,22 @@ CONSTRAINT max_two_shifts       # nobody works more than 2 shifts
 ```
 
 `ANSWER` names the tables that hold the plan: the playground shows them first and folds the others away. Without it, every table is shown.
+
+### Choosing what to solve
+
+A model is solved for its `OBJECTIVE`, with every `CONSTRAINT`. To compare goals, or see what a requirement costs, write them all and say at the end what to solve:
+```
+SOLVE lowest_cost WITHOUT max_two_shifts, wyn_off_tuesday
+```
+
+| | |
+|---|---|
+| no `SOLVE`, or `SOLVE` alone | the only `OBJECTIVE`, if there is one, and every `CONSTRAINT` |
+| `SOLVE goal` | that `OBJECTIVE`; needed when the model has several |
+| `SOLVE WITHOUT c1, c2` | the only `OBJECTIVE`, if there is one, and every `CONSTRAINT` but these |
+| `SOLVE goal WITHOUT c1, c2` | both |
+
+There is at most one `SOLVE`. It names what is left out, not what is used, so a requirement added later holds without being listed. What is left out is still checked for mistakes, and the result says what it was: `left out: max_two_shifts, wyn_off_tuesday`.
 
 ## More about tables
 

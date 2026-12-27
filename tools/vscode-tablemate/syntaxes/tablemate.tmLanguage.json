@@ -22,7 +22,7 @@
     "mistyped": {
       "comment": "a keyword in another case where the keyword belongs (src/ir.pl's mistyped_keyword); elsewhere a name",
       "patterns": [
-        { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)((?i:global|table|answer|constraint|objective|known|unknown|foreach|local|mustbe|minimize|maximize))\\b",
+        { "match": "^\\s*(?!(?:GLOBAL|TABLE|ANSWER|CONSTRAINT|OBJECTIVE|SOLVE|KNOWN|UNKNOWN|FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)((?i:global|table|answer|constraint|objective|solve|known|unknown|foreach|local|mustbe|minimize|maximize))\\b",
           "captures": { "1": { "name": "invalid.illegal.keyword-case.tablemate" } } },
         { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF|IF|THEN|ELSE)\\b)(?i:in|for|and|or|not|whenever|of|if|then|else)\\b",
           "name": "invalid.illegal.keyword-case.tablemate" },
@@ -42,7 +42,12 @@
           "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "entity.name.constant.define.tablemate" } } },
         { "match": "\\b(OBJECTIVE)\\s+(?!(?:FOREACH|LOCAL|MUSTBE|MINIMIZE|MAXIMIZE)\\b)([A-Za-z_]\\w*)",
           "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
-        { "match": "\\b(OBJECTIVE)\\b", "name": "keyword.control.block.tablemate" }
+        { "match": "\\b(OBJECTIVE)\\b", "name": "keyword.control.block.tablemate" },
+        { "match": "\\b(SOLVE)\\s+(?!WITHOUT\\b)([A-Za-z_]\\w*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
+        { "match": "\\b(WITHOUT)\\b((?:\\s*[A-Za-z_]\\w*\\s*,?)*)",
+          "captures": { "1": { "name": "keyword.control.block.tablemate" }, "2": { "name": "string.unquoted.label.tablemate" } } },
+        { "match": "\\b(SOLVE)\\b", "name": "keyword.control.block.tablemate" }
       ]
     },
     "columns": {

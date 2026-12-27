@@ -28,6 +28,7 @@
         constraints  the constraints' names
         objective    true if the model has one
         objective_text  its name, or null
+        left_out     the constraints that its SOLVE leaves out (they are not in constraints)
         answer_tables  the tables its ANSWER names, or null if it has none
         prolog       the Prolog it is translated into
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
@@ -102,7 +103,7 @@ failed(Error, Dict) :-
     error_dict(Error, Dict).
 
 checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
-                   objective_text: ObjectiveText, answer_tables: AnswerTables}) :-
+                   objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut}) :-
     ir_prolog(File, Prolog),
     ir_load(File, M),
     rows(M, Rows),
@@ -111,7 +112,8 @@ checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: O
     maplist(label(M), Numbers, Labels),
     (   catch(clause(M:objective(_, _), _), _, fail) -> Objective = true ; Objective = false ),
     (   catch(M:objective_text(ObjectiveText0), _, fail) -> ObjectiveText = ObjectiveText0 ; ObjectiveText = null ),
-    (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ).
+    (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ),
+    (   catch(M:left_out(LeftOut0), _, fail) -> LeftOut = LeftOut0 ; LeftOut = [] ).
 
 % The tables of M, each with its columns and those that are chosen (a variable in some row).
 tables(M, Rows, Tables) :-

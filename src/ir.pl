@@ -494,7 +494,14 @@ not_data(Ts, N) :-
     \+ keyword(Name),
     nb_getval(ir_named, Named),
     (   memberchk(Name-Kind, Named)
-    ->  (   Kind == list, Header = [id(Column)|_]
+    ->  (   Kind == list, phrase(header([A-As, B-Bs, C-none]), Header), As \== none, Bs \== none
+        ->  error(N, "~w is a single list, and the values of ~w go by rows: one row per value of ~w, with one value per \c
+                      value of ~w, as in GLOBAL ~w = ((1, 2, 3), (4, 5, 6))", [Name, C, A, B, Name])
+        ;   Kind == list, phrase(names([A, B]), Header)
+        ->  error(N, "~w is a list of single values, and nothing says which ~w each is for: list the values of ~w, in the \c
+                      same order, as in KNOWN (~w IN 1..3, ~w) IN ~w, or make it tuples: GLOBAL ~w = ((value, value), \c
+                      (value, value), ...)", [Name, A, A, A, B, Name, Name])
+        ;   Kind == list, Header = [id(Column)|_]
         ->  error(N, "~w is a list of single values, for one column: KNOWN ~w IN ~w. Columns that go together take tuples, \c
                       with a value for each: GLOBAL ~w = ((value, value), (value, value), ...)", [Name, Column, Name, Name])
         ;   Kind == expression
@@ -827,7 +834,12 @@ column_mistake([id('KNOWN'), p('(')|Ts], Format, Args) :-
         Format = "the values of ~w go by rows, each in its own parentheses: one row per value of ~w, with one \c
                   value per value of ~w, as in IN ((1, 2, 3), (4, 5, 6))",
         Args = [C, A, B]
-    ;   Format = "a matrix has two columns with their values, then one that the rows of numbers fill: KNOWN \c
+    ;   Items = [A-As, C-none], As \== none, Rest = [id('IN'), p('('), p('(')|_]
+    ->  Format = "~w takes one value per value of ~w, in order, in a single list: KNOWN (~w IN ..., ~w) IN (1, 2, 3). If \c
+                  the values of ~w are in the tuples, write only the names: KNOWN (~w, ~w) IN ((value, value), ...)",
+        Args = [C, A, A, C, A, A, C]
+    ;   Format = "a vector has one column with its values, then one that the numbers fill: KNOWN (Row IN 1..3, Value) \c
+                  IN (1, 2, 3); a matrix has two columns with their values, then one that the rows of numbers fill: KNOWN \c
                   (Row IN 1..2, Col IN 1..3, Value) IN ((1, 2, 3), (4, 5, 6)). For other columns that go \c
                   together, write only their names, and a tuple for each row: KNOWN (~w) IN ((value, ...), ...)",
         pairs_keys(Items, Names),
@@ -841,10 +853,17 @@ column_mistake([id(_), p('(')|Ts], "the tuples go in parentheses of their own: I
     inside_parentheses(Values, 0, Inner),
     append(Inner, [p(')'), p(',')|_], Values),
     !.
+column_mistake([id('KNOWN'), p('(')|Ts], "nothing says which ~w each value of ~w is for: list the values of ~w, in the same \c
+                                   order, as in KNOWN (~w IN 1..3, ~w) IN (5, 7, 4), or write tuples: KNOWN (~w, ~w) \c
+                                   IN ((value, value), (value, value), ...)", [A, B, A, A, B, A, B]) :-
+    phrase(names([A, B]), Ts, [p(')'), id('IN'), p('('), T|_]),
+    T \== p('('),
+    !.
 column_mistake([id(K), p('(')|Ts], "~w columns take tuples, one value for each of them: ~w (~w) IN ((value, ...), \c
                                    (value, ...))", [L, K, Shown]) :-
     phrase(names(Names), Ts, [p(')'), id('IN'), p('('), T|_]),
     T \== p('('),
+    \+ ( K == 'KNOWN', Names = [_, _] ),
     !,
     length(Names, L),
     atomic_list_concat(Names, ', ', Shown).
@@ -973,8 +992,17 @@ column(given(Names, file(File))) -->
 column(given([A, B, C], matrix(As, Bs, file(File)))) -->
     [id('KNOWN'), p('(')], header([A-As, B-Bs, C-none]), { As \== none, Bs \== none },
     [p(')'), id('IN')], file(File).
+% A vector: KNOWN (A IN (x, y), C) IN (5, 7), one value of C per value of A, in order; vector_tuples/5
+% makes the tuples of it.
+column(given([A, C], vector(As, Values))) -->
+    [id('KNOWN'), p('(')], header([A-As, C-none]), { As \== none }, [p(')'), id('IN')],
+    vector_values(Values).
 column(chosen([Name], Domain)) -->
     [id('UNKNOWN'), id(Name), id('IN')], domain(Domain).
+
+vector_values(file(File)) --> file(File), !.
+vector_values(name(Name)) --> [id(Name)], { \+ keyword(Name) }, !.
+vector_values(values(Values)) --> value_list(Values).
 
 known_names([Name]) --> [id('KNOWN'), id(Name)], { \+ keyword(Name) }.
 known_names(Names) --> [id('KNOWN'), p('(')], names(Names), [p(')')].
@@ -1877,8 +1905,8 @@ loop_of(domain(Table, Tests, Column), _, N, Ctx, Scope, [], list(Values), true, 
     domain_values(Table, Tests, Column, N, Ctx, Scope, Values).
 loop_of(values(Values), _, _, _, _, [], list(Values), true, value) :- !.
 loop_of(range(L, H), _, _, _, _, [], range(L, H), true, value) :- !.
-loop_of(bounds(_, _), Var, N, _, _, _, _, _, _) :-
-    loop_bounds(Var, N).
+loop_of(bounds(A, B), Var, N, Ctx, Scope, Pre, Bounds, true, value) :-
+    loop_bounds(bounds(A, B), Var, N, Ctx, Scope, Pre, Bounds).
 
 % DOMAIN(t.Col): the values the column can take, each once. DOMAIN(t[tests].Col): the values of a
 % known column in the rows that pass the tests, which test known columns with fixed values.
@@ -2633,7 +2661,10 @@ comp_source(rows(Table, Tests), Var, N, Ctx, Scope, Pre, Table, Where, row) :-
 comp_source(name(Name), _, _, Ctx, _, [], Name, true, row) :-
     table_columns(Name, Ctx, _),
     !.
-comp_source(Source, Var, N, Ctx, Scope, [], ListSource, true, value) :-
+comp_source(bounds(A, B), Var, N, Ctx, Scope, Pre, '$list'(Bounds), true, value) :-
+    !,
+    loop_bounds(bounds(A, B), Var, N, Ctx, Scope, Pre, Bounds).
+comp_source(Source, _, N, Ctx, Scope, [], ListSource, true, value) :-
     (   Source = name(Name)
     ->  (   Ctx = ctx(_, Sets), memberchk(Name-_, Sets)
         ->  ListSource = Name
@@ -2645,8 +2676,6 @@ comp_source(Source, Var, N, Ctx, Scope, [], ListSource, true, value) :-
         ListSource = '$list'(values(Values))
     ;   Source = values(Values)
     ->  ListSource = '$list'(values(Values))
-    ;   Source = bounds(_, _)
-    ->  loop_bounds(Var, N)
     ;   Source = range(L, H),
         ListSource = '$list'(range(L, H))
     ).
@@ -2933,6 +2962,12 @@ rows_column(Sets, Before, given(N, Names, matrix(As0, Bs0, Rows0)), given(N, Nam
     matrix_side(Bs0, B, N, Sets, Before, Bs),
     ( Rows0 = file(File) -> file_matrix(File, Names, As, Bs, N, Rows) ; Rows = Rows0 ),
     matrix_tuples(Names, As, Bs, Rows, N, Tuples).
+rows_column(Sets, Before, given(N, Names, vector(As0, Values0)), given(N, Names, tuples(Tuples))) :-
+    !,
+    Names = [A, _],
+    matrix_side(As0, A, N, Sets, Before, As),
+    vector_values(Values0, Names, N, Sets, Values),
+    vector_tuples(Names, As, Values, N, Tuples).
 rows_column(Sets, Before, Decl0, Decl) :-
     Decl0 =.. [Kind, N, [Name], domain(Table, Tests, Column)],
     !,
@@ -2944,8 +2979,34 @@ rows_column(Sets, Before, Decl0, Decl) :-
     Decl =.. [Kind, N, [Name], values(Values)].
 rows_column(_, _, Decl, Decl).
 
+% vector_values(+Values0, +Names, +N, +Sets, -Values): the values of a vector, in order.
+vector_values(values(Values), _, _, _, Values).
+vector_values(file(File), [_, C], N, _, Values) :-
+    file_vector(File, C, N, Values).
+vector_values(name(Name), [A, C], N, Sets, Values) :-
+    (   memberchk(Name-Values, Sets)
+    ->  true
+    ;   error(N, "~w is not a GLOBAL list of values, which the values of ~w need, one per value of ~w: write GLOBAL ~w = \c
+                  (value, value, ...), or the list here", [Name, C, A, Name])
+    ).
+
+% vector_tuples(+Names, +As, +Values, +N, -Tuples): (A, value) for each value of the vector, but for
+% _, which leaves its A out.
+vector_tuples([A, C], As, Values, N, Tuples) :-
+    length(As, NA), length(Values, NV),
+    (   NA =\= NV
+    ->  error(N, "~w has ~w values, and there are ~w values of ~w: write one per value of ~w, in order, with _ where \c
+                  there is none", [A, NA, NV, C, A])
+    ;   true
+    ),
+    findall([X, V], ( nth1(I, As, X), nth1(I, Values, V), V \== '_' ), Tuples),
+    (   Tuples == []
+    ->  error(N, "every value of ~w is _, so the table has no rows", [C])
+    ;   true
+    ).
+
 % matrix_side(+Domain, +Name, +N, +Sets, +Before, -Values): the values of one of a matrix's two
-% columns, in order.
+% columns, or of a vector's first, in order.
 matrix_side(Domain, Name, N, Sets, Before, Values) :-
     (   Domain = range(L, H)
     ->  findall(V, between(L, H, V), Values)
@@ -2954,9 +3015,9 @@ matrix_side(Domain, Name, N, Sets, Before, Values) :-
     ;   named_domain(Sets, given(N, [Name], Domain), given(_, _, values(Values)))
     ),
     (   Values == []
-    ->  error(N, "~w has no values, so the matrix has no rows or no columns", [Name])
+    ->  error(N, "~w has no values, so there is nothing to give a value to", [Name])
     ;   append(_, [V|Rest], Values), memberchk(V, Rest)
-    ->  error(N, "~w is twice among the values of ~w: a matrix has one row or column for each", [V, Name])
+    ->  error(N, "~w is twice among the values of ~w: write each once", [V, Name])
     ;   true
     ).
 
@@ -3028,6 +3089,9 @@ column_bounds(Sets, Before, Decl0, Decl) :-
     ->  ( As0 = bounds(_, _) -> computed_range(As0, N, Sets, Before, As) ; As = As0 ),
         ( Bs0 = bounds(_, _) -> computed_range(Bs0, N, Sets, Before, Bs) ; Bs = Bs0 ),
         Domain = matrix(As, Bs, Rows)
+    ;   Domain0 = vector(As0, Values), As0 = bounds(_, _)
+    ->  Domain = vector(As, Values),
+        computed_range(As0, N, Sets, Before, As)
     ;   Domain = Domain0
     ),
     Decl =.. [Kind, N, Names, Domain].
@@ -3069,15 +3133,10 @@ block_bounds(Statements0, Ctx, Statements) :-
 statement_bounds(Names, Ctx, N-S0, N-S) :- known_bounds(S0, Names, N, Ctx, S).
 
 known_bounds(bounds(A, B), Names, N, Ctx, Range) :- !,
-    Ctx = ctx(Tables, Sets),
-    (   sub_term(S, A-B),
-        (   S = name(X), memberchk(X, Names)
-        ;   S = column(X, _), ( memberchk(X, Names) ; \+ table_columns(X, Ctx, _) )
-        ;   ( S = column(T, C) ; S = get(sel(T, _), C) ), table_columns(T, Ctx, Cols), memberchk(col(C, chosen, _), Cols)
-        )
-    ->  Range = bounds(A, B)                    % of a row, a loop or what the solver chooses
-    ;   nb_getval(ir_rows, AllRows),
-        findall(T-table(Cols, Rows), ( member(table(T, Cols, _, _), Tables), memberchk(T-Rows, AllRows) ), Known),
+    (   not_fixed_yet(A-B, Names, Ctx)
+    ->  Range = bounds(A, B)
+    ;   Ctx = ctx(_, Sets),
+        known_tables(Ctx, Known),
         global_values(Sets, Values),
         in_bounds(Values, bounds(A, B), Bounds),
         computed_range(Bounds, N, Sets, Known, Range)
@@ -3098,9 +3157,81 @@ known_bounds(T, _, _, _, T).
 
 argument_bounds(Names, N, Ctx, A0, A, S, S) :- known_bounds(A0, Names, N, Ctx, A).
 
-loop_bounds(Var, N) :-
-    error(N, "the ends of a loop's range are known numbers, the same for every row and loop: take the widest \c
-              range, and test ~w in the requirement, as in FOREACH j IN 1..n, MUSTBE ... WHENEVER j > i", [Var]).
+% An end depends on a row or a loop (Names), or on what the solver chooses.
+not_fixed_yet(E, Names, Ctx) :-
+    sub_term(S, E),
+    (   S = name(X), memberchk(X, Names)
+    ;   S = column(X, _), ( memberchk(X, Names) ; \+ table_columns(X, Ctx, _) )
+    ;   ( S = column(T, C) ; S = get(sel(T, _), C) ), table_columns(T, Ctx, Cols), memberchk(col(C, chosen, _), Cols)
+    ),
+    !.
+
+known_tables(Ctx, Known) :-
+    Ctx = ctx(Tables, _),
+    nb_getval(ir_rows, AllRows),
+    findall(T-table(Cols, Rows), ( member(table(T, Cols, _, _), Tables), memberchk(T-Rows, AllRows) ), Known).
+
+% A loop's range with an end that depends on an earlier loop or row, FOREACH i IN 1..n, j IN i + 1..n: it
+% is computed for each (from_to/3 in the library), and may then be empty. The aggregates in it are
+% numbers already, or else can't be: COUNT(shops), but not COUNT(t[A = i]).
+
+% loop_bounds(+Bounds, +Var, ..., -Pre, -Bounds1): the ends desugared, with their lookups in Pre.
+loop_bounds(bounds(A0, B0), Var, N, Ctx, Scope, Pre, bounds(A, B)) :-
+    findall(X, member(_-X, Scope), Names),
+    fixed_aggregates_of(Names, N, Ctx, A0, A1),
+    fixed_aggregates_of(Names, N, Ctx, B0, B1),
+    (   sub_term(name(X), A1-B1), \+ memberchk(X, Names), \+ ( Ctx = ctx(_, Sets), memberchk(X-_, Sets) )
+    ->  error(N, "the range of ~w can't use ~w: it may use the names before it, and ~w is not one", [Var, X, X])
+    ;   true
+    ),
+    desugar_expr(A1, N, Ctx, Scope, []-P1, A),
+    desugar_expr(B1, N, Ctx, Scope, P1-Pre, B).
+
+fixed_aggregates_of(Names, N, Ctx, E, E1) :-
+    (   ( E = short(_, _) ; E = comp(_, _, _) )
+    ->  (   \+ not_fixed_yet_outside(E, Names, Ctx)
+        ->  Ctx = ctx(_, Sets), known_tables(Ctx, Known), global_values(Sets, Values),
+            in_bounds(Values, bounds(E, int(0)), bounds(E2, _)),
+            bound_value(E2, N, Sets, Known, I), E1 = int(I)
+        ;   E = short(F, [X1, X2|Xs]), memberchk(F, [max, min])
+        ->  maplist(fixed_aggregates_of(Names, N, Ctx), [X1, X2|Xs], Ys), E1 = short(F, Ys)
+        ;   error(N, "a COUNT, SUM, MAX or MIN in a loop's range can't depend on a loop or a row, nor on what the solver \c
+                 chooses: take the widest range, and test the loop's name in the requirement, after WHENEVER", [])
+        )
+    ;   E = op(Op, A, B)
+    ->  fixed_aggregates_of(Names, N, Ctx, A, A1), fixed_aggregates_of(Names, N, Ctx, B, B1), E1 = op(Op, A1, B1)
+    ;   ( E = neg(A) ; E = abs(A) )
+    ->  fixed_aggregates_of(Names, N, Ctx, A, A1), E =.. [K, _], E1 =.. [K, A1]
+    ;   E1 = E
+    ).
+
+% As not_fixed_yet/3, for an aggregate, whose own rows are not a loop outside it.
+not_fixed_yet_outside(comp(_, E, [Var-Source]), Names, Ctx) :- !,
+    ( not_fixed_yet(Source, Names, Ctx) ; sub_term(S, E), S \= column(Var, _), S \= name(Var), once(( S = name(_) ; S = column(_, _) ; S = get(_, _) )), not_fixed_yet(S, Names, Ctx) ),
+    !.
+not_fixed_yet_outside(E, Names, Ctx) :- not_fixed_yet(E, Names, Ctx).
+
+% range_goal(+Bounds, +Var, ..., -Goal, -List): List is the numbers of the range of the loop Var.
+range_goal(bounds(A, B), Var, N, Ctx, Env, from_to(TA, TB, List), List) :-
+    range_end(Var, N, Ctx, Env, A, TA),
+    range_end(Var, N, Ctx, Env, B, TB),
+    register(List, 'List').
+
+range_end(Var, N, Ctx, Env, extreme(F, Es), T) :- !,
+    maplist(range_end(Var, N, Ctx, Env), Es, [T0|Ts]),
+    foldl(extreme_of(F), Ts, T0, T).
+range_end(Var, N, Ctx, Env, op(Op, A, B), T) :-
+    Op \== mod, !,
+    range_end(Var, N, Ctx, Env, A, TA), range_end(Var, N, Ctx, Env, B, TB),
+    T =.. [Op, TA, TB].
+range_end(Var, N, Ctx, Env, E, T) :-
+    (   on_chosen(Ctx, Env, compare('=', E, int(0)))
+    ->  error(N, "the ends of a loop's range are known before the solver starts, and this one is chosen by it: take \c
+                  the widest range, and test ~w in the requirement, as in MUSTBE ... WHENEVER ~w <= r.Col", [Var, Var])
+    ;   given_number(E, N, Ctx, Env, T)
+    ).
+
+extreme_of(F, A, B, T) :- T =.. [F, B, A].
 
 % bound_value(+E, +N, +Sets, +Tables, -Value): the number E is, from Tables: Name-table(Columns, Rows).
 bound_value(E, N, Sets, Tables, V) :-
@@ -3304,6 +3435,19 @@ file_matrix(File, [A, B, C], As, Bs, N, Rows) :-
                    [H, W, A, NA, B, NB, NA, NB, H1, W1, Hint])
     ),
     findall(Row, ( member(L-Cells, Numbers), maplist(matrix_value(File-L, N), Cells, Row) ), Rows).
+
+% file_vector(+File, +Name, +N, -Values): the values of a vector, all in one line or one per line.
+file_vector(File, Name, N, Values) :-
+    file_lines(File, N, Lines),
+    (   Lines = [L-Cells]
+    ->  maplist(matrix_value(File-L, N), Cells, Values)
+    ;   Lines == []
+    ->  file_error(N, File, "the file is empty", [])
+    ;   member(L-Cells, Lines), Cells \= [_]
+    ->  file_error(N, File-L, "the values of ~w go in one line, or one per line. For a file with the columns' names in its \c
+                               first line, write only names: KNOWN (Name, ~w) IN FILE(\"~w\")", [Name, Name, File])
+    ;   findall(V, ( member(L-[C], Lines), matrix_value(File-L, N, C, V) ), Values)
+    ).
 
 line_label(File, N, Name, L-[Label|_], Value) :-
     file_label(File-L, N, Name, Label, Value).
@@ -4312,13 +4456,15 @@ loop_source(name(Table), Alias, Where, N, Ctx, Rows, Env, Pre, Row, List, Bindin
     ;   Find = find_all(Row, Rows, Row, Test, List)
     ),
     append(Pre0, [Find], Pre).
-loop_source(Source, Name, _, N, Ctx, _, _, Pre, Var, List, loop(Name, Var, Kind)) :-
+loop_source(Source, Name, _, N, Ctx, _, Env, Pre, Var, List, loop(Name, Var, Kind)) :-
     capitalized(Name, VarName),
     register(Var, VarName),
     (   Source = list(Values)
     ->  Pre = [], List = Values, Kind = given(Values)
     ;   Source = range(Low, High)
     ->  numlist(Low, High, Values), Pre = [], List = Values, Kind = given(Values)
+    ;   Source = bounds(_, _)
+    ->  range_goal(Source, Name, N, Ctx, Env, Goal, List), Pre = [Goal], Kind = given(any)
     ;   Source = name(Set),
         Ctx = ctx(_, Sets),
         memberchk(Set-Values, Sets)
@@ -5222,10 +5368,13 @@ list_aggregate(F, E, Name, Source, Where, N, Ctx, Rows, Env, Pre, Value) :-
     ->  error(N, "inside ~w, ~w is a new name, but it is already used here: give it another", [What, Name])
     ;   true
     ),
-    list_values(Source, N, Ctx, Values),
+    (   Source = bounds(_, _)
+    ->  range_goal(Source, Name, N, Ctx, Env, Goal0, Values), Goals0 = [Goal0], Known = any
+    ;   list_values(Source, N, Ctx, Values), Goals0 = [], Known = Values
+    ),
     capitalized(Name, VarName),
     register(Var, VarName),
-    Env1 = [loop(Name, Var, given(Values))|Env],
+    Env1 = [loop(Name, Var, given(Known))|Env],
     (   F == count
     ->  Term = 1, PE = [], Founds = []
     ;   item_expression(E, N, Ctx, Rows, Env1, PE, Term, Founds)
@@ -5249,7 +5398,7 @@ list_aggregate(F, E, Name, Source, Where, N, Ctx, Rows, Env, Pre, Value) :-
         Extreme =.. [Pred, Terms, Value],
         Goals = [map_items(Var, Values, Item, Items), item_terms(Items, Outer, Terms), Extreme]
     ),
-    Pre = Goals.
+    append(Goals0, Goals, Pre).
 
 list_values(values(Values), _, _, Values).
 list_values(range(L, H), _, _, Values) :-

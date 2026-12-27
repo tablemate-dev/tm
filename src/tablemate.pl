@@ -39,6 +39,7 @@
         totals_when/4,
         sum_when/3,
         map_items/4,
+        from_to/3,
         lookup_row/4,
         lookup_row/5,
         lookup_row/6,
@@ -356,6 +357,13 @@ group_total(Key-Expressions, Key-Total) :-
 %   KeyTotals is a list Key-Total, Key the keys (one key alone, not a list); with a chosen key,
 %   one for each Label-Value of Values, the key's label in place of '$chosen'(_), its total counting
 %   the rows whose chosen value is Value.
+%!  from_to(+Low, +High, -List) is det.
+%
+%   The numbers from Low to High, two expressions of known values; [] if Low is above High.
+from_to(Low, High, List) :-
+    L is Low, H is High,
+    ( L =< H -> numlist(L, H, List) ; List = [] ).
+
 %!  map_items(?Var, +List, ?Item, -Items) is det.
 %
 %   Items holds a copy of Item for each member of List, with Var bound to it: what find_all/5 does

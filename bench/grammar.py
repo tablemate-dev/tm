@@ -77,13 +77,14 @@ skip ::= (s "\n"){0,3} (s comment "\n" (s "\n"){0,2}){0,12}
 global ::= s "GLOBAL" ss name s "=" s (list | domain | expr | data | file) eol
 table ::= s "TABLE" ss name eol column+
 column ::= s ("KNOWN" ss known | "UNKNOWN" ss name ss "IN" ss values) eol
-known ::= name ss "IN" ss (values | rows | file) | tuples | names ss "IN" ww (rows | file | name) | matrix
+known ::= name ss "IN" ss (values | rows | file) | tuples | names ss "IN" ww (rows | file | name) | matrix | vector
 values ::= range | list | domain | name
 names ::= "(" w name (w "," w name)+ w ")"
 rows ::= source-rows (w "," w source-rows)*
 source-rows ::= "ROWS" s "(" w argument (w "," w argument)* w ")" ww "OF" ss name tests?
 file ::= "FILE" s "(" s "\"" [^"\\\n]{1,100} "\"" s ")"
 matrix ::= "(" w name ss "IN" ss values w "," w name ss "IN" ss values w "," w name w ")" ss "IN" ss (file | name | data-rows)
+vector ::= "(" w name ss "IN" ss values w "," w name w ")" ss "IN" ss (file | name | list)
 data-rows ::= "(" wc row (wc "," wc row)* wc ")"
 data ::= "(" wc data-row (wc "," wc data-row)* wc ")"
 data-row ::= "(" w cell (w "," w cell)* w ")"

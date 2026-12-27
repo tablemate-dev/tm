@@ -17,7 +17,7 @@
 #   93, 35, 63, 85, 46
 #   47, 65, 55, 71, 95
 
-GLOBAL Warehouses = ((1, 1), (2, 4), (3, 2), (4, 1), (5, 3))
+GLOBAL Capacities = (1, 4, 2, 1, 3)
 GLOBAL SupplyCosts = (
     (20, 24, 11, 25, 30),
     (28, 27, 82, 83, 74),
@@ -35,7 +35,7 @@ GLOBAL warehouse_count = 5
 GLOBAL maintenance_cost = 30
 
 TABLE warehouse
-    KNOWN   (ID, Capacity) IN Warehouses
+    KNOWN   (ID IN 1..warehouse_count, Capacity) IN Capacities
     UNKNOWN Open IN 0..1
 
 TABLE store

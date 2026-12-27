@@ -7,16 +7,17 @@
 # - Array of skier heights (skier_heights): 3, 4, 7, 11, 18
 
 
-GLOBAL Skis = ((1, 1), (2, 2), (3, 5), (4, 7), (5, 13), (6, 21))
-GLOBAL Skiers = ((1, 3), (2, 4), (3, 7), (4, 11), (5, 18))
+GLOBAL SkiHeights = (1, 2, 5, 7, 13, 21)
+GLOBAL SkierHeights = (3, 4, 7, 11, 18)
 GLOBAL ski_count = 6
+GLOBAL skier_count = 5
 
 TABLE ski
-    KNOWN   (Ski, Height) IN Skis
+    KNOWN   (Ski IN 1..ski_count, Height) IN SkiHeights
 
 # Ski: the ski the skier gets.
 TABLE skier
-    KNOWN   (Skier, Height) IN Skiers
+    KNOWN   (Skier IN 1..skier_count, Height) IN SkierHeights
     UNKNOWN Ski IN 1..ski_count
 
 CONSTRAINT one_skier_per_ski

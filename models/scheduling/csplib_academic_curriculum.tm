@@ -9,7 +9,8 @@
 # - Upper bound for number of courses per period (courses_per_period_ub): 4
 # - Array representing the academic load of each course (course_load): 5, 10, 15, 10, 5, 10
 
-GLOBAL CourseLoads = ((C1, 5), (C2, 10), (C3, 15), (C4, 10), (C5, 5), (C6, 10))
+GLOBAL CourseLoads = (5, 10, 15, 10, 5, 10)
+GLOBAL course_count = 6
 GLOBAL period_count = 3
 GLOBAL min_load = 10
 GLOBAL max_load = 30
@@ -17,9 +18,9 @@ GLOBAL min_courses = 2
 GLOBAL max_courses = 4
 
 TABLE courses
-    KNOWN   (Course, Load) IN CourseLoads
-    KNOWN   Period         IN 1..period_count
-    UNKNOWN Assigned       IN 0..1
+    KNOWN   (Course IN 1..course_count, Load) IN CourseLoads
+    KNOWN   Period   IN 1..period_count
+    UNKNOWN Assigned IN 0..1
 
 ANSWER courses
 

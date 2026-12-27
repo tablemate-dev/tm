@@ -91,8 +91,9 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
 | `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
+| `    KNOWN (C1 IN (x, y, z), C2) IN (5, 7, 4)` | a vector, for a plain list of numbers in the request: one value of `C2` per value of `C1`, in the same order; the same as the tuples `(x, 5), (y, 7), (z, 4)`; `C1` may also be `1..3`, and the list a `GLOBAL` |
 | `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
-| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
+| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, a vector or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
 | `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
 | `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
@@ -130,7 +131,7 @@ A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `
 |---|---|
 | `FOREACH r IN t[...]` | every statement after it, to the end of the block, for each row of the lookup, as `r` |
 | `FOREACH v IN DOMAIN(t.Col)` | the same, for each value; also `IN (v1, v2, ...)`, `IN 1..5` or `IN name` (a `GLOBAL`) |
-| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`) |
+| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`, `j IN i + 1..5`) |
 | `LOCAL r = t[...]` | names the one row of a lookup, as `r`, for the statements after it; used only inside aggregates (`SUM(r.Col)`, `COUNT(r)`, `FOR x IN r`), it names all the rows the lookup picks |
 | `LOCAL name = e` | names the value of `e` (a `SUM`, `d.Day + 1`) for the statements after it; `LOCAL z = t[...].Col` used only inside aggregates (`SUM(z)`) names the column |
 | `MUSTBE cond` | a requirement on chosen values |

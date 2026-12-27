@@ -93,8 +93,9 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
 | `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
+| `    KNOWN (C1 IN (x, y, z), C2) IN (5, 7, 4)` | a vector, for a plain list of numbers in the request: one value of `C2` per value of `C1`, in the same order; the same as the tuples `(x, 5), (y, 7), (z, 4)`; `C1` may also be `1..3`, and the list a `GLOBAL` |
 | `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
-| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
+| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, a vector or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
 | `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
 | `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
@@ -176,6 +177,7 @@ A chosen name can have a value of its own for "nowhere", `UNKNOWN Truck IN (None
 
 - **Several tables**: one per kind of thing. A table may hold data only, with no `UNKNOWN`, as long as another has one.
 - **Chosen values.** A number may come from a range or a list, `UNKNOWN Col IN (1, 3, 5)`. A name is compared with `=`, `<>` and `IN`, never ordered or added.
+- **A vector** takes one value per value of its first column, in order: `KNOWN (Batch IN (Soup, Stew), Litres) IN (6, 5)`. The numbers must be as many as the values of the first column, which say what each is for; a value with `_` has no row. A second list for the same rows is one more line: `KNOWN (Batch IN (Soup, Stew), Weight) IN (3, 2)`.
 - **A matrix** makes the same rows as its tuples, and a pair with `_` has no row. The values of its first two columns may also be a `GLOBAL` or a `DOMAIN(t.Col)`.
 - **Lists in cells.** With one item per column already, an inner tuple is a **list** in its cell (`()` is an empty one, a single value a list of one). A list is used after `IN` or `NOT IN` only: `sites[Site IN a.Sites, Open = 1]`, `p.Car IN p.Likes`, `t[...].Sites`; `DOMAIN(areas.Sites)` is all the values in the lists. Not supported: a loop over a cell (loop over the rows it picks, `FOREACH s IN sites[Site IN a.Sites]`), and the list of a row found through a chosen value.
 - **Nested tuples** are flattened to match the declared columns: `KNOWN (C1, C2, C3) IN (((a, b), 1))`.
@@ -196,6 +198,8 @@ TABLE transport
 An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - * %` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
 
 In a condition and in brackets, an end may also be a value of a row or a loop: `r.Day IN r.From..r.To`, and the cells around `c`, `cells[X IN c.X - 1..c.X + 1, Y IN c.Y - 1..c.Y + 1]`. There a range is short for two comparisons.
+
+The range of a loop may use the loops and rows before it: `FOREACH i IN 1..n, j IN i + 1..n` for every pair once, `FOREACH r IN routes, stop IN 1..r.Stops`, or, for three days in a row, `FOREACH d IN 1..days - 2` with `SUM(t[Day = e].Works FOR e IN d..d + 2)`. It is computed before the search, so it can't use what the solver chooses. When the first end is above the last, there is nothing to repeat.
 
 Limits that differ from row to row don't go in an `UNKNOWN` column's range: they are usually a requirement ("lands between its earliest and latest time"), and as a `CONSTRAINT` they can be part of the explanation when there is no plan.
 
@@ -229,6 +233,7 @@ TABLE transport
 The file is a CSV or, with the extension `.tsv`, has tabs between its values. A CSV may have semicolons instead of commas, as spreadsheets write it in some countries. Its path is relative to the model's directory. For now files work on the command line only, not in the playground.
 
 - **Tuples**: the first line has the columns' names, and each line after it is a tuple. The columns are found by name, in any order, and others in the file are left out. Two lines with the same values are an error.
+- **A vector**: just its values, all in one line or one per line.
 - **A matrix**: one line per value of the first column and one value per value of the second, and nothing else; or the same with a first line and a first column of labels, which must be the values in the header, in the same order. An empty cell is a pair with no row, as `_`.
 - Values are as in a model: whole numbers, and names of one word (letters, digits and `_`). Anything else is an error with the file's line.
 
@@ -306,7 +311,7 @@ Then "hire as few trucks as possible" is `MINIMIZE SUM(trucks.Hired)`.
 |---|---|
 | `FOREACH r IN t[...]` | every statement after it, to the end of the block, for each row of the lookup, as `r` |
 | `FOREACH v IN DOMAIN(t.Col)` | the same, for each value; also `IN (v1, v2, ...)`, `IN 1..5` or `IN name` (a `GLOBAL`) |
-| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`) |
+| `FOREACH a IN ..., b IN ...` | the same, for each combination; a later loop may use the names before it (`b IN t[Day = a.Day]`, `j IN i + 1..5`) |
 | `LOCAL r = t[...]` | names the one row of a lookup, as `r`, for the statements after it; used only inside aggregates (`SUM(r.Col)`, `COUNT(r)`, `FOR x IN r`), it names all the rows the lookup picks |
 | `LOCAL name = e` | names the value of `e` (a `SUM`, `d.Day + 1`) for the statements after it; `LOCAL z = t[...].Col` used only inside aggregates (`SUM(z)`) names the column |
 | `MUSTBE cond` | a requirement on chosen values |

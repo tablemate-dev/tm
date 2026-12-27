@@ -969,7 +969,7 @@ test(mistakes_in_a_column_are_named) :-
                         "KNOWN (P, C) IN ((0, 0), (1, 2)"-"a ) is missing",
                         "KNOWN (P, C) IN ((0, 0), (1, 2)))"-"a ) too many",
                         "KNOWN (P, C) IN (0, 0), (1, 2)"-"parentheses of their own",
-                        "KNOWN (P, C) IN (1, 2)"-"2 columns take tuples",
+                        "KNOWN (P, C) IN (1, 2)"-"nothing says which P each value of C is for",
                         "KNOWN (P, C) = ((0, 0), (1, 2))"-"come after IN, not =",
                         "KNOWN P, C IN ((1, 2))"-"names in parentheses",
                         "KNOWN P IN ((1, 2), 3)"-"P is one column",
@@ -1210,6 +1210,24 @@ test(ends_of_a_range_are_computed) :-
            )),
     ir_plans("TABLE s\n  KNOWN (A, B) IN ((1, 2), (2, 2), (3, 9))\nTABLE t\n  KNOWN (A, B) IN ROWS (A, B) OF s[B IN A..A + 1]\n  UNKNOWN X IN 0..1\n", 4).
 
+% The range of a loop from the names before it: counts of plans from a brute-force check in Python.
+test(a_range_depends_on_earlier_loops) :-
+    Tables = "TABLE lim\n  KNOWN (K, M) IN ((1, 3), (2, 2), (3, 1))\nTABLE t\n  KNOWN A IN 1..4\n  UNKNOWN X IN 0..2\nCONSTRAINT c\n  ",
+    forall(member(Block-Count,
+                  ["FOREACH i IN 1..4, j IN i + 1..4\n  MUSTBE t[A = i].X > t[A = j].X OR t[A = i].X = 0"-15,
+                   "FOREACH i IN 1..4, j IN i + 1..COUNT(t), k IN j + 1..MIN(j + 2, MAX(t.A))\n  MUSTBE t[A = i].X + t[A = j].X + t[A = k].X <= 3"-32,
+                   "FOREACH i IN 1..3\n  MUSTBE SUM(t[A = d].X FOR d IN i..i + 1) = 2"-3,
+                   "FOREACH i IN 1..4\n  MUSTBE SUM(t[A = d].X FOR d IN i + 1..4) <= i"-12,          % empty for i = 4
+                   "FOREACH i IN 2..4\n  MUSTBE MAX(t[A = d].X FOR d IN 1..i - 1) >= t[A = i].X"-36,
+                   "FOREACH r IN lim, j IN 1..r.M\n  MUSTBE t[A = j].X <> r.K"-6,
+                   "FOREACH i IN 1..3, j IN 1..lim[K = i].M\n  MUSTBE t[A = j].X <> i"-6,
+                   "FOREACH i IN 1..3\n  LOCAL e = i + 1\n  MUSTBE COUNT(t[A = d].X = 2 FOR d IN i..e) <= 1"-60,
+                   "MUSTBE SUM(COUNT(t[A = d].X = 1 FOR d IN 1..i) FOR i IN 1..3) = 3"-18]),
+           (   string_concat(Tables, Block, Text0), string_concat(Text0, "\n", Text),
+               ir_plans(Text, Plans),
+               assertion(Block-Plans == Block-Count)
+           )).
+
 test(ends_of_a_range_that_are_not_numbers) :-
     Model = "GLOBAL g = (1, 2)\nGLOBAL h = (p, q)\nTABLE d\n  KNOWN (K, V) IN ((a, 5), (b, 7))\n  UNKNOWN W IN 0..1\nTABLE t\n  KNOWN (A, M) IN ((1, 5), (2, 6))\n  UNKNOWN X IN ~w\n\c
              CONSTRAINT c\n  ~w\n",
@@ -1228,8 +1246,11 @@ test(ends_of_a_range_that_are_not_numbers) :-
                     ["0..MAX(h)", C]-"p is a name",
                     ["3..MIN(d.V) - 3", C]-"the range is empty: it goes from 3 to 2",
                     ["0..(IF 1 = 1 THEN 2 ELSE 3)", C]-"MAX, MIN, SUM or COUNT",
-                    ["0..9", "FOREACH i IN 1..2, j IN i + 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"test j in the requirement",
-                    ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"the ends of a loop's range are known"
+                    ["0..9", "FOREACH r IN t, j IN 1..r.X\n  MUSTBE SUM(t.X) <> j"]-"this one is chosen by it: take the widest range, and test j",
+                    ["0..9", "FOREACH i IN 1..2, j IN 1..COUNT(t[A = i])\n  MUSTBE SUM(t.X) <> j"]-"in a loop's range can't depend on a loop or a row",
+                    ["0..9", "FOREACH i IN j..2, j IN 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"the range of i can't use j: it may use the names before it",
+                    ["0..9", "FOREACH i IN (p, q), j IN i..3\n  MUSTBE SUM(t.X) <> j"]-"i holds names (such as p), not numbers",
+                    ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"in a loop's range can't depend on"
                   ]),
            (   format(string(Text), Model, [X, S]),
                ir_error(Text, Message),
@@ -1249,6 +1270,43 @@ test(a_matrix_is_its_tuples) :-
                translation(Text, Prolog1),
                after_module(Prolog1, Prolog),
                assertion(Bs-Prolog == Bs-Expected)
+           )).
+
+% So does a vector, also from a GLOBAL, with equal values.
+test(a_vector_is_its_tuples) :-
+    Model = "GLOBAL g = (5, _, 5)\nGLOBAL n = 3\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\nTABLE u\n  KNOWN Q IN 1..3\n",
+    format(string(Tuples), Model, ["(A, C) IN ((1, 5), (3, 5))"]),
+    translation(Tuples, Prolog0),
+    after_module(Prolog0, Expected),
+    forall(member(Columns, ["(A IN 1..3, C) IN (5, _, 5)", "(A IN 1..n, C) IN g", "(A IN (1, 2, 3), C) IN\n    (5, _, 5)",
+                            "(A IN DOMAIN(u.Q), C) IN g"]),
+           (   format(string(Text), Model, [Columns]),
+               translation(Text, Prolog1),
+               after_module(Prolog1, Prolog),
+               assertion(Columns-Prolog == Columns-Expected)
+           )),
+    % two vectors for the same rows
+    ir_plans("TABLE t\n  KNOWN (A IN (p, q), B) IN (1, 2)\n  KNOWN (A IN (p, q), C) IN (4, 3)\n  UNKNOWN X IN 1..5\nCONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.X >= r.B AND r.X <= r.C\n", Plans),
+    assertion(Plans == 8).
+
+test(mistakes_in_a_vector_are_named) :-
+    forall(member(S-E, ["(A IN 1..2, C) IN (1, 2, 3)"-"A has 2 values, and there are 3 values of C",
+                        "(A IN 1..2, C) IN g"-"A has 2 values, and there are 3 values of C",
+                        "(A IN 1..3, C) IN ((1, 2, 3))"-"in a single list",
+                        "(A IN 1..2, C) IN d"-"in a single list",
+                        "(A, C) IN (1, 2, 3)"-"nothing says which A each value of C is for",
+                        "(A, C) IN g"-"nothing says which A each is for: list the values of A, in the same order, as in KNOWN (A IN 1..3, C) IN g",
+                        "(A IN 1..3, B IN 1..3, C) IN g"-"g is a single list, and the values of C go by rows",
+                        "(A IN 1..3, C) IN k"-"k is not a GLOBAL list of values",
+                        "(A IN 1..3, C) IN h"-"h is not a GLOBAL list of values",
+                        "(A IN (p, p), C) IN (1, 2)"-"p is twice among the values of A",
+                        "(A IN 1..2, C) IN (_, _)"-"the table has no rows",
+                        "(A IN 1..2, A) IN (1, 2)"-"A is declared twice",
+                        "(A IN 1..3, B, C) IN (1, 2, 3)"-"a vector has one column with its values",
+                        "(A IN 1..3, C) IN 5..7"-"a vector has one column with its values"]),
+           (   format(string(Text), "GLOBAL g = (1, 2, 3)\nGLOBAL d = ((1, 2), (3, 4))\nGLOBAL h = 2 + 3\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
            )).
 
 % A translation without its first directive, which has the file's name.
@@ -1306,6 +1364,9 @@ test(values_from_a_file) :-
                     ['t.csv', "A\np\nq\n", "A IN FILE(\"~w\")", "(A) IN ((p), (q))"],
                     ['t.csv', "K,B\nq,2\np,1\n", "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN FILE(\"~w\")",
                      "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN ((q, 2), (p, 1))"],
+                    % a vector, in a line or a column
+                    ['v.csv', "1,,3\n", "(A IN (x, y, z), C) IN FILE(\"~w\")", "(A IN (x, y, z), C) IN (1, _, 3)"],
+                    ['v.csv', "1\n2\n3\n", "(A IN (x, y, z), C) IN FILE(\"~w\")", "(A IN (x, y, z), C) IN (1, 2, 3)"],
                     % a matrix, without labels and with them
                     ['m.csv', "1,2,3\n4,,_\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"],
                     ['m.csv', ",x,y,z\n1,1,2,3\n2,4,,\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"]
@@ -1342,6 +1403,8 @@ test(mistakes_in_a_file_are_named) :-
                     ['m.csv', ",x,z,y\n1,1,2,3\n2,4,5,6\n", M, "m.csv, line 1: the label z is where B is y"],
                     ['m.csv', ",x,y,z\n1,1,2,3\n3,4,5,6\n", M, "m.csv, line 3: the label 3 is where A is 2"],
                     ['m.csv', "1,2,3\n4,5,x y\n", M, "m.csv, line 2: a name is one word"],
+                    ['v.csv', "A,C\nx,1\ny,2\n", "(A IN (x, y), C) IN FILE(\"~w\")", "go in one line, or one per line"],
+                    ['v.csv', "1\n2\n3\n", "(A IN (x, y), C) IN FILE(\"~w\")", "there are 3 values of C"],
                     ['t.xlsx', "", T, "Save a spreadsheet's sheet as CSV"],
                     ['t.csv', "", "(A, B) IN FILE(\"no.csv\")", "there is no such file"],
                     ['t.csv', "", "(A, B) IN FILE(t.csv)", "with the file's name in quotes"],

@@ -18,8 +18,9 @@
 # - The capacity of each facility, which limits the amount of goods the facility can handle or produce (FacilityCapacity): 301, 291, 453, 472, 492, 375, 493, 297, 331, 246
 # - The demand of each customer zone that must be met by the facilities (CustomerDemand): 117, 86, 69, 53, 110, 74, 136, 140, 126, 79, 54, 86, 114, 76, 136, 73, 144, 51, 53, 120
 
-GLOBAL Facilities = ((1, 8517, 301), (2, 5068, 291), (3, 9433, 453), (4, 6127, 472), (5, 6033, 492), (6, 5966, 375), (7, 7762, 493), (8, 9406, 297), (9, 6602, 331), (10, 7040, 246))
-GLOBAL Zones = ((1, 117), (2, 86), (3, 69), (4, 53), (5, 110), (6, 74), (7, 136), (8, 140), (9, 126), (10, 79), (11, 54), (12, 86), (13, 114), (14, 76), (15, 136), (16, 73), (17, 144), (18, 51), (19, 53), (20, 120))
+GLOBAL FixedCosts = (8517, 5068, 9433, 6127, 6033, 5966, 7762, 9406, 6602, 7040)
+GLOBAL Capacities = (301, 291, 453, 472, 492, 375, 493, 297, 331, 246)
+GLOBAL Demands = (117, 86, 69, 53, 110, 74, 136, 140, 126, 79, 54, 86, 114, 76, 136, 73, 144, 51, 53, 120)
 GLOBAL TransportCosts = (
     ( 80,  94,  44,  51, 190,  44, 129, 178, 129,  91, 172, 119, 177, 150,  90,  51,  53,  97, 184,  87),
     (139,  33, 104, 135,  50, 176,  97, 121,  47,  29, 186, 163, 149, 108, 156, 169, 100, 160, 153,  85),
@@ -36,11 +37,12 @@ GLOBAL facility_count = 10
 GLOBAL zone_count = 20
 
 TABLE facilities
-    KNOWN   (ID, FixedCost, Capacity) IN Facilities
+    KNOWN   (ID IN 1..facility_count, FixedCost) IN FixedCosts
+    KNOWN   (ID IN 1..facility_count, Capacity) IN Capacities
     UNKNOWN Established IN 0..1
 
 TABLE zones
-    KNOWN   (ID, Demand) IN Zones
+    KNOWN   (ID IN 1..zone_count, Demand) IN Demands
 
 TABLE transport
     KNOWN   (Facility IN 1..facility_count, Zone IN 1..zone_count, Cost) IN TransportCosts

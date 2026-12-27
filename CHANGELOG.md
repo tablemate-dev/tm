@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.12.0 (2026-12-28)
+
+- New: a vector form for known columns, `KNOWN (J IN 1..3, Cost) IN (100, 150, 135)`: one value per value of the first column, in order, `_` for one with no row. The list may be a `GLOBAL` or a `FILE`. The number of values must match, and `KNOWN (J, Cost) IN (100, 150, 135)` is an error that shows the new form. The five reference models whose request gives plain lists use it.
+- New: the range of a loop may use the loops and rows before it: `FOREACH i IN 1..n, j IN i + 1..n`, `SUM(... FOR e IN d..d + 2)`. It is empty when its first end is above its last.
+
 ## 0.11.0 (2026-12-27)
 
 - Changed: a `CONSTRAINT` has at most one `FOREACH`, with a comma between its loops: `FOREACH day IN Days, part IN Parts`. It applies to every statement after it, and a later loop may use the names before it. A second `FOREACH` is an error, which says how to write it: in the first one, or in a `CONSTRAINT` of its own. The rules for where a loop ended are gone.

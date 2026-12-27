@@ -10,13 +10,14 @@ export const LOOK = "Your model runs. Does this do what the request asks? Go thr
 const REPLIES = 3;          // the look, and two more for a correction that does not read
 
 // The errors of a model's text, by block: the assistant didn't number the lines.
-export function unread(error, text) {
-    const placed = String(error).replace(/^line (\d+): /gm, (_, n) => {
+export function placed(error, text) {
+    return String(error).replace(/^line (\d+): /gm, (_, n) => {
         const block = blockAt(text, Number(n));
         return block ? `in ${block}: ` : "";
     });
-    return `Reading your model failed:\n\n${placed}\n\nFix it and send the whole model again.`;
 }
+
+export const unread = (error, text) => `Reading your model failed:\n\n${placed(error, text)}\n\nFix it and send the whole model again.`;
 
 // Whether a reply is only the word asked for when there is nothing to correct.
 export const saysRight = (content) => /^\W*right\W*$/i.test(content);

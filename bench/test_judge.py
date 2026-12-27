@@ -49,6 +49,21 @@ class JudgeTest(unittest.TestCase):
             second = J.Block([{"f": "#=", "a": [{"v": "a0"}, 2]}], {})
         self.assertTrue(M.sat(first.defs + second.defs))
 
+    def test_a_square(self):
+        for n, square, holds in [(-3, 9, True), (3, 9, True), (3, 6, False)]:
+            with self.subTest(n=n, square=square):
+                b = J.Block([{"f": "#=", "a": [{"v": "a0"}, n]}, {"f": "#=", "a": [{"f": "^", "a": [{"v": "a0"}, 2]}, square]}], {})
+                self.assertEqual(M.sat(b.defs + [b.holds()]), holds)
+
+    def test_a_remainder_goes_from_0_up(self):
+        def block(n, rest):
+            return J.Block([{"f": "#=", "a": [{"v": "a0"}, n]},
+                            {"f": "#=", "a": [{"f": "mod", "a": [{"v": "a0"}, 3]}, rest]}], {})
+        for n, rest, holds in [(5, 2, True), (-1, 2, True), (-1, -1, False), (-3, 0, True), (4, 2, False)]:
+            with self.subTest(n=n, rest=rest):
+                b = block(n, rest)
+                self.assertEqual(M.sat(b.defs + [b.holds()]), holds)
+
     def test_reference_is_correct(self):
         score = judged("scheduling", "chores", ("", ""))
         self.assertTrue(J.ok(score), score)

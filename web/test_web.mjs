@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { llmMessages, verdictText, resultText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
+import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
 import { solveWithMiniZinc } from "./static/minizinc.mjs";
 
@@ -329,4 +330,21 @@ test("the LLM gets the second look as it is, and later the test of the proposal 
     assert.equal(out[5].content, "The test of your proposal:\nThe proposal reads.\n\nwhy?");
     thread.messages[1].applied = true;
     assert.equal(llmMessages(thread, "L")[5].content, "why?");
+});
+
+test("the tables come first: only tables are proposed, and then the rest is asked for", () => {
+    const rest = 'CONSTRAINT "One."\n  MUSTBE 1 = 1\n\nOBJECTIVE "Low."\n  MINIMIZE 1\n';
+    assert.equal(tablesOf([`GLOBAL late = b\n\n${TABLE}\n${rest}`]), "GLOBAL late = b\n\n" + TABLE);
+    assert.ok(tablesOnly("# The request.\n\n" + TABLE));
+    assert.ok(!tablesOnly("# The request.\n") && !tablesOnly(TABLE + "\n" + rest));
+
+    const asked = [{ role: "user", content: STEPS.tables.shown, step: "tables" }, { role: "assistant", content: "tables" }];
+    assert.ok(deciding(asked, "# The request.\n") && deciding(asked, TABLE));
+    assert.ok(!deciding(asked, TABLE + "\n" + rest) && !deciding([], TABLE));
+    assert.ok(!deciding([...asked, { role: "user", step: "model" }], TABLE));
+
+    const out = llmMessages({ messages: [...asked, { role: "user", content: "a row per day", deciding: true },
+                                         { role: "assistant", content: "tables 2" },
+                                         { role: "user", content: STEPS.model.shown, step: "model" }] }, "L").map((m) => m.content);
+    assert.deepEqual(out.slice(1), [STEPS.tables.told, "tables", `a row per day\n\n${DECIDING}`, "tables 2", STEPS.model.told]);
 });

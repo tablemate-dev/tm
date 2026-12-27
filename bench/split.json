@@ -1,5 +1,5 @@
 {
- "_note": "Dev problems may be looked at to improve the language, messages and prompt; held-out ones only through their scores. Near-duplicate pairs stay in the same half. Problems without a plan: dev 3 rostering and 4 scheduling, held-out 3 and 5. The scheduling and rostering kitchens are different problems. New domains: dev is the pilot problem (already inspected) and one more; held-out is a problem and its near-duplicate variant. Without a plan: dev robot, printshop, clinics; held-out projects-crowded, freezer-small, icecream-heatwave.",
+ "_note": "Dev problems may be looked at to improve the language, messages and prompt; held-out ones only through their scores. Near-duplicate pairs stay in the same half. Problems without a plan: dev 3 rostering and 4 scheduling, held-out 3 and 5. The scheduling and rostering kitchens are different problems. New domains: dev is the pilot problem (already inspected) and one more; held-out is a problem and its near-duplicate variant. Without a plan: dev robot, printshop, clinics; held-out projects-crowded, freezer-small, icecream-heatwave. December 27: hakank-equal-vision, hakank-clique and hakank-gardner-sum-square moved from held-out to dev, as they were looked at.",
  "rostering": {
   "dev": [
    "kitchen",
@@ -192,14 +192,14 @@
    "hakank-still-life",
    "hakank-rogo",
    "hakank-five",
-   "hakank-golomb-rulers"
-  ],
-  "heldout": [
+   "hakank-golomb-rulers",
    "hakank-equal-vision",
    "hakank-clique",
-   "hakank-unique-digits",
-   "hakank-persistence-five",
    "hakank-gardner-sum-square"
+  ],
+  "heldout": [
+   "hakank-unique-digits",
+   "hakank-persistence-five"
   ]
  }
 }

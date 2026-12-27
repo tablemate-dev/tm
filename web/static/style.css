@@ -199,6 +199,9 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .messages > * { flex-shrink: 0; }   /* a long message keeps its height, and the list scrolls */
 .welcome { color: var(--muted); font-size: 14px; }
 .welcome button { color: var(--text); }
+.next-step { color: var(--muted); font-size: 14px; }
+.next-step[hidden] { display: none; }
+.next-step p { margin: 0 0 8px; }
 .msg { width: 100%; }
 .msg.user .bubble { background: var(--unknown); border-radius: 12px; padding: 8px 12px; white-space: pre-wrap; margin-left: 12%; }
 .msg.assistant .bubble { padding: 0 2px; }

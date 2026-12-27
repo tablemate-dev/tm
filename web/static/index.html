@@ -86,7 +86,11 @@
             <div id="messages" class="messages">
                 <div id="welcome" class="welcome">
                     <p>Ask for help with the model: to propose the tables for the request, a constraint for a requirement, a fix for an error. It sees the editor (the request is in its comments at the top); its proposals go into the editor, tested, for you to <b>Keep</b> or <b>Discard</b>, block by block.</p>
-                    <button id="write-model" type="button">Write the model for this problem</button>
+                    <button id="write-model" type="button">Propose the tables for this problem</button>
+                </div>
+                <div id="next-step" class="next-step" hidden>
+                    <p>These are the tables. If something is wrong, correct them in the editor or say here what to change. Then:</p>
+                    <button id="write-rest" type="button" class="primary">Write the rest of the model</button>
                 </div>
             </div>
             <form id="composer" class="composer" autocomplete="off">

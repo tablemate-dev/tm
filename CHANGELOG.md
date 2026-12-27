@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.7.0 (2026-12-27)
+
+- New, playground: the assistant proposes the tables first, and only them, after comparing two ways round. You correct them, in the editor or by saying what to change, and "Write the rest of the model" asks for the constraints and the objective. Tables that don't read go back to it with their errors before you see them. In five trials of gemma4:12b on 44 dev problems, models written in these two steps were right 28 times a trial; written at once, 24 in the one trial with the same guide.
+- New: brackets take any condition on the row, besides `Col = value`: `seats[Line = 1 OR Kind = Aisle]`, `NOT (...)`, `cells[ABS(X - c.X) + ABS(Y - c.Y) = 1]`, `legs[From <> To]`, `FOR p IN people[p.Age > 17]`, and in a `SUM` or `COUNT` also with another row looked up, `people[towns[Town = p.Town].Far = 1]`. A bare name is the table's column; one that is also a loop, `LOCAL`, `GLOBAL` or value is an error, not a guess. Models that read before mean the same. `WHERE` and `(a, b) <> (c, d)` are errors that show what to write.
+- New: `n % m`, the remainder of a division: `COUNT(...) % 2 = 1` for an odd number, `stops[Stop = s.Stop % 6 + 1]` for the next of six places in a circle. `m` is known before the search and positive (a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, `COUNT(t)`), or it is an error; the result goes from 0 to `m - 1`, also for a negative `n`. Both solvers and the judge take it. A comment that starts with `%` is an error that says to use `#`.
+- Fixed: a number multiplied by itself (`a * a`) could not be solved with HiGHS, nor judged by the benchmark: CLP(FD) writes it as a square.
+- Fixed: a loop variable or a `LOCAL` that holds names, used as a number (`Pos = s + 1`, `r.Day = s`, `s IN 1..2`), stopped with an error of Prolog's; it is now explained. And a `LOCAL` that holds a known number can be compared with `<` and `>` in a condition: `LOCAL p = r.Size`, `WHENEVER p > 1` was an error.
+- Benchmark: hakank-gardner-sum-square, hakank-clique and hakank-equal-vision are now dev problems, as they have been looked at.
+- The guide has a new idiom, values in increasing order: a row per place, numbered, and one statement for all of them. MiniZinc's guide for the benchmark has it too.
+- Fixed: a computed known value was never found in a list: `MUSTBE ... WHENEVER r.X + 1 IN (2, 4)` was ignored without a word, and with a range it was an error.
+- Fixed: a misspelt name in a comparison with `=` or `<>`, or before `IN`, could be taken for a value, so that the test always or never held, without a word: `MUSTBE ... WHENEVER totl <> 0`, `WHENEVER t <> Redd` with `t IN (Red, Blue)`, `Redd IN r.Skills`, `DOMAIN(jobs[Team <> Redd].Team)`. It is now an error, which suggests the value when it can; so is a column without its row (`WHENEVER Team = Red`), a `GLOBAL` list compared with one value, and two values compared with each other. Comparing a `GLOBAL` of one value with a value (`mode = Fast`), to switch a requirement on or off, works as before.
+
 ## 0.6.0 (2026-12-26)
 
 - New, playground: the assistant takes a second look at a whole model it proposes, once it runs: it checks it against the request, and corrects it or leaves it, before you review it. Stop skips it. In a trial on gemma4:12b's saved models it corrected about half of the wrong ones, and spoilt 1 of 60 right ones.

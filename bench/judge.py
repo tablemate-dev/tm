@@ -27,7 +27,9 @@ import re
 import shutil
 import subprocess
 import sys
+from functools import reduce
 from itertools import count
+from operator import mul
 from pathlib import Path
 
 import cpmpy as cp
@@ -288,6 +290,10 @@ class Block:
             return -x[0] if len(x) == 1 else x[0] - x[1]
         if f == "*":
             return x[0] * x[1]
+        if f == "^" and isinstance(x[1], int) and x[1] > 0:         # CLP(FD) writes X * X as X^2
+            return reduce(mul, [x[0]] * x[1])
+        if f == "mod":                      # from 0 to the divisor - 1, whichever way the solver rounds
+            return (x[0] % x[1] + x[1]) % x[1]
         if f == "abs":
             return cp.abs(x[0])
         if f == "max":

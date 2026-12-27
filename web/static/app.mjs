@@ -7,7 +7,8 @@ import { llm, solver, judge, store, loadConfig } from "./api.mjs";
 import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode } from "./draft.mjs";
 import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
-import { saysRight, secondLook } from "./second-look.mjs";
+import { placed, saysRight, secondLook } from "./second-look.mjs";
+import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
 import { llmMessages, answerTables, FIX, WRITE, testText, cellText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
@@ -505,7 +506,10 @@ function updateControls() {
         : `Run the model: translated into Prolog and solved with ${withMiniZinc() ? "HiGHS, through MiniZinc" : "CLP(FD)"} (Ctrl+Enter)`;
     $("solver").disabled = solving;
     $("write-model").disabled = busy() || !!file.review || !file.draft.trim();
-    $("write-model").title = file.draft.trim() ? `Sends: ${WRITE}` : "Write the problem in the editor first, in comments (# ...), or open an example";
+    const step = firstStep();
+    $("write-model").textContent = step === "tables" ? "Propose the tables for this problem" : step === "model" ? "Write the rest of the model" : "Write the model for this problem";
+    $("next-step").hidden = !file.messages.length || step !== "model" || !!file.review || busy();
+    $("write-model").title = file.draft.trim() ? (step === "tables" ? "The tables first, for you to correct; then the rest of the model" : `Sends: ${step ? STEPS[step].shown : WRITE}`) : "Write the problem in the editor first, in comments (# ...), or open an example";
     $("toggle-code").setAttribute("aria-pressed", String(hasCode(file.draft)));
     $("toggle-code").title = hasCode(file.draft) ? "Leave the request only (the code out)" : "Put the reference model under the request";
     testButton.disabled = solving || !hasCode(file.draft);
@@ -524,10 +528,15 @@ function setPanel(open) {
 
 let streaming = null;              // the assistant message being received
 
+// What the assistant is to write next: "tables" (only the request so far), "model" (the tables are
+// there, and nothing else), or null (more than that).
+const firstStep = () => (!hasCode(file.draft) ? "tables" : tablesOnly(file.draft) ? "model" : null);
+
 function renderMessages() {
     $("welcome").hidden = file.messages.length > 0;
     $("messages").querySelectorAll(".msg").forEach((n) => n.remove());
     for (const m of file.messages) $("messages").append(messageNode(m));
+    $("messages").append($("next-step"));      // always last
     updateControls();
     const box = $("messages");
     box.scrollTop = box.scrollHeight;
@@ -536,9 +545,9 @@ function renderMessages() {
 function messageNode(m) {
     const node = document.createElement("div");
     node.className = `msg ${m.role}`;
-    if (m.auto) {                               // sent by the page: the second look
+    if (m.auto) {                               // sent by the page: the second look, or tables to fix
         node.className = "msg auto";
-        node.textContent = m.auto === "look" ? "The model runs. The assistant checks it once more against the request…"
+        node.textContent = m.auto === "tables" ? "Its tables do not read. It tries again…" : m.auto === "look" ? "The model runs. The assistant checks it once more against the request…"
                                              : "Its correction does not read. It tries again…";
         node.title = m.content;
     } else if (m.role === "user") {
@@ -598,7 +607,7 @@ function proposalCard(m) {
         : b.status === "renamed" ? `<li class="changed">renames ${escape(b.from)} to ${escape(b.key)}</li>`
         : b.status === "removed" ? `<li class="removed">removes ${escape(b.key)}</li>`
         : `<li>${escape(b.key)}${b.empty ? ' <span class="muted">(no statements)</span>' : ""}</li>`;
-    card.innerHTML = `<h4>Proposal${p.whole ? " · the whole model" : ""}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
+    card.innerHTML = `<h4>Proposal${!p.whole ? "" : tablesOnly(p.text) ? " · the tables" : " · the whole model"}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
                      (reviewing ? '<div class="muted">In the editor: Keep or Discard each change (in red the model\'s lines, in green the proposed ones), or all of them here.</div>' : "");
     const shown = (p.shown ?? p.text).trim();
     if (!reviewing && shown) {
@@ -670,13 +679,20 @@ async function withContext(m) {
     }
 }
 
-function ask(text) {
+function ask(text, step) {
     if (!assistant) return;
     setPanel(true);
-    send(text);
+    send(text, step);
 }
 
-async function send(text) {
+// The next step of a model: its tables, then the rest (tables-first.mjs), or all that is missing.
+function askNext() {
+    const step = firstStep();
+    ask(step ? STEPS[step].shown : WRITE, step);
+}
+
+// step: "tables" or "model" when a button sends it (tables-first.mjs).
+async function send(text, step) {
     text = text.trim();
     if (!text || busy()) return;
     if (file.review) {
@@ -691,6 +707,8 @@ async function send(text) {
     $("input").value = "";
     autosize();
     const m = { role: "user", content: text, time: now() };
+    if (step) m.step = step;
+    else if (deciding(file.messages, file.draft)) m.deciding = true;
     await withContext(m);
     file.messages.push(m);
     log("ask", { chars: text.length, request: m.request != null, model: m.model != null, edits: m.edits || null,
@@ -705,7 +723,7 @@ async function receive(f, model) {
     f.messages.push(m);
     streaming = m;
     renderMessages();
-    const node = $("messages").lastElementChild;
+    const node = [...$("messages").querySelectorAll(".msg")].at(-1);
     try {
         for await (const piece of llm.chat(model, messages, controller.signal)) {
             if (piece.content) {
@@ -729,9 +747,12 @@ async function reply(model) {
     let m = await receive(f, model);
     if (f === file) {
         const codes = render(m.content).codes.filter(isModel);
-        if (codes.length && !m.stopped) propose(m, compare(f.draft, proposalOf(codes)));
-        // a whole model is tested and looked at again first, then reviewed
-        if (m.proposal?.whole) m = await lookAgain(f, m, model, own.signal);
+        const tables = f.messages.at(-2)?.step === "tables";
+        if (codes.length && !m.stopped) propose(m, compare(f.draft, tables ? tablesOf(codes) : proposalOf(codes)));
+        // tables alone are tested, and sent back if they don't read; a whole model is tested and
+        // looked at again; then either is reviewed
+        if (m.proposal?.whole && tablesOnly(applied(f.draft, m.proposal))) m = await fixTables(f, m, model, own.signal);
+        else if (m.proposal?.whole) m = await lookAgain(f, m, model, own.signal);
     }
     if (controller === own) controller = null;
     if (f !== file) {                           // another model was opened meanwhile
@@ -753,6 +774,23 @@ function propose(m, proposal) {
     for (const other of file.messages) if (other !== m && other.proposal && !other.applied) other.superseded = true;
     m.proposal = proposal;
     log("proposal", { blocks: proposal.blocks.map((b) => `${b.key} (${b.status})`) });
+}
+
+// The tables proposed in m, sent back with their errors if they don't read, twice at most; gives
+// the message with the proposal to review: the first tables that read, or else the last ones.
+async function fixTables(f, m, model, signal) {
+    for (let i = 0; ; i++) {
+        await testProposal(m, signal);
+        if (i === 2 || f !== file || signal.aborted || m.test?.status !== "error" || !m.test.block) return m;
+        const errors = placed(m.test.raw, applied(f.draft, m.proposal));
+        f.messages.push({ role: "user", content: unreadTables(errors), auto: "tables", time: now() });
+        const next = await receive(f, model);
+        const codes = render(next.content).codes.filter(isModel);
+        if (f !== file || next.stopped || next.error || !codes.length) return m;
+        propose(next, compare(f.draft, tablesOf(codes)));
+        if (!next.proposal) return m;
+        m = next;
+    }
 }
 
 // The assistant's second look at the whole model it proposes in m, if it runs (second-look.mjs);
@@ -803,6 +841,7 @@ async function testProposal(m, signal) {
         m.test = t;
         const line = t.line ?? Number(t.error?.match(/^line (\d+):/)?.[1] ?? 0);
         if (t.status !== "ok" && line) {
+            t.raw = t.error;                    // with its lines, for the assistant (fixTables)
             t.block = blockAt(merged, line);
             t.error = t.error.replace(/^line \d+: /, "");
         }
@@ -1051,7 +1090,7 @@ async function main() {
     $("solve").onclick = () => (solving ? stopSolver() : solve());
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
-    $("write-model").onclick = () => ask(WRITE);
+    $("write-model").onclick = $("write-rest").onclick = askNext;
     $("composer").onsubmit = (e) => {
         e.preventDefault();
         if (controller) stop();

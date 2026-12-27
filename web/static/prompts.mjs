@@ -1,6 +1,8 @@
 // What the assistant is told: the language (docs/language.md, the benchmark's prompt) and how to
 // help in the playground; and a file's chat as the LLM's messages. Pure: no DOM.
 
+import { DECIDING, STEPS } from "./tables-first.mjs";
+
 export const GUIDANCE = `--- How you help ---
 
 The user writes a tablemate model in an editor, and asks you for help when they want it. With a message you may get the model as it stands in the editor, its error, and the last time it was solved: each only when it is new to you. The request (the problem in words) is in the comments at the top of the model; keep them as they are.
@@ -13,7 +15,8 @@ When the model is solved you see the result, and for an example problem whether 
 
 export const FIX = "Please propose a fix. I'll decide whether to keep it.";
 
-// The usual first message, sent by the button of an empty chat.
+// The first message, sent by the button of an empty chat, for a model that already has more than its
+// tables (otherwise they come first: tables-first.mjs).
 export const WRITE = "Please write the tablemate model for this problem.";
 
 // what: whose test it is, "The proposal" (the assistant's) or "The model" (a block of the editor).
@@ -98,7 +101,7 @@ export function llmMessages(thread, language) {
         }
         if (m.role !== "user") continue;
         looking = !!m.auto;
-        if (m.auto) {                               // the second look (second-look.mjs), as it is
+        if (m.auto) {                               // sent by the page (the second look, or tables that don't read), as it is
             out.push({ role: "user", content: m.content });
             continue;
         }
@@ -109,7 +112,7 @@ export function llmMessages(thread, language) {
             : "The editor is empty.\n\n";
         const error = m.checkError ? `The model does not read:\n${m.checkError}\n\n` : "";
         const run = m.run ? `I solved the model:\n\n${resultText(m.run.result)}${m.run.verdict ? `\n\n${verdictText(m.run.verdict)}` : ""}\n\n` : "";
-        out.push({ role: "user", content: feedback + request + model + error + run + m.content });
+        out.push({ role: "user", content: feedback + request + model + error + run + (STEPS[m.step]?.told ?? m.content) + (m.deciding ? `\n\n${DECIDING}` : "") });
         feedback = "";
     }
     return out;

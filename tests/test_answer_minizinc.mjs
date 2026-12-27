@@ -53,6 +53,19 @@ test("the best plan, as text and as JSON", { skip }, () => {
     });
 });
 
+test("a remainder goes from 0 up, also of a negative number and in a condition", { skip }, () => {
+    const model = (table, goal) => `TABLE t\n  KNOWN I IN 1..3\n  UNKNOWN A IN -4..${table}\nCONSTRAINT "c"\n  FOREACH r IN t\n`
+        + `  MUSTBE r.A % 3 = 2\n  MUSTBE r.A < -2 WHENEVER NOT (r.A % 2 = 1)\nOBJECTIVE "o"\n  ${goal} SUM(t.A)\n`;
+    withModel(model(4, "MAXIMIZE"), (file) => assert.match(run(file).stdout, /objective \(o\): -3\n/));     // -1, not 2
+    withModel(model(-2, "MINIMIZE"), (file) => assert.match(run(file).stdout, /objective \(o\): -12\n/));   // -4
+});
+
+test("a number times itself, which CLP(FD) writes as a square", { skip }, () => {
+    withModel(`TABLE t\n  KNOWN I IN 1..2\n  UNKNOWN A IN -5..5\nCONSTRAINT "c"\n  MUSTBE SUM(t.A) = 3\nOBJECTIVE "o"\n`
+        + `  LOCAL a = t[I = 1].A - 4\n  LOCAL b = t[I = 2].A\n  MINIMIZE a * a + b * b\n`,
+              (file) => assert.match(run(file).stdout, /objective \(o\): 1\n/));
+});
+
 test("a minimal conflict, and an error with its status", { skip }, () => {
     withModel(`${TABLE}CONSTRAINT "all"\n  MUSTBE SUM(t.B) = 3\nCONSTRAINT "x free"\n  MUSTBE t[A = x].B <= 1\nCONSTRAINT "light"\n  MUSTBE SUM(t.W * t.B) <= 11\n`, (file) => {
         const { status, stdout } = run(file);

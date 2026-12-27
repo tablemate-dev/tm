@@ -48,6 +48,7 @@ Writing the tables right is the hard part: the statements follow from them. Go t
 | for each thing, the one place, day or amount it gets | a row per thing, with what is known about it: `KNOWN (Parcel, Kg) IN ((Desk, 30), (Chair, 8))`, `UNKNOWN Truck IN (Small, Big)`, or `UNKNOWN Day IN 1..7`, or `UNKNOWN Amount IN 0..60` |
 | for each pair, whether it happens (a person works several shifts, a guest may get no room) | a row per pair: `KNOWN (Person, Pay) IN ((Vera, 12), (Wyn, 15))`, `KNOWN Shift IN (MonAM, MonPM)`, `UNKNOWN Works IN 0..1` |
 | for each position, what comes there (a route, a queue) | a row per position: `KNOWN Stop IN 1..3`, `UNKNOWN Shop IN (...)` |
+| for each named number to find ("a < b < c"), its value | a row per name, with what the request says about it, its place in the order and its group: `KNOWN (Name, Place) IN ((A, 1), (B, 2), (C, 3))`, `UNKNOWN Value IN (2, 5, 9)`; not a row per value that chooses a name |
 | for each period, how much is made and how much is left | a row per period: `KNOWN (Month, Need) IN ((1, 30), (2, 50), (3, 20))`, `UNKNOWN Made IN 0..60`, `UNKNOWN Left IN 0..40` |
 | a few numbers of different kinds, each with limits of its own | one row, with no `KNOWN` column: `TABLE plan`, `UNKNOWN Tables IN 0..40`, `UNKNOWN Heat IN -10..30`; use them as `plan.Tables`, `plan.Heat` |
 
@@ -112,6 +113,8 @@ Every requirement needs a `CONSTRAINT` block with its exact text, without its nu
 
 A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists) or `Col IN r.Col2` (the list in a cell of the row `r`), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
 
+A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `+ - * %`: `rota[Shift = MonAM OR Person = Zed]`, `seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]`. A bare name in it is the table's own column; other rows are written `s.Col`. There is no `WHERE`.
+
 | form | value |
 |---|---|
 | `t[...].Col` | the row's value of `Col`, when the lookup is used as one value: it must match exactly one row |
@@ -134,7 +137,7 @@ A **lookup** picks rows by their values, naming each column: `rota[Person = Zed,
 
 A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. To loop over several things, write one `FOREACH` line for each, together, before the statements they repeat. A `FOREACH` after a statement goes inside the loops before it when it, or what follows, uses their rows; otherwise, or if it takes a loop's name again, that loop has ended and it starts a new one. Each loop variable and `LOCAL` needs a new name, not a table's.
 
-A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *` and `ABS(e)`, the absolute value, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
+A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and `n % 2`, the remainder of a division, on numbers. `n % 2 = 1` says that `n` is odd, and `s.Place % 6 + 1` is the place after `s.Place` in a circle of six, numbered from 1. What follows `%` is known and positive, and the result goes from 0 to one less, also when `n` is negative: `-1 % 6` is 5. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
 How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`, `>= n` for at least, `<= n` for at most. None of them has it: `COUNT(t[..., Col = v]) = 0`. All of them have it: none has another, `COUNT(t[..., Col <> v]) = 0`. A chosen column always goes in the brackets with its value, `COUNT(rota[Shift = s, Works = 1])`: without it, `COUNT(rota[Shift = s])` is how many rows there are, chosen or not. `COUNT(...) <= 1` over two rows allows neither or either one, and forbids only both.
 
@@ -160,7 +163,7 @@ A lookup inside an aggregate may test unknown columns: the row then counts only 
 - `MUSTBE` must constrain an `UNKNOWN` column. It may also test `KNOWN` ones: `r.Day = 1 OR r.Works = 0`.
 - A lookup used as one value (`t[...].Col`, `LOCAL r = t[...]`) picks one row. Its brackets test **KNOWN** columns (`rota[Person = Zed, Shift = MonAM]`); or a known column against an unknown value, to find the row that value points to (`trucks[Truck = p.Truck]`); or the row's own **UNKNOWN** column against known values (`stops[Shop = Baker].Stop`, the stop at which Baker is): then exactly one row must pass, as the solver decides. A row found through an unknown value has all its columns depending on the solver. Inside `SUM`, `COUNT`, `MAX` and `MIN`, a lookup may test unknown columns.
 - The lookup of a `FOREACH` picks rows by **KNOWN** columns. For a requirement that holds only when an unknown value is something, write the requirement, then the condition after `WHENEVER`: `MUSTBE zed.Day <> 1 WHENEVER zed.Works = 1`.
-- In a lookup, a bare word after the test is a value (`Person = Wyn`), unless it is a loop variable.
+- In a lookup, a bare word after the test is a value (`Person = Wyn`), unless it is a loop variable or a column of the table (`legs[From <> To]`).
 
 ## Idioms
 
@@ -221,6 +224,18 @@ CONSTRAINT "Nobody works the Monday afternoon and then the Tuesday morning."
 CONSTRAINT "Nobody works an afternoon and then the next morning."
     FOREACH late IN rota[Part = pm, Day < 2]
     MUSTBE rota[Person = late.Person, Day = late.Day + 1, Part = am].Works = 0 WHENEVER late.Works = 1
+```
+
+**Values in increasing order.** Number the places in a `KNOWN` column, and let the solver choose the value of each: one statement compares every row with the next. The last one has no next row, so nothing is required of it. With two groups, each in order, add `Group = t.Group` to the brackets.
+```
+TABLE tickets
+    KNOWN   (Ticket, Step) IN ((Child, 1), (Student, 2), (Adult, 3), (Premium, 4))
+    UNKNOWN Price          IN 5..40
+
+CONSTRAINT "Each ticket costs at least 3 more than the one before."
+    FOREACH t IN tickets
+    FOREACH next IN tickets[Step = t.Step + 1]
+    MUSTBE next.Price >= t.Price + 3
 ```
 
 **Only the allowed pairs, and maybe none.** One row per pair that is allowed; the others don't exist. "At most one" is `<= 1`; if each must get one, `= 1`.
@@ -423,10 +438,11 @@ OBJECTIVE "The shortest route."
 |---|---|
 | `GLOBAL hours = (3, 2, 1)` and then `hours[2]` | a table, `KNOWN (Task, Hours) IN (...)`, and `jobs[Task = Sand].Hours`: nothing is looked up by its position |
 | `rota[p, s]` | `rota[Person = p, Shift = s]` |
-| `jobs[x.Task = Paint]` | `jobs[Task = Paint]`: brackets test the table's own columns, by name |
+| `FOR x IN jobs WHERE x.Task = Paint` | `FOR x IN jobs[Task = Paint]`: brackets pick the rows |
+| `cells[(X, Y) <> (c.X, c.Y)]` | `cells[X <> c.X OR Y <> c.Y]`: one value at a time |
 | `parcels.Kg <= 30`, for each parcel | `FOREACH p IN parcels`, `MUSTBE p.Kg <= 30` |
 | `a => b`, `a -> b`, `IF a THEN MUSTBE b` | `MUSTBE b WHENEVER a` |
-| `0.5 * x <= 20`, `x / 2`, `x % 2` | `x <= 40`; there are no decimals, no division and no remainder |
+| `0.5 * x <= 20`, `x / 2 <= 20` | `x <= 40`; there are no decimals and no division (but `x % 2` is the remainder) |
 | `areas[Sites = A]`, `areas[Sites IN A]` | a list goes after `IN`: `COUNT(A IN x.Sites FOR x IN areas)` |
 | `SUM(e FOR x in t)` | `SUM(e FOR x IN t)`: keywords are in capitals |
 | an `UNKNOWN` for a total, or for what is used, and no `MUSTBE` that ties it | the expression itself, or a `MUSTBE ... =` for every row |

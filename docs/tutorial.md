@@ -69,7 +69,7 @@ TABLE transport
     UNKNOWN Amount IN 0..MAX(zones.Demand)
 ```
 
-An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - *` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
+An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - * %` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
 
 In a condition and in brackets, an end may also be a value of a row or a loop: `r.Day IN r.From..r.To`, and the cells around `c`, `cells[X IN c.X - 1..c.X + 1, Y IN c.Y - 1..c.Y + 1]`. There a range is short for two comparisons.
 
@@ -116,6 +116,18 @@ MUSTBE MAX(SUM(parcels[Truck = t].Kg) FOR t IN DOMAIN(parcels.Truck)) <= 60
 ```
 
 The third says it for the truck of each parcel, which comes to the same, since an empty truck carries nothing. `DOMAIN(parcels.Truck)` is the values the unknown column can take; for a known column, it is its different values, and `DOMAIN(t[...].Col)` those of the rows a lookup picks: `FOREACH d IN DOMAIN(roster[Meal = dinner].Day)` goes over the days that have a dinner.
+
+Brackets take any condition on the row, not only `Col = value`:
+
+```
+seats[Line = 1 OR Kind = Aisle]                              # either
+seats[NOT (Line = 1 AND Kind = Aisle)]
+seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]         # the neighbours of s
+legs[From <> To]                                             # two columns of the same row
+COUNT(p.Goes = 1 FOR p IN people[towns[Town = p.Town].Far = 1])
+```
+
+A bare name is a column of the table in the brackets; `s.Line` is another row's. The row that `FOR` or `FOREACH` names can be written too, `p IN people[p.Age > 17]`, and must be in a lookup or `COUNT` inside the brackets, whose bare names are its own table's. If a name in such a condition is also a loop's, a `LOCAL`'s, a `GLOBAL`'s or a value's, it is an error: rename one. (In `Col = e` the name before the operator is always the column, and a loop's name after it is the loop's: `seats[Line = Line]` works in `FOREACH Line IN 1..3`.) What brackets may test stays the same: known columns, except in aggregates. Looking up another row with the row's own values, as `people` does here, works in `SUM` and `COUNT`; in a `FOREACH`, put it after `WHENEVER`.
 
 A `DOMAIN` can also follow `IN` or `NOT IN` in a lookup's brackets, for a list that differs from row to row. "Area 1 can be covered from sites 1, 2 and 5" is a list in a cell (above), or three rows of a table of pairs, `KNOWN (Area, Site) IN ((1, 1), (1, 2), (1, 5), ...)`, and the lookup collects them: `FOREACH a IN areas`, then `MUSTBE COUNT(sites[Site IN DOMAIN(covers[Area = a.Area].Site), Open = 1]) >= a.Need`. Its own brackets take known values only: a value, a loop variable, a known column of a row.
 
@@ -208,6 +220,19 @@ MUSTBE p.Truck <> q.Truck
 
 `ABS(e)` is the absolute value: `MINIMIZE SUM(ABS(x.Day - x.Due) FOR x IN tasks)`; `MAX(x.Day - x.Due, x.Due - x.Day)` is the same, solved more slowly. When early and late have different costs, use `MAX(0, ...)` for each side.
 
+## Remainders: odd, even, every third, round a circle
+
+`n % m` is what is left of `n` divided by `m`:
+
+```
+MUSTBE COUNT(seats[Table = t, Taken = 1]) % 2 = 0                     # an even number at each table
+FOREACH d IN days[Day % 7 = 0]                                       # every seventh day
+MUSTBE seats[Seat = s.Seat % 8 + 1].Team <> s.Team                   # the next of 8 seats round a table, from 1
+MUSTBE seats[Seat = (s.Seat + 1) % 8].Team <> s.Team                 # the same, numbered from 0
+```
+
+`m` is known and positive: a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, or one number of a table, `COUNT(seats)`. The result goes from 0 to `m - 1`, also for a negative `n`: `-1 % 8` is 7, so `(s.Seat - 1) % 8` is the seat before, numbered from 0. (Some languages, MiniZinc among them, give -1.) `%` is read like `*`, before `+` and `-`. There is no division.
+
 ## How many groups meet a condition
 
 "Hire as few trucks as possible", with the trucks with any load as the hired ones:
@@ -280,6 +305,8 @@ MUSTBE p.Truck <> Small
 ```
 
 `MUSTBE a WHENEVER b` holds when `b` fails or `a` holds: the condition comes last, as in the sentence, and guards the whole requirement before it (`MUSTBE a OR b WHENEVER c`). A `MUSTBE` has at most one `WHENEVER`. The lookup of a `FOREACH` picks rows by given columns only: a test on a chosen column there is an error that points to `WHENEVER`. In a lookup inside `SUM` and `COUNT`, a test on a chosen column decides which rows count. 
+
+A bare name that is no row, loop variable, `LOCAL` or `GLOBAL` is a value, so it is compared with something that can have that value: `p.Truck = Small`, `t <> Red`, or a `GLOBAL` of one value that switches a requirement on or off (`WHENEVER mode = Fast`). Compared with a number (`WHENEVER totl <> 0`) or with another value, it is an error: usually a name misspelt, or a column without its row.
 
 **A trap.** `MUSTBE load > 0 WHENEVER load <= 60` is accepted, and says nothing when every load is positive: the capacity is lost. Write the requirement itself (`MUSTBE load <= 60`), and use `WHENEVER` only for a real condition.
 

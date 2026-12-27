@@ -464,15 +464,16 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day = 1 AND NOT c.Day"-"c.Day is a number, not a condition",
                    "FOREACH c IN chores\n  MUSTBE c.Day OR c.Day = 1"-"c.Day is a number, not a condition",
                    "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"c.Day is a number, not a condition",
-                   "MUSTBE COUNT(chores[COUNT(chores[Day = 1]) > 0]) = 1"-"a test starts with a column of chores: Col = value, not COUNT(chores[",
-                   "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"a test starts with a column of chores",
+                   "FOREACH c IN chores[COUNT(chores[Day = 1]) > 0]\n  MUSTBE c.Day = 1"-"can't hold a COUNT",
+                   "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"at `,`, after",
+                   "MUSTBE COUNT(c.Day = 1 FOR c IN chores WHERE c.Day = 1) = 1"-"there is no WHERE",
                    "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"not rows of chores",
                    "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"not rows of chores",
                    "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Chore = chores[Chore = cooking].Day]",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number here: write the number, name it with GLOBAL n = 10",
                    "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN (c.Day - 1..c.Day + 1)]) = 1"-"c.Day",
                    % a range that is right is not blamed for another mistake (still-life, December 24)
-                   "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN c.Day - 1..c.Day + 1, (Chore, Day) <> (c.Chore, c.Day)]) = 1"-"a test starts with a column of chores",
+                   "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN c.Day - 1..c.Day + 1, (Chore, Day) <> (c.Chore, c.Day)]) = 1"-"Chore <> c.Chore OR Day <> c.Day, not (Chore, Day)",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..c.Day + 1 2"-"unexpected `2`",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"a range goes from one number to another",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
@@ -481,7 +482,7 @@ test(errors_say_what_is_wrong) :-
                    "MUSTBE chores[Chore = cooking].Day"-"a MUSTBE needs a condition",
                    "MUSTBE chores[Chore = cooking].Day == 1"-"one =, not ==",
                    "MUSTBE chores[Chore = cooking].Day = 1 IMPLIES chores[Chore = laundry].Day = 1"-"there is no IMPLIES",
-                   "MUSTBE chores[Chore = cooking].Day % 2 = 1"-"there is no remainder",
+                   "% The first day"-"comments start with #, not %",
                    "UNKNOWN X IN 0..1"-"UNKNOWN declares a column",
                    "LOCAL = 3"-"at `=`, after `LOCAL`",
                    "MUSTBE chores[Chore = cooking].Day = 1 +"-"something is missing"]),
@@ -502,6 +503,150 @@ test(errors_say_what_is_wrong) :-
                ir_error(Text, Message),
                contains(Message, Hint)
            )).
+
+% Any condition in brackets: the same rows as the tests, or the condition of each row, written out.
+test(any_condition_in_brackets) :-
+    Tables = "TABLE c\n  KNOWN (I, X, Y, Kind) IN ((1, 1, 1, A), (2, 1, 2, B), (3, 2, 2, A), (4, 3, 1, B))\n  UNKNOWN On IN 0..1\n\c
+              TABLE k\n  KNOWN (Name, Lim) IN ((A, 1), (B, 3))\n",
+    forall(member(Lines-Plans,
+                  ["FOREACH r IN c[X = 1 OR Kind = B]\n  MUSTBE r.On = 1"-2,
+                   "FOREACH r IN c[NOT (X = 1 OR Kind = B)]\n  MUSTBE r.On = 1"-8,
+                   "FOREACH r IN c[r.X = r.Y, Kind = A]\n  MUSTBE r.On = 1"-4,
+                   "FOREACH r IN c[ABS(X - Y) IN 1..2]\n  MUSTBE r.On = 1"-4,
+                   "FOREACH r IN c\n  MUSTBE COUNT(c[ABS(X - r.X) + ABS(Y - r.Y) <= 1, On = 1]) = 4 WHENEVER r.I = 1"-0,
+                   "MUSTBE SUM(c[X <> Y].On) = 2"-4,
+                   "MUSTBE COUNT(c[X = 1 OR On = 1]) = 4"-4,
+                   "MUSTBE COUNT(c[X = 1 OR On = 1]) = 2"-4,
+                   "MUSTBE c[X + Y = 4, Kind = B].On = 1"-8,
+                   "FOREACH d IN DOMAIN(c[X + 1 = 2 OR X = 3].X)\n  MUSTBE SUM(c[X = d].On) = 1"-4,
+                   "MUSTBE ALLDIFFERENT(c[X = 1 OR X = 5 - 5 + 1].On)"-8,
+                   % another row, looked up with the row's own values
+                   "MUSTBE COUNT(q.On = 1 FOR q IN c[k[Name = q.Kind].Lim <= 1]) = 2"-4,
+                   "MUSTBE SUM(q.On FOR q IN c[k[Name = q.Kind].Lim > 1, Y = 1]) = 1"-8,
+                   "MUSTBE COUNT(r.On = 1 FOR r IN c[COUNT(q.X = r.X FOR q IN c) >= 2]) = 2"-4]),
+           (   format(string(Text), "~wCONSTRAINT \"requirement 1\"\n  ~w\n", [Tables, Lines]),
+               ir_plans(Text, N),
+               ( N =:= Plans -> true ; format(user_error, "~w: ~w plans, not ~w~n", [Lines, N, Plans]), fail )
+           )),
+    forall(member(Lines-Hint,
+                  ["FOREACH r IN c[X = 1 OR On = 1]\n  MUSTBE r.On = 1"-"On is chosen by the solver",
+                   "FOREACH d IN DOMAIN(c[X = 1 OR On = 1].X)\n  MUSTBE SUM(c[X = d].On) = 1"-"On is chosen by the solver",
+                   "FOREACH X IN 1..2\n  MUSTBE COUNT(c[X + 1 = 2, On = 1]) >= 1"-"X may be the column of c or a loop",
+                   "LOCAL X = 1 + 1\n  MUSTBE COUNT(c[X = 1 OR On = 1]) >= 1"-"X may be the column of c or a GLOBAL or LOCAL",
+                   "FOREACH q IN c[k[Name = q.Kind].Lim <= 1]\n  MUSTBE q.On = 1"-"that works in an aggregate only",
+                   "MUSTBE COUNT(c[On = 1 OR Kindd = B]) = 3"-"Kindd",
+                   "MUSTBE COUNT(c[On = 1 OR Kind = Bb]) = 3"-"did you mean B?"]),
+           (   format(string(Text), "~wCONSTRAINT \"requirement 1\"\n  ~w\n", [Tables, Lines]),
+               ir_error(Text, Message),
+               contains(Message, Hint)
+           )),
+    % in the end of a range, and in ROWS
+    ir_plans("TABLE c\n  KNOWN (I, X) IN ((1, 1), (2, 2), (3, 1))\nTABLE z\n  KNOWN (J, W) IN ROWS (I, X) OF c[X = 2 OR I + X = 2]\n  \c
+              UNKNOWN V IN 0..MAX(c[NOT X = 1 OR I = 1].I)\nCONSTRAINT \"requirement 1\"\n  MUSTBE SUM(z.V) >= 0\n", 9).
+
+% The value of an expression, not the expression, is looked for after IN.
+test(known_expression_in_a_list) :-
+    ir_plans("TABLE c\n  KNOWN X IN 1..3\n  UNKNOWN On IN 0..1\nCONSTRAINT \"requirement 1\"\n  FOREACH r IN c\n  \c
+              MUSTBE r.On = 1 WHENEVER r.X + 1 IN (2, 4)\n", 2).
+
+% n % m goes from 0 to m - 1, also for a negative n; m is known and positive.
+test(remainders) :-
+    forall(member(Line-Count,
+                  [ "FOREACH r IN t\n  MUSTBE r.A % 2 = 1"-16,                      % -3 -1 1 3, twice
+                    "FOREACH r IN t\n  MUSTBE r.A % 3 = 2"-4,                       % -1 2
+                    "FOREACH r IN t\n  MUSTBE -r.A % r.K = 1"-8,                    % K = 2: 4 values, K = 3: -1 2
+                    "FOREACH r IN t\n  MUSTBE NOT (r.A % 2 = 0) WHENEVER r.A > 0"-36,
+                    "MUSTBE SUM(t.A) % COUNT(t) = 1"-24,
+                    "FOREACH r IN t[K % 2 = 0]\n  MUSTBE r.A = 0"-7,
+                    "FOREACH r IN t\n  MUSTBE t[I = r.I % n + 1].A = r.A"-7,        % the next one, in a circle
+                    "FOREACH k IN 2..3\n  MUSTBE t[I = 1].A % k = 0"-7,             % 0, by 2 and by 3
+                    "MUSTBE 2 + t[I = 1].A * 3 % 2 = 3"-28                          % 2 + ((A * 3) % 2)
+                  ]),
+           ( remainder_model(Line, Text), ir_plans(Text, Plans), assertion(Plans =:= Count) )),
+    forall(member(Line-Part,
+                  [ "MUSTBE t[I = 1].A % 0 = 1"-"must be positive, and this is 0",
+                    "MUSTBE t[I = 1].A % (n - 5) = 1"-"must be positive, and this is -3",
+                    "FOREACH k IN 0..2\n  MUSTBE t[I = 1].A % k = 1"-"must be positive, and this is 0",
+                    "FOREACH r IN t\n  MUSTBE r.A % (r.I - 1) = 1"-"after %, write a number",
+                    "FOREACH r IN t\n  MUSTBE 5 % r.A = 1"-"after %, write a number",
+                    "FOREACH r IN t\n  MUSTBE r.A % m = 1"-"m is not a number",
+                    "FOREACH r IN t[I % (K - 2) = 0]\n  MUSTBE r.A = 1"-"after %, write a number"
+                  ]),
+           ( remainder_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
+
+remainder_model(Line, Text) :-
+    format(string(Text), "GLOBAL n = 2\nTABLE t\n  KNOWN (I, K) IN ((1, 2), (2, 3))\n  UNKNOWN A IN -3..3\n\c
+                          CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]).
+
+% A loop variable or a LOCAL that holds names is no number; one that holds numbers is compared as one.
+test(names_are_no_numbers) :-
+    forall(member(Line-Part,
+                  [ "FOREACH s IN (Top, Mid)\n  MUSTBE t[Pos = s + 1].D = 1"-"s holds names (such as Top)",
+                    "FOREACH s IN DOMAIN(t.Pos)\n  MUSTBE t[Pos = s].D <> s"-"s holds names",
+                    "FOREACH s IN (Top, Mid)\n  MUSTBE COUNT(t[D = s]) = 0"-"s holds names",
+                    "FOREACH s IN (Top, Mid)\n  MUSTBE t[Pos = Top].D IN s..3"-"s holds names",
+                    "MUSTBE SUM(s * 2 FOR s IN (Top, Mid)) = t[Pos = Top].D"-"s holds names",
+                    "FOREACH r IN t\n  LOCAL p = r.Pos\n  LOCAL q = p\n  MUSTBE r.D > q"-"q holds names",
+                    "FOREACH r IN t\n  LOCAL p = r.Pos\n  MUSTBE r.D = 1 WHENEVER p > 1"-"p is a name, and <",
+                    "FOREACH s IN (Top, Mid)\n  MUSTBE t[Pos = Top].D = 1 WHENEVER s IN 1..2"-"s is a name, and <",
+                    "FOREACH r IN t\n  MUSTBE r.D = 1 WHENEVER r.Pos IN 1..2"-"r.Pos is a name, and <",
+                    "FOREACH s IN (Top, Mid)\n  MUSTBE t[Pos = Top].D = 1 WHENEVER s = 1"-"1 is not a value of s"
+                  ]),
+           ( names_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )),
+    forall(member(Line-Count,
+                  [ "FOREACH r IN t\n  LOCAL p = r.N\n  MUSTBE r.D = 1 WHENEVER p > 1"-3,
+                    "FOREACH r IN t\n  LOCAL p = r.N + 1\n  MUSTBE r.D = 1 WHENEVER p IN 3..4"-3,
+                    "FOREACH r IN t\n  LOCAL p = r.Pos\n  MUSTBE r.D = 1 WHENEVER p <> Top"-3
+                  ]),
+           ( names_model(Line, Text), ir_plans(Text, Plans), assertion(Plans =:= Count) )).
+
+names_model(Line, Text) :-
+    format(string(Text), "TABLE t\n  KNOWN (Pos, N) IN ((Top, 1), (Mid, 2), (Bot, 3))\n  UNKNOWN D IN 1..3\n\c
+                          CONSTRAINT \"requirement 1\"\n  ~w\n", [Line]).
+
+% A bare name is a value: where a value can't be meant, it is a mistake, not a test that always or never holds.
+test(a_name_that_is_nothing_here) :-
+    forall(member(Line-Part,
+                  [ "MUSTBE total >= 5 WHENEVER totl <> 0"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 WHENEVER NOT (totl = 0)"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 OR totl <> 0"-"totl is not a number, a LOCAL",
+                    "MUSTBE totl <> 0"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 WHENEVER totl IN (1, 2)"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 WHENEVER totl IN 1..2"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 WHENEVER extra <> totl"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= (IF totl = 0 THEN 1 ELSE 2)"-"totl is not a number, a LOCAL",
+                    "MUSTBE total >= 5 WHENEVER Team = Red"-"Team is a column of jobs",
+                    "MUSTBE total >= 5 WHENEVER Red = Blue"-"Red and Blue are two values",
+                    "MUSTBE total >= 5 WHENEVER rest = 0"-"rest is a GLOBAL list",
+                    "MUSTBE total >= 5 WHENEVER Satt IN rest"-"Satt is not a number",
+                    "FOREACH t IN (Red, Blue)\n  MUSTBE total >= 5 WHENEVER t <> Redd"-"did you mean Red?",
+                    "FOREACH t IN (Red, Blue)\n  MUSTBE total >= 5 WHENEVER t IN (Redd, Blue)"-"did you mean Red?",
+                    "FOREACH d IN 1..3\n  MUSTBE total >= 5 WHENEVER d <> totl"-"totl is not a value of d",
+                    "FOREACH d IN 1..3\n  MUSTBE total >= 5 WHENEVER d + 1 <> totl"-"totl is not a number, a LOCAL",
+                    "FOREACH j IN jobs\n  LOCAL team = j.Team\n  MUSTBE total >= 5 WHENEVER team <> Redd"-"Redd is not a number",
+                    "FOREACH j IN jobs\n  MUSTBE total >= 5 WHENEVER Redd IN j.Skills"-"did you mean Red?",
+                    "FOREACH t IN DOMAIN(jobs[Team <> Redd].Team)\n  MUSTBE total >= 5"-"did you mean Red?"
+                  ]),
+           ( jobs_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
+
+% These compare with a value that is meant.
+test(a_value_can_be_compared) :-
+    forall(member(Line,
+                  [ "MUSTBE total >= 5 WHENEVER mode = Fast", "MUSTBE total >= 5 WHENEVER mode = Slow",
+                    "MUSTBE total >= 5 WHENEVER extra = 1", "MUSTBE total >= 5 WHENEVER Sat IN rest",
+                    "FOREACH t IN (Red, Blue)\n  MUSTBE total >= 5 WHENEVER t <> Red",
+                    "FOREACH t IN DOMAIN(jobs[Size > 1].Team)\n  MUSTBE total >= 5 WHENEVER t <> Red",
+                    "FOREACH j IN jobs\n  LOCAL team = j.Team\n  MUSTBE total >= 5 WHENEVER team <> Red",
+                    "FOREACH j IN jobs\n  MUSTBE total >= 5 WHENEVER Red IN j.Skills",
+                    "FOREACH t IN DOMAIN(jobs[Team <> Red].Team)\n  MUSTBE total >= 5"
+                  ]),
+           ( jobs_model(Line, Text), ir_error(Text, Message), assertion(Message == none) )).
+
+jobs_model(Line, Text) :-
+    string_concat("GLOBAL mode = Fast\nGLOBAL extra = 1\nGLOBAL rest = (Sat, Sun)\nTABLE jobs\n  \c
+                   KNOWN (Job, Team, Size, Skills) IN ((A1, Red, 1, (Red, Blue)), (A2, Blue, 2, (Blue, Green)))\n  \c
+                   UNKNOWN Day IN 1..3\nCONSTRAINT \"requirement 1\"\n  LOCAL total = SUM(j.Day FOR j IN jobs)\n  ", Line, T0),
+    string_concat(T0, "\n", Text).
 
 test(common_mistakes_are_explained) :-
     ir_model("CONSTRAINT \"requirement 1\"\n  MUSTBE COUNT(x IN chores) <= 2\n", T4),
@@ -1770,6 +1915,8 @@ test(minizinc_text_and_answer) :-
 % Every kind of goal that CLP(FD) leaves has its MiniZinc, or an error that says which doesn't.
 test(minizinc_goals) :-
     Texts = [ '$v'(1) + 2 * '$v'(2) + -3 #=< max('$v'(3), 4) - "((v1 + (2 * v2) + (-3)) <= max(v3, 4))",
+              '$v'(1) ^ 2 + 1 #= '$v'(2)                     - "(((v1 * v1) + 1) = v2)",
+              '$v'(1) mod 3 #= '$v'(2)                       - "(remainder(v1, 3) = v2)",
               ('$v'(1) #\= 2 #<==> '$v'(2))                  - "((v1 != 2) <-> (v2 = 1))",
               (#\ '$v'(1) #==> '$v'(2) #\/ '$v'(3))          - "((not (v1 = 1)) -> ((v2 = 1) \\/ (v3 = 1)))",
               ('$v'(1) in 1..3 \/ 5 #<==> '$v'(2))           - "((v1 in {1, 2, 3, 5}) <-> (v2 = 1))",

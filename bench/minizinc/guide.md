@@ -47,6 +47,7 @@ Choosing the variables right is the hard part: the constraints follow from them.
 | for each thing, the one place, day or amount it gets | one per thing: `array[PARCEL] of var TRUCK: truck`, or `array[TASK] of var 1..7: day`, or `array[PRODUCT] of var 0..60: amount` |
 | for each pair, whether it happens (a person works several shifts, a guest may get no room) | one per pair: `array[PERSON, SHIFT] of var 0..1: works` |
 | for each position, what comes there (a route, a queue) | one per position: `array[1..3] of var SHOP: stop` |
+| for each named number to find ("a < b < c"), its value | one per name, in order: `enum NAME = {A, B, C};`, `array[NAME] of var {2, 5, 9}: value`; not one per value, that chooses a name |
 | for each period, how much is made and how much is left | two per period: `array[MONTH] of var 0..60: made`, `array[MONTH] of var 0..40: left` |
 | a few numbers of different kinds, each with limits of its own | `var 0..40: tables`, `var -10..30: heat` |
 
@@ -286,6 +287,13 @@ constraint forall(p in PERSON, s, t in SHIFT where part[s] = pm /\ part[t] = am 
     works[p, s] + works[p, t] <= 1);
 ```
 With an array indexed by numbered days, leave out the last one, which has no next: `forall(d in 1..n - 1)(x[d] + x[d + 1] <= 1)`. An index outside the array makes the condition around it false, and so the model has no plan.
+
+**Values in increasing order.** Number the places, and let the solver choose the value of each: one constraint compares every place with the next. The last one has no next. With two groups, each in order, index by group and place, `price[g, i]`.
+```
+% Child, student, adult, premium: each ticket costs at least 3 more than the one before.
+array[1..4] of var 5..40: price;
+constraint forall(i in 1..3)(price[i + 1] >= price[i] + 3);
+```
 
 **Balance.** Spread the work as evenly as possible: minimize the largest total.
 ```

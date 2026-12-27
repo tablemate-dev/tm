@@ -20,6 +20,7 @@
 :- use_module(library(clpfd)).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
+:- use_module(library(occurs)).   % sub_term/2
 
 minizinc_plan(Problem, Values, Rows) :-
     rows(Problem, Rows),
@@ -53,6 +54,7 @@ name_variable('$v'(I), I, I1) :-
 
 write_model(Vars, Domains, Goals, Cells, Sense, E) :-
     format("include \"globals.mzn\";~n"),
+    ( sub_term(M, Goals-E), nonvar(M), M = _ mod _ -> remainder_function ; true ),
     forall(member(V, Vars), write_variable(V, Domains)),
     forall(member(G, Goals), ( constraint_text(G, T), format("constraint ~s;~n", [T]) )),
     maplist(int_text, Cells, Ts),
@@ -65,6 +67,12 @@ write_model(Vars, Domains, Goals, Cells, Sense, E) :-
         int_text(E, ET),
         format("var int: goal ::add_to_output = ~s;~nsolve ~w goal;~n", [ET, Word])
     ).
+
+% The remainder from 0 to m - 1, as in CLP(FD): MiniZinc's own mod is negative for a negative number.
+% It is total, so that its equation holds wherever it is used, also in a condition that doesn't.
+remainder_function :-
+    format("function var int: remainder(var int: a, int: m) ::promise_total =~n  \c
+              let { var (lb(a) div m) - 1 .. (ub(a) div m) + 1: q; var 0..m - 1: r; constraint a = m * q + r } in r;~n").
 
 write_variable(V, Domains) :-
     int_text(V, T),
@@ -196,6 +204,13 @@ int_text(A + B, T) :- !,
     format(string(T), "(~w)", [Text]).
 int_text(A - B, T) :- !, binary("(~s - ~s)", A, B, T).
 int_text(A * B, T) :- !, binary("(~s * ~s)", A, B, T).
+int_text(A ^ N, T) :- integer(N), N > 0, !,      % CLP(FD) writes X * X as X^2
+    int_text(A, TA),
+    length(Ts, N),
+    maplist(=(TA), Ts),
+    atomic_list_concat(Ts, ' * ', Text),
+    format(string(T), "(~w)", [Text]).
+int_text(A mod B, T) :- !, binary("remainder(~s, ~s)", A, B, T).
 int_text(max(A, B), T) :- !, binary("max(~s, ~s)", A, B, T).
 int_text(min(A, B), T) :- !, binary("min(~s, ~s)", A, B, T).
 int_text(abs(A), T) :- !, int_text(A, TA), format(string(T), "abs(~s)", [TA]).

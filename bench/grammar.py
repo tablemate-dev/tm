@@ -6,7 +6,7 @@
 It is the first stage: the syntax, with any names. Which tables, columns and rows exist is for the translator.
 It follows src/ir.pl's grammar, but for what helps an LLM:
 - tuples are as long as their columns, and names are never keywords;
-- decimals, / and % are let through, as is a FOREACH with nothing to repeat or a condition with no comparison: the
+- decimals and / are let through, as is a FOREACH with nothing to repeat or a condition with no comparison: the
   translator explains what to write instead, and an LLM that can't write 0.5 when it means it writes something worse
   (0*0*0 + 0*0*0 + ..., to the end of its context);
 - a reply may have text around its ``` code blocks, and a block may stop early: an LLM that has second thoughts and
@@ -102,7 +102,7 @@ cond ::= and-or (ww ("AND" | "OR") ww and-or)*
 and-or ::= ("NOT" s){0,3} ("ALLDIFFERENT" s "(" w reference w ")" | expr relation?)
 relation ::= w ("=" | "<>" | "!=" | "<=" | ">=" | "<" | ">") w expr | ww ("NOT" ss)? "IN" s source
 expr ::= "-"? term (w [+-] w term){0,60}
-term ::= factor (s ("*" w "-"? factor | "/" s int | "%" s int)){0,6}
+term ::= factor (s ("*" w "-"? factor | "/" s int | "%" w factor)){0,6}
 factor ::= int ("." [0-9]{1,6})? | aggregate | reference | "(" w (choice | cond) w ")"
 reference ::= name tests? ("." name)?
 choice ::= "IF" s cond ww "THEN" ss expr ww "ELSE" ss argument
@@ -112,7 +112,7 @@ int ::= [0-9]{1,12}
 
 # --- lookups and aggregates
 tests ::= "[" w test (w "," w test)* w "]"
-test ::= name relation
+test ::= ("NOT" s){0,3} expr (relation (ww ("AND" | "OR") ww and-or)* | (ww ("AND" | "OR") ww and-or)+)
 domain ::= "DOMAIN" s "(" s name tests? "." name s ")"
 aggregate ::= "COUNT" s "(" w cond (for for?)? w ")" | ("SUM" | "ABS") s "(" w argument (for for?)? w ")" | ("MAX" | "MIN") s "(" w argument (for for? | (w "," w argument)+)? w ")"
 for ::= ww "FOR" ss name ss "IN" ss source

@@ -131,10 +131,10 @@ class ServerTest(unittest.TestCase):
         for model in (self.ENDLESS, self.LONG):
             start = time.monotonic()
             result = S.run_service("solve", model, 2)
-            self.assertEqual((result["status"], result["answer"]), ("ok", {"status": "timeout"}))
+            self.assertEqual((result["status"], result["answer"]), ("ok", {"status": "timeout", "unlimited": []}))
             self.assertLess(time.monotonic() - start, 8)
         result = S.run_service("test", self.ENDLESS, 2, ["different"])
-        self.assertEqual((result["answer"], result["rules_out"]), ({"status": "timeout"}, None))
+        self.assertEqual((result["answer"], result["rules_out"]), ({"status": "timeout", "unlimited": []}, None))
 
     def test_a_dropped_request_stops_its_solver(self):
         started = []

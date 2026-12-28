@@ -27,7 +27,7 @@ run(check, File, _, _, Dict) :-
     check_model(File, Dict).
 run(test, File, Seconds, Labels, Dict) :-
     catch(within(Seconds, test_model(File, Labels, Dict)), out_of_time,
-          timed_out(File, _{answer: _{status: timeout}, rules_out: null}, Dict)).
+          ( unlimited(Unlimited), timed_out(File, _{answer: _{status: timeout, unlimited: Unlimited}, rules_out: null}, Dict) )).
 run(solve, File, Seconds, _, Dict) :-
     catch(within(Seconds, solve_model(File, Dict)), out_of_time,
           ( settled(Answer), timed_out(File, _{answer: Answer}, Dict) )).
@@ -41,9 +41,14 @@ run('minizinc-answer', File, Seconds, Found, Dict) :-
 
 settled(Answer) :-
     (   nb_current(tm_settled, Values), Values \== []
-    ->  Answer = _{status: timeout, settled: Values}
-    ;   Answer = _{status: timeout}
-    ).
+    ->  Answer0 = _{status: timeout, settled: Values}
+    ;   Answer0 = _{status: timeout}
+    ),
+    unlimited(Unlimited),
+    Answer = Answer0.put(unlimited, Unlimited).
+
+unlimited(Names) :-
+    ( nb_current(tm_unlimited_names, Names) -> true ; Names = [] ).
 
 % The model as checked, with Answer.
 timed_out(File, Answer, Dict) :-

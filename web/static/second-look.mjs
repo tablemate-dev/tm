@@ -26,7 +26,7 @@ export const saysRight = (content) => /^\W*right\W*$/i.test(content);
 // model: the proposed model's text. say(content, kind) sends a message (kind "look" or "fix") and
 // gives the assistant's reply, {content, stopped, error}; test(text) gives a model's test, whose
 // status is "ok" if it reads, with the text it is of, if that had to be corrected first, and corrections,
-// the lines (draft.mjs). corrections: those of model; note: what its test says of its tables (copiesText). Gives {outcome}:
+// the lines (draft.mjs). corrections: those of model; note: what is certain of it (factsText). Gives {outcome}:
 //   "kept"       nothing to correct
 //   "corrected"  another model, which reads: with its text, its test, its corrections and the reply it is in
 //   "unread"     its corrections don't read: the model stays as it was

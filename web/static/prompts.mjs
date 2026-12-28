@@ -31,6 +31,7 @@ export function testText(t, what = "The proposal") {
             out.push(`${table.name ? `TABLE ${table.name}` : "The table"}: ${table.count} rows; chosen: ${table.unknown.join(", ") || "nothing"}.`);
     const copies = copiesText(t.tables);
     if (copies) out.push(copies);
+    if (t.unlimited?.length) out.push(unlimitedText(t.unlimited));
     if (t.unused?.length) out.push(`Not solved for, as the SOLVE says: ${t.unused.join(", ")}.`);
     if (t.plans === "none")
         out.push(t.conflict?.length
@@ -86,21 +87,43 @@ export function settledText(result) {
     return `${settled.map((v, i) => `the best ${goals[i]} is ${v}`).join(", ")}; the time ran out on ${goals[settled.length]}`;
 }
 
-// Tables with rows that are copies of others (src/service.pl's count and copies): a fact, which is a mistake if
-// lists of values that go together were written as KNOWN lines of their own. "" if there are none.
+// Tables with rows that are copies of others (src/service.pl's count, copies and repeated): a fact, which is a mistake
+// if lists of values that go together were written as KNOWN lines of their own, or a tuple twice. "" if there are none.
 export function copiesText(tables) {
     return (tables ?? []).filter((t) => t.copies).map((t) => {
         const known = t.columns.filter((c) => !t.unknown.includes(c));
-        return `${t.name ?? "The table"} has ${t.count} rows, and ${t.copies === 1 ? "1 is a copy of another" : `${t.copies} are copies of others`} (the same ${known.slice(0, -1).join(", ")} and ${known.at(-1)}). ` +
+        const count = `${t.name ?? "The table"} has ${t.count} rows, and ${t.copies === 1 ? "1 is a copy of another" : `${t.copies} are copies of others`}`;
+        if (t.repeated?.length)
+            return `${count}. ${t.repeated.map(({ columns, values }) => `Written more than once in the list of (${columns.join(", ")}): ${
+                values.slice(0, TUPLES).map(cellText).join(", ")}${values.length > TUPLES ? `, and ${values.length - TUPLES} more` : ""}.`).join(" ")} ` +
+                   "Every tuple is a row of its own. If the data has it once, write it once; if these are different things, add a column that tells them apart.";
+        return `${count} (the same ${known.slice(0, -1).join(", ")} and ${known.at(-1)}). ` +
                `Every KNOWN line multiplies the rows. If these values go together, write them as tuples: KNOWN (${known.join(", ")}) IN ((${known.map(() => "value").join(", ")}), ...).`;
     }).join("\n");
+}
+
+const TUPLES = 8;
+
+// The chosen columns that nothing limits (src/service.pl's unlimited). "" if there are none.
+export function unlimitedText(columns) {
+    if (!columns?.length) return "";
+    const one = columns.length === 1;
+    return `Nothing in the model limits ${columns.join(", ")}, or depends on ${one ? "it" : "them"}: any value of ${one ? "its range" : "their ranges"} is as good as another.`;
+}
+
+// What is certain of a model that runs, for the assistant's second look: a test's (testing.mjs) copied rows, columns
+// that nothing limits, and goals at 0 or below. Each was more common in gemma's wrong models than in its right ones. That
+// a constraint rules out no plan was not (32% of the right, 24% of the wrong), so it isn't said here.
+export function factsText(t) {
+    const low = (t.low_goals ?? []).map((o) => `In the best plan, ${o.name ?? "the objective"} is ${o.value}${o.value < 0 ? ", below zero" : ""}.`);
+    return [copiesText(t.tables), unlimitedText(t.unlimited), ...low].filter(Boolean).join("\n");
 }
 
 // A service result (src/service.pl) as text, for the LLM and for copying: the ANSWER's tables.
 export function resultText(result) {
     if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
     const a = result.answer;
-    const copies = copiesText(result.tables);
+    const copies = [copiesText(result.tables), unlimitedText(a?.unlimited)].filter(Boolean).join("\n");
     if (!a) return `The model reads correctly.${copies && `\n\n${copies}`}`;
     const leftOut = (result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "") + (copies && `\n\n${copies}`);
     if (a.status === "timeout") {

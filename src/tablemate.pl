@@ -33,6 +33,8 @@
         answer/1,
         holds_when/1,
         rules_out/2,
+        unlimited/2,
+        repeated/2,
         counts/2,
         group_counts/2,
         totals/2,
@@ -191,6 +193,76 @@ rules_out(Problem, Result) :-
         )
     ;   Result = false
     ).
+
+%!  unlimited(+Problem, -Columns) is det.
+%
+%   The chosen columns, each as its place in the row, or Table-Place, that nothing limits: with every
+%   constraint and objective posted, no value of theirs is in any of them, and all keep their domains.
+unlimited(Problem, Columns) :-
+    (   \+ \+ ( unlimited_(Problem, Columns0), nb_setval(tm_unlimited, Columns0) )
+    ->  nb_getval(tm_unlimited, Columns)
+    ;   Columns = []
+    ).
+
+unlimited_(Problem, Columns) :-
+    rows(Problem, Rows),
+    ( catch(Problem:columns(_), _, fail) -> One = true ; One = false ),
+    findall(Place-Id, ( nth1(Id, Rows, Row), chosen_place(One, Row, Place) ), Places),
+    maplist({Rows}/[Place-Id, Place-V-Domain]>>( nth1(Id, Rows, Row), once(place_value(Place, Row, V)), fd_dom(V, Domain) ),
+            Places, Cells),
+    constraint_numbers(Problem, Numbers),
+    post(Numbers, Problem, Rows),
+    objective_options(Problem, Rows, Options),
+    term_variables(Options, Wanted),
+    partition(is_unlimited(Wanted), Cells, Free, Limited),
+    maplist([P-_-_, P]>>true, Free, FreePlaces0),
+    maplist([P-_-_, P]>>true, Limited, LimitedPlaces),
+    sort(FreePlaces0, FreePlaces),
+    subtract(FreePlaces, LimitedPlaces, Columns).
+
+chosen_place(true, Row, Place) :-
+    nth1(Place, Row, V),
+    var(V).
+chosen_place(false, [Table|Values], Table-I) :-
+    nth1(I, Values, V),
+    var(V).
+
+place_value(Table-I, [Table|Values], V) :- !, nth1(I, Values, V).
+place_value(I, Row, V) :- nth1(I, Row, V).
+
+is_unlimited(Wanted, _-V-Domain) :-
+    var(V),
+    fd_degree(V, 0),
+    fd_dom(V, Domain1),
+    Domain1 == Domain,
+    \+ ( member(W, Wanted), W == V ).
+
+%!  repeated(+Problem, -Repeated) is det.
+%
+%   The tuples that a table's list has more than once: Table-(Places-Tuples), with the places of their
+%   values in the row; the Table of a model with one is null. A list of single values isn't looked at.
+repeated(Problem, Repeated) :-
+    ( catch(Problem:columns(_), _, fail) -> One = true ; One = false ),
+    findall(Table-(Places-Tuples),
+            ( clause(Problem:row(Row), Body),
+              ( One == true -> Table = null, Values = Row ; Row = [Table|Values] ),
+              body_goal(Body, member(X, List)),
+              is_list(X), X = [_, _|_],
+              msort(List, Sorted),
+              findall(T, twice(Sorted, T), Tuples0),
+              sort(Tuples0, Tuples),
+              Tuples \== [],
+              maplist(place_of(Values), X, Places) ),
+            Repeated).
+
+place_of(Values, V, I) :- nth1(I, Values, V1), V1 == V, !.
+
+twice([X, Y|_], X) :- X == Y.
+twice([_|Xs], X) :- twice(Xs, X).
+
+body_goal((A, B), G) :- !, ( body_goal(A, G) ; body_goal(B, G) ).
+body_goal(_:G0, G) :- !, body_goal(G0, G).
+body_goal(G, G).
 
 %!  objective_value(+Problem, +Rows, -Value) is semidet.
 %

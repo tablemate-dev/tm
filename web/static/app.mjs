@@ -9,7 +9,8 @@ import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
-import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText } from "./prompts.mjs";
+import { ENOUGH, MOST, answerText, factsOf, tally, verdictOf, vote } from "./voting.mjs";
+import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText, unlimitedText, factsText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
 import { showAbout, llmLine } from "./about.mjs";
@@ -32,8 +33,10 @@ let solverRun = null;             // the run or block test under way, to stop it
 let checkTimer, saveTimer, searchTimer, lastCheck = null;
 let checked = null;               // the last check: {draft, status, error}
 let blockTest = null;             // the last "Test block": {draft, key, test, testing}
+let voting = null;                // the vote under way: its message
+let compared = null;              // the models of a vote side by side: {vote: its message, places: [attempt]}, two at most
 let editor = null;                // the model's editor (editor.mjs)
-let shown = null;                 // what is below the editor: "test" (blockTest), "run" (the last solve) or null
+let shown = null;                 // what is below the editor: "test" (blockTest), "run" (the last solve), "vote" (compared) or null
 let sidebar = null, assistantPanel = null;     // the side panels (panels.mjs)
 const testButton = document.createElement("button");     // "Test block", in the editor (editor.mjs)
 
@@ -260,7 +263,7 @@ function show(f) {
     stopSolver();
     editor.dropReview();                // the review stays pending in the model it belongs to
     file = upgrade(f);
-    blockTest = null;
+    blockTest = compared = null;
     shown = file.runs.length ? "run" : null;
     $("title").value = file.title;
     if (file.request.trim()) {
@@ -346,8 +349,13 @@ function notice(text) {
 
 // One thing at a time below the editor: the last block test or the last solve, closed with its ✕.
 function renderOutput() {
+    if (compared && shown !== "vote") {         // something else took its place
+        compared = null;
+        renderMessages();
+    }
     const run = file.runs.at(-1);
-    const card = shown === "test" && blockTest ? blockTestCard(blockTest) : shown === "run" && run ? resultCard(run) : null;
+    const card = shown === "test" && blockTest ? blockTestCard(blockTest) : shown === "run" && run ? resultCard(run)
+        : shown === "vote" && compared ? comparisonCard() : null;
     if (card) {
         const close = iconButton(CLOSE, "Close", () => {
             if (blockTest?.testing) stopSolver();
@@ -426,7 +434,7 @@ function resultCard(run) {
     const r = run.result, a = r.answer;
     const card = document.createElement("div");
     const leftOut = r.left_out?.length ? `<div>left out: ${r.left_out.map(escape).join(", ")}</div>` : "";
-    const copies = copiesText(r.tables);
+    const copies = [copiesText(r.tables), unlimitedText(a?.unlimited)].filter(Boolean).join("\n");
     const note = copies && `<div class="note">${escape(copies)}</div>`;
     const kind = r.status !== "ok" ? "error" : a?.status || "ok";
     card.className = `card ${kind}`;
@@ -513,6 +521,8 @@ function updateControls() {
     $("solver").disabled = solving;
     $("write-model").disabled = busy() || !!file.review || !file.draft.trim();
     const step = firstStep();
+    $("several").hidden = step !== "tables";
+    $("several").disabled = $("write-model").disabled;
     $("write-model").textContent = step === "tables" ? "Propose the tables for this problem" : step === "model" ? "Write the rest of the model" : "Write the model for this problem";
     $("next-step").hidden = !file.messages.length || step !== "model" || !!file.review || busy();
     $("write-model").title = file.draft.trim() ? (step === "tables" ? "The tables first, for you to correct; then the rest of the model" : `Sends: ${step ? STEPS[step].shown : WRITE}`) : "Write the problem in the editor first, in comments (# ...), or open an example";
@@ -551,6 +561,10 @@ function renderMessages() {
 function messageNode(m) {
     const node = document.createElement("div");
     node.className = `msg ${m.role}`;
+    if (m.role === "vote") {
+        node.append(voteCard(m));
+        return node;
+    }
     if (m.auto) {                               // sent by the page: the second look, or tables to fix
         node.className = "msg auto";
         node.textContent = m.auto === "tables" ? "Its tables do not read. It tries again…" : m.auto === "look" ? "The model runs. The assistant checks it once more against the request…"
@@ -559,7 +573,7 @@ function messageNode(m) {
     } else if (m.role === "user") {
         const bubble = document.createElement("div");
         bubble.className = "bubble";
-        bubble.textContent = m.content;
+        bubble.textContent = m.shown ?? m.content;
         node.append(bubble);
         const sent = [m.request != null && "the request", m.model != null && "the model" + (m.edits ? ` (you ${m.edits})` : ""),
                       m.checkError && "its error", m.run && "the last solve"].filter(Boolean);
@@ -784,6 +798,164 @@ async function reply(model) {
     }
 }
 
+// --- several models (voting.mjs) ---
+
+// Models of the request, each in a conversation of its own, until enough agree; its message, with a role
+// of its own, is not part of what the assistant sees. HiGHS solves them if it is there, as in the trial.
+async function askSeveral() {
+    const model = currentModel(), request = uncommented(splitRequest(file.draft).request);
+    if (busy() || file.review || firstStep() !== "tables" || !request.trim()) return;
+    if (!model) return notice("Choose a model for the assistant first.");
+    const f = file, own = controller = new AbortController();
+    const m = voting = { role: "vote", time: now(), model, request, attempts: [] };
+    f.messages.push(m);
+    renderMessages();
+    log("vote", { model });
+    const started = Date.now();
+    const out = await vote(m.attempts, config.language, request, {
+        say: async (messages) => {
+            let content = "";
+            try {
+                for await (const piece of llm.chat(model, messages, own.signal)) content += piece.content ?? "";
+            } catch (e) {
+                return e.name === "AbortError" ? { content, stopped: true } : { content, error: e.message };
+            }
+            return { content };
+        },
+        check: (text) => solver.check(text),
+        solve: (text) => (config.minizinc ? solver.solveMiniZinc(text, own.signal) : solver.solve(text, own.signal)),
+        changed: () => {
+            if (f !== file) return;
+            renderMessages();
+            if (!m.attempts.at(-1).state) scheduleSave();
+        },
+    });
+    if (out.stopped) m.stopped = true;
+    if (out.error) m.error = out.error;
+    m.seconds = Math.round((Date.now() - started) / 1000);
+    if (voting === m) voting = null;
+    if (controller === own) controller = null;
+    if (f !== file) {                           // another model was opened meanwhile
+        updateControls();
+        f.updated = now();
+        await store.save(f).catch(() => {});
+        return;
+    }
+    log("voted", { attempts: m.attempts.length, groups: tally(m.attempts).map((g) => g.attempts.length), seconds: m.seconds, stopped: !!m.stopped });
+    renderMessages();
+    await save();
+}
+
+const STATE = { tables: "deciding its tables…", model: "writing the model…", fixing: "correcting it…", solving: "solving it…" };
+
+// The vote in the chat: a line for each attempt while it runs, then the attempts by answer.
+function voteCard(m) {
+    const card = document.createElement("div"), running = m === voting;
+    card.className = "proposal vote";
+    const note = running ? `Until ${ENOUGH} agree, ${MOST} at most. Stop keeps what there is.`
+        : [m.request !== uncommented(splitRequest(file.draft).request) && "the request has changed since", m.stopped && "stopped",
+           m.model, m.seconds && `${m.seconds} s`].filter(Boolean).join(" · ");
+    card.innerHTML = `<h4>${running ? "Several models of the request" : escape(verdictOf(m.attempts))}</h4>` +
+        (m.error ? `<div class="test error">${escape(m.error)}</div>` : "");
+    const line = (count, text, title, places) => {
+        const row = document.createElement("div");
+        row.className = "vote-row";
+        row.innerHTML = `<span class="count">${count}</span><span class="answer"${title ? ` title="${escape(title)}"` : ""}>${escape(text)}</span>`;
+        if (places) {
+            const on = compared?.vote === m && compared.places.includes(places[0]);
+            const show = button(on ? "Hide" : "Show", () => toggleCompared(m, places[0]));
+            show.title = "Its plan and its constraints, below the editor: two side by side";
+            show.setAttribute("aria-pressed", String(on));
+            row.append(show);
+            if (!running) row.append(useButton(m, places[0]));
+        }
+        card.append(row);
+    };
+    if (running) m.attempts.forEach((a, i) => line(`${i + 1}`, a.state ? STATE[a.state] : answerText(a), a.failed));
+    else {
+        const { length: n } = m.attempts;
+        for (const { attempts: places } of tally(m.attempts)) line(`${places.length} of ${n}`, answerText(m.attempts[places[0]]), "", places);
+        m.attempts.forEach((a, i) => { if (a.failed || a.result?.answer?.status === "timeout") line("–", `attempt ${i + 1}: ${answerText(a)}`, a.failed); });
+    }
+    card.insertAdjacentHTML("beforeend", `<div class="meta">${escape(note)}</div>`);
+    if (!running && firstStep() === "tables" && !file.review && m === file.messages.at(-1)) {
+        const buttons = document.createElement("div");
+        buttons.className = "buttons";
+        for (const [text, action] of [["Ask for several again", askSeveral], ["Propose the tables instead", askNext]]) {
+            const b = button(text, action);
+            b.disabled = busy();
+            buttons.append(b);
+        }
+        card.append(buttons);
+    }
+    return card;
+}
+
+function useButton(m, place) {
+    const use = button("Use this one", () => useAttempt(m, place));
+    use.disabled = busy() || !!file.review;
+    use.title = "Put this model in the editor, to keep or discard block by block";
+    return use;
+}
+
+function toggleCompared(m, place) {
+    const places = compared?.vote === m ? compared.places : [];
+    const next = places.includes(place) ? places.filter((p) => p !== place) : [...places.slice(-1), place];
+    compared = next.length ? { vote: m, places: next } : null;
+    shown = compared ? "vote" : null;
+    renderOutput();
+    renderMessages();
+}
+
+// Two models of a vote side by side: the answer, what is certain of it, the plan, and what each requires.
+function comparisonCard() {
+    const { vote: m, places } = compared, card = document.createElement("div");
+    card.className = "card comparison";
+    for (const place of places) {
+        const a = m.attempts[place], r = a.result, side = document.createElement("div");
+        const same = tally(m.attempts).find((g) => g.attempts.includes(place)).attempts.length;
+        const facts = factsOf(a), { status, conflict = [] } = r.answer;
+        const tables = status === "sat" ? answerTables(r.answer) : { answer: [], others: [] };
+        const names = (list) => `<ul>${list.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>`;
+        side.innerHTML = `<h3>${escape(answerText(a))} <span class="muted">· ${same} of ${m.attempts.length} models</span></h3>` +
+            (facts && `<div class="note">${escape(facts)}</div>`) +
+            (conflict.length ? `<div class="muted">These can't hold together</div>${names(conflict)}` : "") +
+            `<div class="muted">It requires</div>${r.constraints.length ? names(r.constraints) : "<p>nothing: it has no constraint</p>"}` +
+            tables.answer.map(tableHtml).join("") +
+            (tables.others.length ? `<details><summary class="muted">Other tables (${tables.others.map((t) => escape(t.name)).join(", ")})</summary>${tables.others.map(tableHtml).join("")}</details>` : "") +
+            `<details><summary class="muted">The model</summary><pre><code>${escape(a.model)}</code></pre></details>`;
+        const buttons = document.createElement("div");
+        buttons.className = "buttons";
+        buttons.append(useButton(m, place));
+        side.append(buttons);
+        card.append(side);
+    }
+    return card;
+}
+
+// An attempt's model as the assistant's proposal, tested and reviewed in the editor as any other: to the
+// assistant, it is what it wrote when asked for the model.
+async function useAttempt(m, place) {
+    if (busy()) return;
+    if (file.review) return notice(REVIEW_FIRST);
+    const f = file, { model } = m.attempts[place], proposal = compare(f.draft, model);
+    if (!proposal.blocks.length) return notice("This is the model in the editor: nothing to change.");
+    const said = { role: "user", content: WRITE, shown: `Use the model with ${answerText(m.attempts[place])}.`, time: now() };
+    await withContext(said);
+    if (f !== file || busy()) return;
+    const reply = { role: "assistant", content: `\`\`\`tablemate\n${model}\n\`\`\``, model: m.model, time: new Date(Date.now() + 1).toISOString() };
+    f.messages.push(said, reply);
+    log("use-attempt", { place });
+    propose(reply, proposal);
+    if (shown === "vote") shown = null;
+    renderOutput();
+    renderMessages();
+    await save();
+    if (f !== file) return;
+    startReview(reply);
+    await testProposal(reply);
+}
+
 function propose(m, proposal) {
     if (!proposal.blocks.length) return;
     for (const other of file.messages) if (other !== m && other.proposal && !other.applied) other.superseded = true;
@@ -850,7 +1022,7 @@ async function lookAgain(f, m, model, signal) {
         const t = await tested(now, compare(f.draft, now).blocks, signal);
         return signal.aborted ? null : { ...t, text: now, corrections: fixed?.lines };
     };
-    const { outcome, text, test: t, reply: last, corrections: lines } = await secondLook(proposed, say, test, m.corrections, copiesText(m.test.tables));
+    const { outcome, text, test: t, reply: last, corrections: lines } = await secondLook(proposed, say, test, m.corrections, factsText(m.test));
     if (f !== file) return m;
     log("look", { outcome });
     if (outcome === "unread") f.messages.at(-1).note = "no correction that reads: the proposal stays as it was";
@@ -1141,6 +1313,7 @@ async function main() {
     $("solve").onclick = () => (solving ? stopSolver() : solve());
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
+    $("several").onclick = askSeveral;
     $("write-model").onclick = $("write-rest").onclick = askNext;
     $("composer").onsubmit = (e) => {
         e.preventDefault();

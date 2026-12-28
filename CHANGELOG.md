@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.14.0 (2026-12-29)
+
+- New: "Ask for several models" in the playground's assistant. It writes up to five models of the request, each on its own, and they are solved; it stops when three give the same answer. The page says how many agree, shows two models side by side, with their constraints and plans, and puts the one you choose in the editor to review.
+- New: the playground says which chosen columns nothing limits: no constraint or goal depends on them, so any value of their range is as good as another. It is with the result, even when the time runs out, and with a test.
+- Changed: the note on copied rows names the tuples that a list has more than once, in the place of the advice to write tuples.
+- Changed: the assistant's second look at its model starts with what is certain of it: copied rows, columns that nothing limits, and a goal whose best value is 0 or below.
+- Fixed: the benchmark's grammar for constrained decoding refused data that starts on the line after `IN` or a `GLOBAL`'s `=`, which the language allows.
+
 ## 0.13.0 (2026-12-28)
 
 - New: `n // m`, the division rounded down, and `a ^ n`, a power: `(Seat - 1) // 4 + 1`, `SUM(t.Load) ^ 2`. What follows them is known before the search and positive, as after `%`. `//` rounds down also below 0 (`-7 // 3` is -3), so `n = m * (n // m) + n % m`; `^` comes before a minus (`-2 ^ 2` is -4). They work in requirements, goals, brackets and the ends of ranges, with both solvers and in the judge. `/` stays an error, as `x / 2 <= 20` usually means fractions too; `**` is one that says to write `^`.

@@ -25,10 +25,11 @@
     can't be read or run, with corrected, its text without the slips that have one possible meaning
     (correct.pl), if it has any (that text may not read either); and otherwise _{status: ok, ...}:
 
-        tables       [_{name, columns, unknown, count, copies}]: name null for a one-table model;
+        tables       [_{name, columns, unknown, count, copies, repeated}]: name null for a one-table model;
                      unknown, the chosen columns; count, its rows; copies, how many of them have the
                      same known values as a row before (0 with fewer than two known columns, where
-                     a repeated value is a list of like things, written as such)
+                     a repeated value is a list of like things, written as such); repeated, the
+                     tuples written more than once: [_{columns, values: [Tuple]}]
         constraints  the constraints' names
         objective    true if the model has one
         objective_text  its name, or null; the first's, if several are ranked
@@ -39,7 +40,8 @@
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
                      rows}], objective: Value or null, objectives: [Value], one
                      for each of goals} or _{status: unsat, conflict: [Label]};
-                     either with answer_tables, as above
+                     either with answer_tables, as above; with a plan (or out of time), unlimited: the chosen
+                     columns ("t.Col", or "Col" with one table) that no constraint or goal limits
 */
 
 :- module(service, [check_model/2, solve_model/2, test_model/3, minizinc_model/3, minizinc_answer/3,
@@ -57,8 +59,12 @@ check_model(File, Dict) :-
     catch(checked(File, _, Dict), Error, failed(Error, File, Dict)).
 
 solve_model(File, Dict) :-
+    nb_setval(tm_unlimited_names, []),
     catch(( checked(File, M, Dict0),
-            answer(M, Dict0.tables, Answer0),
+            unlimited_names(M, Unlimited),
+            nb_setval(tm_unlimited_names, Unlimited),       % known before the search: for a caller that stops it
+            answer(M, Dict0.tables, Answer1),
+            ( Answer1.status == sat -> Answer0 = Answer1.put(unlimited, Unlimited) ; Answer0 = Answer1 ),
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
           Error, failed(Error, File, Dict)).
@@ -87,7 +93,9 @@ minizinc_answer(File, Found, Dict) :-
     catch(( checked(File, M, Dict0),
             (   get_dict(values, Found, Values)
             ->  (   minizinc_plan(M, Values, Rows)
-                ->  solved(M, Dict0.tables, Rows, Answer0)
+                ->  solved(M, Dict0.tables, Rows, Answer1),
+                    unlimited_names(M, Unlimited),
+                    Answer0 = Answer1.put(unlimited, Unlimited)
                 ;   throw(error(minizinc_wrong_plan, _))
                 )
             ;   places(Found.conflict, Dict0.constraints, Labels),
@@ -128,19 +136,36 @@ checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: O
     (   catch(M:left_out(LeftOut0), _, fail) -> LeftOut = LeftOut0 ; LeftOut = [] ),
     findall(G, catch(M:objective_text(G), _, fail), Goals).
 
+unlimited_names(M, Names) :-
+    unlimited(M, Places),
+    maplist(column_name(M), Places, Names).
+
+column_name(M, Table-I, Name) :-
+    !,
+    M:columns(Table, Columns),
+    nth1(I, Columns, C),
+    format(string(Name), "~w.~w", [Table, C]).
+column_name(M, I, Name) :-
+    (   catch(M:columns(Columns), _, fail) -> true ; numbered_columns(I, Columns) ),
+    nth1(I, Columns, C),
+    format(string(Name), "~w", [C]).
+
 % The tables of M, each with its columns and those that are chosen (a variable in some row).
 tables(M, Rows, Tables) :-
+    repeated(M, Repeated),
     findall(T-Cs, catch(M:columns(T, Cs), _, fail), Pairs),
     (   Pairs == []
     ->  ( catch(M:columns(Columns), _, fail) -> true ; Rows = [Row|_], length(Row, N), numbered_columns(N, Columns) ),
         unknown_columns(Columns, Rows, Unknown),
         copies(Columns, Unknown, Rows, Count, Copies),
-        Tables = [_{name: null, columns: Columns, unknown: Unknown, count: Count, copies: Copies}]
-    ;   findall(_{name: T, columns: Cs, unknown: Unknown, count: Count, copies: Copies},
+        repeated_in(null, Columns, Repeated, Rep),
+        Tables = [_{name: null, columns: Columns, unknown: Unknown, count: Count, copies: Copies, repeated: Rep}]
+    ;   findall(_{name: T, columns: Cs, unknown: Unknown, count: Count, copies: Copies, repeated: Rep},
                 ( member(T-Cs, Pairs),
                   table_rows(T, Rows, TRows),
                   unknown_columns(Cs, TRows, Unknown),
-                  copies(Cs, Unknown, TRows, Count, Copies) ),
+                  copies(Cs, Unknown, TRows, Count, Copies),
+                  repeated_in(T, Cs, Repeated, Rep) ),
                 Tables)
     ).
 
@@ -168,6 +193,13 @@ copies(Columns, Unknown, Rows, Count, Copies) :-
     ).
 
 cell(Row, I, V) :- nth1(I, Row, V).
+
+column_at(Columns, I, C) :- nth1(I, Columns, C).
+
+repeated_in(Table, Columns, Repeated, Dicts) :-
+    findall(_{columns: Cs, values: Tuples},
+            ( member(Table-(Places-Tuples), Repeated), maplist(column_at(Columns), Places, Cs) ),
+            Dicts).
 
 label(M, N, Label) :-
     (   atom(N)

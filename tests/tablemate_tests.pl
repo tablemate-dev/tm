@@ -2188,6 +2188,37 @@ test(copied_rows) :-
                assertion(T.count-T.copies == Count-Copies)
            )).
 
+% Only a tuple written twice is in repeated, with the columns of its list; not a repeated value of a list.
+test(repeated_tuples) :-
+    service(check_model, "TABLE t\n  KNOWN Day IN 1..2\n  KNOWN (Size, Price) IN ((5, 1), (3, 1), (5, 1))\n  \c
+                          KNOWN Shift IN (early, late, late)\n  UNKNOWN X IN 0..1\n\c
+                          TABLE u\n  KNOWN Shift IN (early, late, late)\n  KNOWN D IN 1..2\n  UNKNOWN Y IN 0..1\n", D),
+    D.tables = [T, U],
+    [R] = T.repeated,
+    assertion(R.columns-R.values == ['Size', 'Price']-[[5, 1]]),
+    assertion(U.repeated-U.copies == []-2).
+
+% A chosen column is unlimited if no constraint or goal has any of its values: x >= 0 on 0..1 limits nothing,
+% one row limited is enough, and a goal counts. Without a plan nothing is said.
+test(unlimited_columns) :-
+    Tables = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 0..1\n  UNKNOWN C IN 0..1\n\c
+              TABLE u\n  KNOWN A IN (x, y)\n  UNKNOWN D IN (red, blue)\n",
+    forall(member(Rest-Expected,
+                  [ ""-["t.B", "t.C", "u.D"],
+                    "CONSTRAINT c\n  MUSTBE t[A = x].B = 1\n"-["t.C", "u.D"],
+                    "CONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.B >= 0\n"-["t.B", "t.C", "u.D"],
+                    "CONSTRAINT c\n  MUSTBE COUNT(u[D = red]) = 1\nOBJECTIVE o\n  MINIMIZE SUM(t.C)\n"-["t.B"] ]),
+           (   string_concat(Tables, Rest, Text),
+               service(solve_model, Text, D),
+               assertion(Rest-(D.answer.unlimited) == Rest-Expected)
+           )),
+    service(solve_model, "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 0..1\n  UNKNOWN C IN 0..1\n", D1),
+    assertion(D1.answer.unlimited == ["B", "C"]),
+    string_concat(Tables, "CONSTRAINT c\n  MUSTBE SUM(t.B) = 3\n", None),
+    service(solve_model, None, D2),
+    assertion(D2.answer.status == unsat),
+    assertion(\+ get_dict(unlimited, D2.answer, _)).
+
 test(an_error_has_the_corrected_text) :-
     service(check_model, "TABLE t\n  KNOWN A IN 1..2\n  UNKNOWN X IN 0..1\nCONSTRAINT c\n  MUSTBE SUM(t.X) == 1\n", D),
     D.status == error, D.line == 5,

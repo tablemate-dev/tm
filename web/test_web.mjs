@@ -8,10 +8,11 @@ import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
-import { copiesText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
+import { copiesText, factsText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
+import { answerOf, answerText, asked, attempt, factsOf, tally, verdictOf, vote } from "./static/voting.mjs";
 import { solveWithMiniZinc } from "./static/minizinc.mjs";
 
 const TABLE = 'TABLE chores\n  KNOWN Chore IN (a, b)\n  UNKNOWN Day IN 1..3\n';
@@ -377,6 +378,24 @@ test("rows that are copies of others are told as a fact, on the page and to the 
     assert.deepEqual(said, [`${note}\n\n${LOOK}`]);
 });
 
+test("a tuple written twice, a column that nothing limits, and a goal at 0 or below are told as facts", () => {
+    const t = { name: "pairs", columns: ["A", "B", "X"], unknown: ["X"], count: 4, copies: 2, repeated: [{ columns: ["A", "B"], values: [[1, 2], [3, 3]] }] };
+    const note = copiesText([t]);
+    assert.match(note, /^pairs has 4 rows, and 2 are copies of others\. Written more than once in the list of \(A, B\): \(1, 2\), \(3, 3\)\./);
+    assert.doesNotMatch(note, /as tuples/);
+    assert.match(copiesText([{ ...t, repeated: [{ columns: ["A", "B"], values: Array(10).fill([1, 2]) }] }]), /, and 2 more\./);
+    assert.match(unlimitedText(["t.X"]), /limits t\.X, or depends on it:/);
+    assert.equal(unlimitedText(undefined), "");
+    const answer = { status: "sat", objective: 0, objectives: [0, -3, 5], unlimited: ["pairs.X"], answer_tables: null, tables: [{ ...t, rows: Array(4).fill([1, 2, 0]) }] };
+    const raw = { status: "ok", tables: [t], goals: ["cost", "waste", "gain"], objective_text: "cost", rules_out: null, answer };
+    const tested = shapeTest(raw, [{ kind: "TABLE", label: "pairs" }]);
+    assert.equal(factsText(tested), [note, unlimitedText(["pairs.X"]), "In the best plan, cost is 0.", "In the best plan, waste is -3, below zero."].join("\n"));
+    assert.ok(testText(tested).includes(unlimitedText(["pairs.X"])));
+    assert.ok(resultText(raw).includes(unlimitedText(["pairs.X"])));
+    assert.equal(factsText(shapeTest({ ...raw, goals: ["gain"], tables: [], answer: { ...answer, tables: [], objectives: [5], unlimited: [] } }, [])), "");
+    assert.equal(factsText(shapeTest({ ...raw, tables: [], answer: { status: "timeout", unlimited: ["pairs.X"] } }, [])), unlimitedText(["pairs.X"]));
+});
+
 test("the second look gives the corrected model, with the request, whole or a few blocks", async () => {
     const whole = await looked([fenced(`${TABLE}\nCONSTRAINT Two\n  MUSTBE 2 = 2\n`)]);
     assert.equal(whole.outcome, "corrected");
@@ -451,4 +470,89 @@ test("the tables come first: only tables are proposed, and then the rest is aske
                                          { role: "assistant", content: "tables 2" },
                                          { role: "user", content: STEPS.model.shown, step: "model" }] }, "L").map((m) => m.content);
     assert.deepEqual(out.slice(1), [STEPS.tables.told, "tables", `a row per day\n\n${DECIDING}`, "tables 2", STEPS.model.told]);
+});
+
+// Several models: attempts with a goal's value, no plan ("none"), a plan without a goal ("plan"), a time-out or a failure.
+const tried = (...answers) => answers.map((v) => {
+    if (v === "failed") return { failed: "line 3: no" };
+    const answer = v === "none" ? { status: "unsat", conflict: ["c"] } : v === "timeout" ? { status: "timeout" }
+        : v === "plan" ? { status: "sat", objective: null, objectives: [], tables: [] } : { status: "sat", objective: v, objectives: [v], tables: [] };
+    return { model: "TABLE t", result: { status: "ok", tables: [], constraints: [], goals: v === "plan" ? [] : ["cost"], answer } };
+});
+const fence = (code) => `So:\n\`\`\`\n${code}\n\`\`\``;
+
+test("attempts are grouped by answer, the most common first, then the one that came first", () => {
+    const a = tried(12, 6, "failed", 6, "none", "timeout");
+    assert.deepEqual(tally(a).map((g) => g.attempts), [[1, 3], [0], [4]]);
+    assert.deepEqual(a.map(answerText), ["cost 12", "cost 6", "didn't run", "cost 6", "no plan", "no answer in time"]);
+    assert.equal(answerOf(a[2]), null);
+    assert.notEqual(answerOf(tried("plan")[0]), answerOf(tried(0)[0]));
+    assert.match(factsOf(tried(-92)[0]), /cost is -92, below zero/);
+    assert.equal(factsOf(tried("failed")[0]), "");
+});
+
+test("what the attempts say together: how many agree, never that they are right", () => {
+    const says = (...answers) => verdictOf(tried(...answers));
+    assert.equal(says(6, 6, 6), "3 of 3 models agree.");
+    assert.match(says(6, 5, 6, 6), /^3 of 4 models agree, and others don't\./);
+    assert.match(says(6, 6, 5, 4, "failed"), /^The models disagree\./);
+    assert.match(says(6, "failed", "timeout"), /^Only one of 3 models gave an answer/);
+    assert.match(says(6), /^Only one model/);
+    assert.match(says("plan", "plan", "plan"), /^3 of 3 models have a plan, but no goal/);
+    assert.equal(says("none", "none", "none"), "3 of 3 models agree.");
+    assert.equal(says("failed", "failed"), "None of 2 models gave an answer.");
+    assert.equal(says(), "Stopped before the first model.");
+});
+
+test("an attempt is the tables, the model, and its errors, in a conversation of its own", async () => {
+    const said = [], states = [], replies = [fence("TABLE t"), fence("TABLE t # bad"), "Sorry.", fence("TABLE t # slip")];
+    const out = await attempt("LANGUAGE", "Pack them.", {
+        say: async (messages) => { said.push(messages.map((m) => m.content)); return { content: replies.shift() }; },
+        check: async (text) => (/bad/.test(text) ? { status: "error", error: "line 1: bad" } : /slip/.test(text) ? { status: "error", error: "slip", corrected: "TABLE t # fixed\n" } : { status: "ok" }),
+        solve: async () => ({ status: "ok", prolog: "p", answer: { status: "unsat" } }),
+        on: (s) => states.push(s),
+    });
+    assert.deepEqual(out, { model: "TABLE t # fixed", result: { status: "ok", answer: { status: "unsat" } } });
+    assert.deepEqual(states, ["tables", "model", "solving", "fixing", "fixing", "solving"]);
+    assert.equal(said[0][0], asked("LANGUAGE", "Pack them."));
+    assert.deepEqual([said[1].length, said[1][2]], [3, STEPS.model.told]);
+    assert.match(said[2].at(-1), /^Reading your model failed:\n\nline 1: bad\n/);
+    assert.match(said[3].at(-1), /^I found no code block/);
+});
+
+test("an attempt that never runs says why; one whose solver fails is sent the error", async () => {
+    const say = async () => ({ content: fence("TABLE t") });
+    const out = await attempt("L", "R", { say, check: async () => ({ status: "ok" }), solve: async () => ({ status: "error", error: "line 2: no row" }) });
+    assert.deepEqual(out, { failed: "line 2: no row", model: "TABLE t" });
+    assert.deepEqual(await attempt("L", "R", { say: async () => ({ content: "No." }) }), { failed: "it wrote no model" });
+});
+
+// A vote whose attempts give these values in turn; "stop" is a reply that the user stopped.
+async function voted(...values) {
+    const attempts = [], calls = {
+        say: async () => (values[0] === "stop" ? { content: "", stopped: true } : values[0] === "down" ? { content: "", error: "no LLM" } : { content: fence("TABLE t") }),
+        check: async () => ({ status: "ok" }),
+        solve: async () => {
+            const v = values.shift();
+            if (v === "abort") throw Object.assign(new Error("x"), { name: "AbortError" });
+            return tried(v)[0].result ?? { status: "error", error: "no" };
+        },
+    };
+    return { ...(await vote(attempts, "L", "R", calls)), answers: attempts.map(answerText), attempts };
+}
+
+test("a vote ends when three agree, or after five; stopped, it keeps the attempts that ended", async () => {
+    assert.deepEqual((await voted(6, 6, 6, 7)).answers, ["cost 6", "cost 6", "cost 6"]);
+    assert.deepEqual((await voted(6, 5, 6, 6, 9)).answers.length, 4);
+    assert.equal((await voted(1, 2, 3, 4, 5, 6)).answers.length, 5);
+    const stopped = await voted(6, 5, "stop");
+    assert.deepEqual([stopped.stopped, stopped.answers.length], [true, 2]);
+    assert.deepEqual([(await voted(6, "abort")).stopped, (await voted(6, "abort")).answers.length], [true, 1]);
+    assert.deepEqual([(await voted("down")).error, (await voted("down")).answers.length], ["no LLM", 0]);
+    assert.ok((await voted(6, 6, 6)).attempts.every((a) => !("state" in a)));
+});
+
+test("the assistant doesn't see a vote, and sees the model used as its own", () => {
+    const messages = [{ role: "vote", attempts: tried(6, 6, 6) }, { role: "user", content: "Write it.", shown: "Use the model with cost 6." }, { role: "assistant", content: fence("TABLE t") }];
+    assert.deepEqual(llmMessages({ messages }, "L").slice(1).map((m) => m.content), ["Write it.", fence("TABLE t")]);
 });

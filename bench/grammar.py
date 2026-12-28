@@ -52,7 +52,7 @@ def tuple_rules():
     rules = [f'tuples ::= {" | ".join(f"tuples{n}" for n in range(2, MAX_COLUMNS + 1))}']
     comma = ' w "," w '
     for n in range(2, MAX_COLUMNS + 1):
-        rules.append(f'tuples{n} ::= "(" w {comma.join(["name"] * n)} w ")" ss "IN" ss "(" wc tuple{n} (wc "," wc tuple{n})* wc ")"')
+        rules.append(f'tuples{n} ::= "(" w {comma.join(["name"] * n)} w ")" ss "IN" wd "(" wc tuple{n} (wc "," wc tuple{n})* wc ")"')
         rules.append(f'tuple{n} ::= "(" w {comma.join(["cell"] * n)} w ")"')
     return rules
 
@@ -63,28 +63,29 @@ text ::= [^`]{1,1500} "\n"
 block ::= "```" [a-z]{0,12} "\n" skip model "```" s "\n"{0,3}
 model ::= (global | answer)* table (global | table | answer | constraint)* objective? answer?
 
-# --- blanks: s and ss within a line, w where a line may break; eol and skip end a line. At most 13 lines of comment in a row
+# --- blanks: s and ss within a line, w where a line may break, wc and wd (after IN) also with a comment; eol and skip end a line. At most 13 lines of comment in a row
 s ::= [ ]{0,60}
 ss ::= [ ]{1,60}
 w ::= s ("\n" s){0,2}
 ww ::= ss | s ("\n" s){1,2}
 wc ::= s (comment? "\n" s){0,3}
+wd ::= ss | s (comment? "\n" s){1,3}
 comment ::= "#" [^\n]{0,300}
 eol ::= s comment? "\n" skip
 skip ::= (s "\n"){0,3} (s comment "\n" (s "\n"){0,2}){0,12}
 
 # --- blocks
-global ::= s "GLOBAL" ss name s "=" s (list | domain | expr | data | file) eol
+global ::= s "GLOBAL" ss name s "=" wc (list | domain | expr | data | file) eol
 table ::= s "TABLE" ss name eol column+
-column ::= s ("KNOWN" ss known | "UNKNOWN" ss name ss "IN" ss values) eol
-known ::= name ss "IN" ss (values | rows | file) | tuples | names ss "IN" ww (rows | file | name) | matrix | vector
+column ::= s ("KNOWN" ss known | "UNKNOWN" ss name ss "IN" wd values) eol
+known ::= name ss "IN" wd (values | rows | file) | tuples | names ss "IN" wd (rows | file | name) | matrix | vector
 values ::= range | list | domain | name
 names ::= "(" w name (w "," w name)+ w ")"
 rows ::= source-rows (w "," w source-rows)*
 source-rows ::= "ROWS" s "(" w argument (w "," w argument)* w ")" ww "OF" ss name tests?
 file ::= "FILE" s "(" s "\"" [^"\\\n]{1,100} "\"" s ")"
-matrix ::= "(" w name ss "IN" ss values w "," w name ss "IN" ss values w "," w name w ")" ss "IN" ss (file | name | data-rows)
-vector ::= "(" w name ss "IN" ss values w "," w name w ")" ss "IN" ss (file | name | list)
+matrix ::= "(" w name ss "IN" ss values w "," w name ss "IN" ss values w "," w name w ")" ss "IN" wd (file | name | data-rows)
+vector ::= "(" w name ss "IN" ss values w "," w name w ")" ss "IN" wd (file | name | list)
 data-rows ::= "(" wc row (wc "," wc row)* wc ")"
 data ::= "(" wc data-row (wc "," wc data-row)* wc ")"
 data-row ::= "(" w cell (w "," w cell)* w ")"

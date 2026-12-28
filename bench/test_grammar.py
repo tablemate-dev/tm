@@ -33,12 +33,22 @@ class TestGrammar(unittest.TestCase):
             with self.subTest(path.name):
                 self.assertIsNone(READER.accepts(Grammar.reply(path.read_text())))
 
+    def test_data_may_start_on_the_next_line(self):
+        for column in ["KNOWN A IN{}1..2", "KNOWN A IN{}(1, 2)", "KNOWN (A, B) IN{}((1, 2), (2, 3))", "KNOWN (A, B) IN{}Data",
+                       "KNOWN (A IN 1..2, B) IN{}(1, 2)", "KNOWN (A IN 1..2, B IN 1..2, C) IN{}((1, 2), (2, 3))",
+                       "KNOWN A IN 1..2\n    UNKNOWN B IN{}0..1"]:
+            for gap in [" ", "\n        ", " \n        ", "  # the data\n        "]:
+                with self.subTest(column=column, gap=gap):
+                    model = f"GLOBAL Data ={gap}((1, 2), (2, 3))\n\nTABLE t\n    {column.format(gap)}\n    UNKNOWN X IN 0..1\n"
+                    self.assertIsNone(READER.accepts(Grammar.reply(model)))
+
     def test_slips_are_stopped_where_they_are(self):
         self.assertIsNone(READER.accepts(Grammar.reply(MODEL)))
         for old, new, at in [("IN 0..1", "IN 0..1, 2", ", 2"), (">= 1", ">= 1 = 2", "= 2"),
                              ("KNOWN   Person", "known   Person", "known"), ("(TueAM, 2)", "(TueAM)", ")"),
                              ("rota[Shift = s, Works = 1]", "rota[s]", "]"), ("(Vera, Wyn)", "(1..3)", "..3"),
-                             ("(Vera, Wyn)", "", "\n"), ("    MUSTBE", "    IF s = MonAM\n    MUSTBE", "IF s")]:
+                             ("(Vera, Wyn)", "", "(Shift"),      # the data may be on the next line, but KNOWN is none
+                             ("    MUSTBE", "    IF s = MonAM\n    MUSTBE", "IF s")]:
             with self.subTest(new):
                 self.assertIn(old, MODEL)
                 text = Grammar.reply(MODEL.replace(old, new, 1))

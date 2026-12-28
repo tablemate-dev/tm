@@ -256,23 +256,27 @@ tokens([C|Cs], N, [t(N, int(Value))|Ts0], Ts) :-
         Rest2 = Rest
     ),
     tokens(Rest2, N, Ts0, Ts).
-tokens([C1, C2|Cs], N, [t(N, p(P))|Ts0], Ts) :-
-    atom_codes(P0, [C1, C2]),
-    two_char(P0, P),
-    !,
-    tokens(Cs, N, Ts0, Ts).
-tokens([0'%|Cs], N, [t(N, bad)|Ts], Ts) :-      % two words after a %: no expression, a comment
+tokens(Cs0, N, [t(N, bad)|Ts], Ts) :-           % two words after a % or a //: no expression, a comment
+    (   Cs0 = [0'%|Cs], Sign = '%', What = "the remainder of a division, as in n % 2 = 1"
+    ;   Cs0 = [0'/, 0'/|Cs], Sign = '//', What = "a division rounded down, as in n // 2 = 1"
+    ),
     leading_space(Cs, [C|Cs1]), code_type(C, csymf),
     span(csym, Cs1, W1, Rest), leading_space(Rest, [D|Rest1]), Rest \= [D|_], code_type(D, csymf),
     span(csym, Rest1, W2, _),
     atom_codes(Word1, [C|W1]), atom_codes(Word2, [D|W2]),
     \+ keyword(Word1), \+ keyword(Word2),
     !,
-    note(N, "comments start with #, not %, which is the remainder of a division, as in n % 2 = 1").
+    format(string(Message), "comments start with #, not ~w, which is ~w", [Sign, What]),
+    note(N, Message).
+tokens([C1, C2|Cs], N, [t(N, p(P))|Ts0], Ts) :-
+    atom_codes(P0, [C1, C2]),
+    two_char(P0, P),
+    !,
+    tokens(Cs, N, Ts0, Ts).
 tokens([C|Cs], N, [t(N, p(P))|Ts0], Ts) :-
     atom_codes(P0, [C]),
     P = P0,
-    memberchk(P, ['.', ',', '(', ')', '[', ']', '+', '-', '*', '/', '%', '=', '<', '>']),
+    memberchk(P, ['.', ',', '(', ')', '[', ']', '+', '-', '*', '/', '%', '^', '=', '<', '>']),
     !,
     tokens(Cs, N, Ts0, Ts).
 % c ? a : b, for the error that shows the IF to write (ternary_mistake/2): its : is no character of
@@ -329,6 +333,8 @@ two_char('<=', '<=').
 two_char('>=', '>=').
 two_char('<>', '<>').
 two_char('!=', '<>').
+two_char('//', '//').
+two_char('**', '**').                           % no operator: the error says to write ^
 
 span(Type, [C|Cs], [C|Span], Rest) :-
     code_type(C, Type),
@@ -727,6 +733,8 @@ column_declaration(part(N, Lined), Column) :-
     ;   Ts = [id(K), id(Name), id('IN'), int(V)], memberchk(K, ['KNOWN', 'UNKNOWN'])
     ->  error(N, "a column's values are a list in parentheses, even one value: write ~w ~w IN (~w). \c
                   For numbers from one to another, write ~w ~w IN 1..~w", [K, Name, V, K, Name, V])
+    ;   short_names(Ts, Format, Args)
+    ->  error(N, Format, Args)
     ;   two_word_value(Ts, A, B)
     ->  error(N, "a value is one word: write ~w~w or ~w_~w, not ~w ~w (names have no spaces). \c
                   If they are two values, a comma is missing between them",
@@ -746,6 +754,45 @@ column_declaration(part(N, Lined), Column) :-
         error(N, "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...), \c
                   KNOWN (Name IN ..., Name IN ..., Name) IN ((...), ...) or UNKNOWN Name IN low..high; this one can't be read ~w", [Where])
     ).
+
+% short_names(+Tokens, -Format, -Args): KNOWN (A, B) IN ROWS (x.C, y.D) OF t x, u y, as in SQL: ROWS
+% takes one table, without a short name. Every pair of rows of two tables is a line per column; with
+% two columns of the same table the lines would pair values that don't go together, so they are not shown.
+short_names([id('KNOWN'), p('(')|Ts0], Format, Args) :-
+    phrase(names(Names), Ts0, [p(')'), id('IN'), id('ROWS'), p('(')|Ts1]),
+    phrase(owned_columns(Owned), Ts1, [p(')'), id('OF')|Ts2]),
+    phrase(named_tables(Tables), Ts2),
+    same_length(Names, Owned),
+    forall(member(X-_, Owned), table_called(X, Tables, _)),
+    (   Tables = [T-_]
+    ->  pairs_values(Owned, Cs), atomic_list_concat(Cs, ', ', Shown), atomic_list_concat(Names, ', ', Columns),
+        Format = "ROWS names the columns alone, and its table has no short name: write KNOWN (~w) IN ROWS (~w) OF ~w",
+        Args = [Columns, Shown, T]
+    ;   findall(T, ( member(X-_, Owned), table_called(X, Tables, T) ), Used),
+        sort(Used, Set), same_length(Set, Used)
+    ->  findall(Line,
+                (   nth1(I, Names, Name), nth1(I, Owned, X-C), table_called(X, Tables, T),
+                    format(atom(Line), "KNOWN ~w IN DOMAIN(~w.~w)", [Name, T, C])
+                ),
+                Lines),
+        atomic_list_concat(Lines, ' and ', Shown),
+        Format = "ROWS takes the rows of one table, not the pairs of two. For every pair of values, write each column on a \c
+                  line of its own: ~w",
+        Args = [Shown]
+    ;   Format = "ROWS takes the rows of one table, not the pairs of two, and its table has no short name: \c
+                  KNOWN (Col, Col) IN ROWS (Col, Col) OF t. For every pair of values, write each column on a line of its own: \c
+                  KNOWN Col IN DOMAIN(t.Col)",
+        Args = []
+    ).
+
+owned_columns([X-C|Cs]) --> [id(X), p('.'), id(C)], ( [p(',')] -> owned_columns(Cs) ; { Cs = [] } ).
+
+% t x, u y: Table-ShortName, which is the table's own name when there is none.
+named_tables([T-X|Ts]) -->
+    [id(T)], ( [id(X)] -> [] ; { X = T } ),
+    ( [p(',')] -> named_tables(Ts) ; { Ts = [] } ).
+
+table_called(X, Tables, T) :- once(( member(T-Y, Tables), ( X == Y ; X == T ) )).
 
 % column_mistake(+Tokens, -Format, -Args): what is wrong with a column that can't be read, for the
 % usual slips.
@@ -1121,8 +1168,10 @@ unreadable(N, Ts) :-
     ->  atom_concat('cannot read `~w`: ', Format, Format1),
         error(N, Format1, [Text|Args])
     ;   memberchk(p('/'), Ts)
-    ->  error(N, "cannot read `~w`: there is no division, numbers are whole. Multiply instead, \c
-                  on both sides of the comparison: x / 2 <= 20 is x <= 2 * 20", [Text])
+    ->  error(N, "cannot read `~w`: there is no /, numbers are whole. Multiply instead, \c
+                  on both sides of the comparison: x / 2 <= 20 is x <= 2 * 20. For a division rounded down, write x // 2", [Text])
+    ;   memberchk(p('**'), Ts)
+    ->  error(N, "cannot read `~w`: a power is written ^, as in x ^ 2", [Text])
     ;   Ts = [id('LOCAL')|_], memberchk(id('WHENEVER'), Ts)
     ->  error(N, "cannot read `~w`: WHENEVER ends a MUSTBE, not a LOCAL. For a value that depends \c
                   on a condition, LOCAL v = (IF c THEN a ELSE b)",
@@ -1241,6 +1290,17 @@ one_equals([], []).
 
 % statement_mistake(+Tokens, -Format, -Args): what is wrong with a statement that can't be read, for
 % the usual slips.
+statement_mistake(Ts, "to count rows, write only which: ~w", [Count]) :-
+    rows_counted(Ts, Count),
+    !.
+statement_mistake(Ts, "COUNT counts what meets a condition, and ~w.~w is a value: compare it, as in ~w.~w = 1; or, to count \c
+                       the rows, write only which: ~w", [X, C, X, C, Count]) :-
+    append(_, [id('COUNT'), p('('), id(X), p('.'), id(C), id('FOR'), id(X), id('IN'), id(T)|After], Ts),
+    inside_parentheses(After, 0, Tests),
+    nb_getval(ir_declared, Tables), memberchk(T-_, Tables),
+    ( Tests = [] ; Tests = [p('[')|_], last(Tests, p(']')) ),
+    !,
+    joined_text([id('COUNT'), p('('), id(T)|Tests], Count0), atom_concat(Count0, ')', Count).
 statement_mistake(Ts, "~w is a number, not a condition: compare it, as in ~w = 1", [Shown, Shown]) :-
     number_as_condition(Ts, Number),
     !,
@@ -1551,6 +1611,20 @@ in_domain_of(Ts, Shown, Count) :-
     format(atom(Shown), "COUNT(~w[~w~w = ~w])", [Table, Tests, Column, X]),
     !.
 
+% COUNT(x FOR x IN t[...]), COUNT(x[...] FOR x IN t) or COUNT(x IN t[...]), with the COUNT(t[...]) that says it.
+rows_counted(Ts, Count) :-
+    append(_, [id('COUNT'), p('('), id(X)|After], Ts),
+    \+ keyword(X),
+    inside_parentheses(After, 0, Inner),
+    (   Inner = [id('FOR'), id(X), id('IN'), id(T)|Tests]
+    ;   Inner = [id('IN'), id(T)|Tests], Tests = [_|_]
+    ;   append(Tests, [id('FOR'), id(X), id('IN'), id(T)], Inner), Tests = [_|_]
+    ),
+    ( Tests == [] ; Tests = [p('[')|_], last(Tests, p(']')) ),
+    nb_getval(ir_declared, Tables), memberchk(T-_, Tables),
+    !,
+    joined_text([id('COUNT'), p('('), id(T)|Tests], Count0), atom_concat(Count0, ')', Count).
+
 % The name of a loop comes next, after these tokens: after FOR, FOREACH, or a comma between the loops of one.
 loop_name_next(Before, Loop) :-
     last(Before, Last),
@@ -1726,20 +1800,24 @@ expression_rest(E, E) --> [].
 term(E) --> factor(E0), term_rest(E0, E).
 
 term_rest(E0, E) --> [p('*')], !, factor(E1), term_rest(op('*', E0, E1), E).
-term_rest(E0, E) --> [p('%')], !, factor(E1), term_rest(op(mod, E0, E1), E).     % 0..E1 - 1: divisor/5
+term_rest(E0, E) --> [p('%')], !, factor(E1), term_rest(op(mod, E0, E1), E).     % 0..E1 - 1: known_right/2
+term_rest(E0, E) --> [p('//')], !, factor(E1), term_rest(op(div, E0, E1), E).    % rounded down
 term_rest(E, E) --> [].
 
-factor(int(I)) --> [int(I)], !.
+% a ^ n comes before a minus: -2 ^ 2 is -4.
 factor(neg(E)) --> [p('-')], !, factor(E).
-factor(abs(E)) --> [id('ABS')], !, [p('(')], argument(E), [p(')')].
-factor(A) --> aggregate(A), !.
-factor(E) --> [p('(')], choice(E), !, [p(')')].
-factor(E) --> [p('(')], expression(E), [p(')')], !.
-factor(truth(C)) --> [p('(')], condition(C), [p(')')], !.       % a condition as a number, 1 or 0
-factor(E) --> [id(Table), p('[')], { \+ keyword(Table) }, !, tests(Tests), [p(']')],
+factor(E) --> primary(E0), ( [p('^')] -> factor(E1), { E = op(^, E0, E1) } ; { E = E0 } ).
+
+primary(int(I)) --> [int(I)], !.
+primary(abs(E)) --> [id('ABS')], !, [p('(')], argument(E), [p(')')].
+primary(A) --> aggregate(A), !.
+primary(E) --> [p('(')], choice(E), !, [p(')')].
+primary(E) --> [p('(')], expression(E), [p(')')], !.
+primary(truth(C)) --> [p('(')], condition(C), [p(')')], !.       % a condition as a number, 1 or 0
+primary(E) --> [id(Table), p('[')], { \+ keyword(Table) }, !, tests(Tests), [p(']')],
     ( [p('.'), id(Column)] -> { E = get(sel(Table, Tests), Column) } ; { E = sel(Table, Tests) } ).
-factor(column(Alias, Column)) --> [id(Alias), p('.'), id(Column)], !.
-factor(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
+primary(column(Alias, Column)) --> [id(Alias), p('.'), id(Column)], !.
+primary(name(Name)) --> [id(Name)], { \+ keyword(Name) }.
 
 % IF c THEN a ELSE b: a when c holds, else b. Always in parentheses, its own or a function's, so that
 % it is clear where b ends.
@@ -2391,9 +2469,10 @@ desugar_expr(neg(A), N, Ctx, Scope, P, neg(A1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P, A1).
 desugar_expr(abs(A), N, Ctx, Scope, P, abs(A1)) :- !,
     desugar_expr(A, N, Ctx, Scope, P, A1).
-desugar_expr(op(mod, A, B), N, Ctx, Scope, P0-P, op(mod, A1, B1)) :- !,
+desugar_expr(op(Op, A, B), N, Ctx, Scope, P0-P, op(Op, A1, B1)) :-
+    known_right(Op, _), !,
     desugar_expr(A, N, Ctx, Scope, P0-P1, A1),
-    (   known_divisor(B, N, Ctx, Scope, I) -> positive(I, N), P = P1, B1 = int(I)
+    (   fixed_number(B, N, Ctx, Scope, I) -> positive(Op, I, N), P = P1, B1 = int(I)
     ;   desugar_expr(B, N, Ctx, Scope, P1-P, B1)
     ).
 desugar_expr(op(Op, A, B), N, Ctx, Scope, P0-P, op(Op, A1, B1)) :- !,
@@ -2425,32 +2504,48 @@ desugar_expr(short(F, Args), N, Ctx, Scope, P, E) :- !,
 desugar_expr(comp(F, E, Bindings), N, Ctx, Scope, P, A) :-
     desugar_comp(F, E, Bindings, N, Ctx, Scope, P, A).
 
-% known_divisor(+E, ..., -I): E, after a %, is one number for the whole model, as an end of a range is:
+% known_right(?Op, ?Sign): what follows Sign is known before the search and positive: x % 0 and x // 0 are nothing, a
+% negative divisor would give negative remainders, and x ^ -1 is no whole number.
+known_right(mod, '%').
+known_right(div, '//').
+known_right(^, '^').
+
+% fixed_number(+E, ..., -I): E, after a %, a // or a ^, is one number for the whole model, as an end of a range is:
 % COUNT(stops), MAX(t.Col), n - 1.
-known_divisor(int(I), _, _, _, I) :- !.
-known_divisor(E, N, Ctx, Scope, I) :-
+fixed_number(int(I), _, _, _, I) :- !.
+fixed_number(E, N, Ctx, Scope, I) :-
     E \= name(_),
     findall(X, member(_-X, Scope), Names),
     catch(known_bounds(bounds(E, E), Names, N, Ctx, range(I, I)), ir_error(_, _), fail).
 
-positive(I, N) :-
-    ( I > 0 -> true ; error(N, "after %, the number to divide by must be positive, and this is ~w", [I]) ).
+% positive(+Op, +I, +N): I may follow Op; so may any number an operator without that need.
+positive(Op, I, N) :-
+    (   ( \+ known_right(Op, _) ; I > 0 )
+    ->  true
+    ;   Op == (^)
+    ->  error(N, "after ^, the power must be 1 or more, and this is ~w", [I])
+    ;   known_right(Op, Sign),
+        error(N, "after ~w, the number to divide by must be positive, and this is ~w", [Sign, I])
+    ).
 
-% divisor(+E, +N, +Ctx, +Env): E, after a %, is known before the search and positive, whatever its row
-% or loop: x % 0 is nothing, and a negative one would give negative remainders.
-divisor(E, N, Ctx, Env) :-
-    (   E = int(I)
-    ->  positive(I, N)
+% right_side(+Op, +E, +N, +Ctx, +Env): if Op needs it (known_right/2), E is known before the search and positive,
+% whatever its row or loop.
+right_side(Op, E, N, Ctx, Env) :-
+    (   \+ known_right(Op, _)
+    ->  true
+    ;   E = int(I)
+    ->  positive(Op, I, N)
     ;   E = name(X), memberchk(loop(X, _, given(Values)), Env), is_list(Values)
-    ->  forall(member(V, Values), ( integer(V) -> positive(V, N) ; true ))
+    ->  forall(member(V, Values), ( integer(V) -> positive(Op, V, N) ; true ))
     ;   E = name(X), \+ memberchk(loop(X, _, _), Env), \+ memberchk(alias(X, _, _, _), Env)
     ->  not_in_scope(X, N, Ctx)
     ;   E = column(Alias, Column), alias_column(Alias, Column, N, Ctx, Env, _, given)
     ->  alias_columns(Alias, Env, Ctx, Columns),
         memberchk(col(Column, _, Domain), Columns),
-        ( Domain = range(L, _) -> positive(L, N) ; Domain = values(Vs), forall(( member(V, Vs), integer(V) ), positive(V, N)) )
-    ;   error(N, "after %, write a number, a GLOBAL, a loop variable or a KNOWN column of a row (r.Col): what to divide \c
-                  by must be known before the solver starts, and positive", [])
+        ( Domain = range(L, _) -> positive(Op, L, N) ; Domain = values(Vs), forall(( member(V, Vs), integer(V) ), positive(Op, V, N)) )
+    ;   known_right(Op, Sign), ( Op == (^) -> What = "the power" ; What = "what to divide by" ),
+        error(N, "after ~w, write a number, a GLOBAL, a loop variable or a KNOWN column of a row (r.Col): ~s \c
+                  must be known before the solver starts, and positive", [Sign, What])
     ).
 
 desugar_branch(E, N, Ctx, Scope, E1) :-
@@ -2702,7 +2797,7 @@ cond_text(_, '...').
 expr_text(int(I), I) :- !.
 expr_text(name(N), N) :- !.
 expr_text(column(A, C), T) :- !, format(atom(T), "~w.~w", [A, C]).
-expr_text(op(mod, A, B), T) :- !, expr_text(A, TA), expr_text(B, TB), format(atom(T), "~w % ~w", [TA, TB]).
+expr_text(op(Op, A, B), T) :- known_right(Op, Sign), !, expr_text(A, TA), expr_text(B, TB), format(atom(T), "~w ~w ~w", [TA, Sign, TB]).
 expr_text(op(Op, A, B), T) :- !, expr_text(A, TA), expr_text(B, TB), format(atom(T), "~w ~w ~w", [TA, Op, TB]).
 expr_text(abs(A), T) :- !, expr_text(A, TA), format(atom(T), "ABS(~w)", [TA]).
 expr_text(get(sel(Table, Tests), C), T) :- !, lookup_text(Table, Tests, L), format(atom(T), "~w.~w", [L, C]).
@@ -3221,7 +3316,7 @@ range_end(Var, N, Ctx, Env, extreme(F, Es), T) :- !,
     maplist(range_end(Var, N, Ctx, Env), Es, [T0|Ts]),
     foldl(extreme_of(F), Ts, T0, T).
 range_end(Var, N, Ctx, Env, op(Op, A, B), T) :-
-    Op \== mod, !,
+    \+ known_right(Op, _), !,
     range_end(Var, N, Ctx, Env, A, TA), range_end(Var, N, Ctx, Env, B, TB),
     T =.. [Op, TA, TB].
 range_end(Var, N, Ctx, Env, E, T) :-
@@ -3249,7 +3344,7 @@ row_bound(abs(A), Item, N, Sets, Tables, V) :- !,
 row_bound(op(Op, A, B), Item, N, Sets, Tables, V) :- !,
     row_bound_number(A, Item, N, Sets, Tables, VA),
     row_bound_number(B, Item, N, Sets, Tables, VB),
-    ( Op == mod -> positive(VB, N) ; true ),
+    positive(Op, VB, N),
     G =.. [Op, VA, VB], V is G.
 row_bound(column(Var, C), Var0-Names-Row, N, _, _, V) :-
     Var == Var0, !,
@@ -3310,7 +3405,7 @@ row_bound(comp(F, E, [Var-Source]), none, N, Sets, Tables, V) :-
     bound_total(F, Xs, T, N, V).
 row_bound(_, _, N, _, _, _) :-
     error(N, "an end of a range is a number, a GLOBAL one, or MAX, MIN, SUM or COUNT of a table's known columns, \c
-              with + - * % between them", []).
+              with + - * // % ^ between them", []).
 
 row_bound_number(E, Item, N, Sets, Tables, V) :-
     row_bound(E, Item, N, Sets, Tables, V),
@@ -3631,7 +3726,7 @@ source_tuples(Sets, Before, Width, N, rows(Es, Table, Tests), Tuples, Tail) :-
     ),
     append(Found, Tail, Tuples).
 
-% An expression of a source row's columns: a column's name, a value, or + - * % of numbers.
+% An expression of a source row's columns: a column's name, a value, or + - * // % ^ of numbers.
 row_value(Names, Row, N, E, V) :-
     (   E = int(V)
     ->  true
@@ -3642,15 +3737,15 @@ row_value(Names, Row, N, E, V) :-
     ;   E = op(Op, A, B)
     ->  row_number(Names, Row, N, A, VA),
         row_number(Names, Row, N, B, VB),
-        ( Op == mod -> positive(VB, N) ; true ),
+        positive(Op, VB, N),
         Goal =.. [Op, VA, VB],
         V is Goal
-    ;   error(N, "ROWS (...) takes the source table's columns, values, and + - * % of numbers", [])
+    ;   error(N, "ROWS (...) takes the source table's columns, values, and + - * // % ^ of numbers", [])
     ).
 
 row_number(Names, Row, N, E, V) :-
     row_value(Names, Row, N, E, V),
-    (   integer(V) -> true ; error(N, "ROWS (...): ~w is a name, not a number: + - * % need numbers", [V]) ).
+    (   integer(V) -> true ; error(N, "ROWS (...): ~w is a name, not a number: + - * // % ^ need numbers", [V]) ).
 
 % A test in ROWS ... OF t[tests], on a source row.
 row_passes(cond(C), Names, Row, N, Sets) :- !,
@@ -3739,7 +3834,7 @@ known_value(neg(A), K, V) :- !, known_number(A, K, VA), V is -VA.
 known_value(abs(A), K, V) :- !, known_number(A, K, VA), V is abs(VA).
 known_value(op(Op, A, B), K, V) :- !,
     known_number(A, K, VA), known_number(B, K, VB),
-    ( Op == mod -> arg(3, K, N), positive(VB, N) ; true ),
+    arg(3, K, N), positive(Op, VB, N),
     G =.. [Op, VA, VB], V is G.
 known_value(_, known(_, _, N, _, _, _), _) :- only_known(N).
 
@@ -3748,7 +3843,7 @@ known_number(E, K, V) :-
     ( integer(V) -> true ; arg(3, K, N), error(N, "~w is a name, not a number", [V]) ).
 
 only_known(N) :-
-    error(N, "the brackets in DOMAIN, in ROWS and in the ends of a range take the table's own columns, values, + - * % and \c
+    error(N, "the brackets in DOMAIN, in ROWS and in the ends of a range take the table's own columns, values, + - * // % ^ and \c
               ABS, not other rows, IF or aggregates", []).
 
 % A TABLE: its columns, the row/1 clause that generates its rows, and its columns/1 fact
@@ -3889,7 +3984,9 @@ unique_columns([col(Name, Kind, Domain)|Cols], Seen, Unique) :-
         unique_columns(Cols, [Name|Seen], Rest)
     ).
 
-column_cols(given(_, [Name], Domain), [col(Name, given, Domain)|Tail], Tail).
+column_cols(given(_, [Name], Domain), [col(Name, given, Domain)|Tail], Tail) :-
+    Domain \= tuples(_),                                   % KNOWN (Name) IN ((a), (b)): below
+    !.
 column_cols(given(N, Names, tuples(Tuples)), Columns, Tail) :-
     length(Names, Width),
     (   member(T, Tuples), \+ length(T, Width)
@@ -4591,7 +4688,7 @@ given_value(column(Alias, Column), N, Ctx, Env, Term, Values) :-
                   when it is ..., write MUSTBE requirement WHENEVER ...", [Column, Column, Column])
     ).
 given_value(op(Op, A, B), N, Ctx, Env, Term, any) :-
-    ( Op == mod -> divisor(B, N, Ctx, Env) ; true ),
+    right_side(Op, B, N, Ctx, Env),
     given_number(A, N, Ctx, Env, TA),
     given_number(B, N, Ctx, Env, TB),
     Term =.. [Op, TA, TB].
@@ -4627,7 +4724,7 @@ not_names(E, N, Ctx, Env) :-
     ;   true
     ).
 
-% An operand of + - * %: a name can't be one.
+% An operand of + - * // % ^: a name can't be one.
 given_number(E, N, Ctx, Env, Term) :-
     not_names(E, N, Ctx, Env),
     given_value(E, N, Ctx, Env, Term, Values),
@@ -4635,11 +4732,11 @@ given_number(E, N, Ctx, Env, Term) :-
         alias_columns(Alias, Env, Ctx, Columns),
         memberchk(col(Column, _, values(Vs)), Columns),
         \+ maplist(integer, Vs)
-    ->  error(N, "~w.~w is a name, not a number: + - * % need numbers (to relate rows in order, \c
+    ->  error(N, "~w.~w is a name, not a number: + - * // % ^ need numbers (to relate rows in order, \c
                   give the table a numbered column, as in (Shift, Day) IN ((MonD, 1), ...))",
               [Alias, Column])
     ;   Values = [V], atom(V)
-    ->  error(N, "~w is a name, not a number: + - * % need numbers", [V])
+    ->  error(N, "~w is a name, not a number: + - * // % ^ need numbers", [V])
     ;   true
     ).
 alias_column(Alias, Column, N, Ctx, Env, Term, Kind) :-
@@ -5102,7 +5199,7 @@ fd_expression(column(Alias, Column), N, Ctx, _, Env, [], Term) :-
     ;   true
     ).
 fd_expression(op(Op, A, B), N, Ctx, Rows, Env, Pre, Term) :-
-    ( Op == mod -> divisor(B, N, Ctx, Env) ; true ),
+    right_side(Op, B, N, Ctx, Env),
     fd_expression(A, N, Ctx, Rows, Env, PA, TA),
     fd_expression(B, N, Ctx, Rows, Env, PB, TB),
     append(PA, PB, Pre),

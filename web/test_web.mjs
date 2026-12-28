@@ -1,14 +1,14 @@
 // node --test web/
 import test from "node:test";
 import assert from "node:assert/strict";
-import { merge, splitBlocks, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges } from "./static/draft.mjs";
+import { merge, splitBlocks, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, corrections, lineChanges } from "./static/draft.mjs";
 import { render } from "./static/markdown.mjs";
 import { shapeTest } from "./static/testing.mjs";
 import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
-import { llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
+import { copiesText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
@@ -359,6 +359,24 @@ test("the second look keeps a model found right, or sent back as it was", async 
     assert.ok(saysRight("**RIGHT**.") && !saysRight("RIGHT, but the day is missing"));
 });
 
+test("rows that are copies of others are told as a fact, on the page and to the assistant", async () => {
+    const t = { name: "bins", columns: ["Bin", "Capacity", "Used"], unknown: ["Used"], count: 25, copies: 20 };
+    const plain = { ...t, name: "items", copies: 0 };
+    const note = copiesText([plain, t]);
+    assert.match(note, /^bins has 25 rows, and 20 are copies of others \(the same Bin and Capacity\)\. .*KNOWN \(Bin, Capacity\) IN \(\(value, value\), \.\.\.\)\.$/);
+    assert.equal(copiesText([plain]), "");
+    assert.equal(copiesText(undefined), "");
+    assert.match(copiesText([{ ...t, name: null, count: 3, copies: 1 }]), /^The table has 3 rows, and 1 is a copy of another/);
+    const answer = { status: "sat", objective: null, answer_tables: ["items"], tables: [{ ...t, rows: Array(25).fill([1, 100, 0]) }] };
+    assert.ok(resultText({ status: "ok", tables: [plain, t], answer }).includes(note));
+    const tested = shapeTest({ status: "ok", tables: [t], rules_out: null, answer }, [{ kind: "TABLE", label: null }]);
+    assert.ok(testText(tested).includes(note));
+    assert.ok(testText(shapeTest({ status: "ok", tables: [t], answer: { status: "unsat", conflict: [] } }, [{ kind: "TABLE", label: null }])).includes(note));
+    const said = [];
+    await secondLook("TABLE t\n  KNOWN A IN 1..2\n", async (m) => { said.push(m); return { content: "RIGHT" }; }, null, null, note);
+    assert.deepEqual(said, [`${note}\n\n${LOOK}`]);
+});
+
 test("the second look gives the corrected model, with the request, whole or a few blocks", async () => {
     const whole = await looked([fenced(`${TABLE}\nCONSTRAINT Two\n  MUSTBE 2 = 2\n`)]);
     assert.equal(whole.outcome, "corrected");
@@ -379,6 +397,28 @@ test("a correction that does not read gets its errors, twice; then the model sta
     assert.deepEqual([never.outcome, never.said.length], ["unread", 3]);
     assert.equal((await looked([{ content: fenced(TABLE), stopped: true }])).outcome, "stopped");
     assert.match(unread("no table", ""), /no table/);
+});
+
+test("only what the assistant proposes is corrected, and it is told", async () => {
+    const model = `${TABLE}\nCONSTRAINT mine\n  MUSTBE 1 == 1\n`;
+    const proposed = `${model}\nCONSTRAINT new\n  FOREACH a IN x\n    FOREACH b IN y\n  MUSTBE a = b\n`;
+    const fixed = proposed.replace("x\n    FOREACH b", "x,\n    b");
+    const { text, lines } = corrections(model, proposed, fixed);
+    assert.equal(text, fixed);
+    assert.deepEqual(lines, [{ line: proposed.split("\n").findIndex((l) => l.includes("a IN x")) + 1,
+                               old: "FOREACH a IN x\n  FOREACH b IN y", new: "FOREACH a IN x,\n  b IN y" }]);
+    assert.equal(corrections(model, proposed, fixed.replace("==", "=")), null);        // the user's own block
+    assert.equal(corrections(model, proposed, undefined), null);
+    assert.deepEqual(lineChanges("a\nb\nc", "a\nB\nB2\nc\nd"), [{ line: 2, old: "b", new: "B\nB2" }, { line: 4, old: "", new: "d" }]);
+    // told with the next message, also if the proposal was kept; and in the messages that the page sends
+    const told = llmMessages({ messages: [{ role: "user", content: "go" }, { role: "assistant", content: "...", proposal: {}, corrections: lines, applied: true },
+                                          { role: "user", content: "next" }] }, "L").at(-1).content;
+    assert.match(told, /corrected[^]*FOREACH a IN x\n {6}FOREACH b IN y\nis now\n {4}FOREACH a IN x,\n {6}b IN y\n\nnext$/);
+    const said = [], good = `${TABLE}\nCONSTRAINT Good\n  MUSTBE 2 = 2\n`;
+    const look = await secondLook(TABLE, async (content) => { said.push(content); return { content: fenced(good.replace("2 = 2", "2 == 2")) }; },
+                                  async (t) => ({ status: "ok", text: t.replace("==", "="), corrections: [{ line: 1, old: "==", new: "=" }] }), lines);
+    assert.ok(said[0].startsWith("Some lines you wrote") && said[0].endsWith(LOOK));
+    assert.ok(look.text.includes("2 = 2") && look.corrections.length === 1);
 });
 
 test("the LLM gets the second look as it is, and later the test of the proposal that stays", () => {

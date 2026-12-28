@@ -30,7 +30,7 @@ export function shapeTest(raw, blocks) {
     if (answer.status === "unsat") out.conflict = answer.conflict || [];
     if (["TABLE", "GLOBAL", "ANSWER"].some((k) => kinds.has(k)))
         out.tables = answer.tables?.length ? answer.tables.map(tableSummary)
-            : raw.tables.map(({ name, columns, unknown }) => ({ name, columns, unknown }));
+            : raw.tables.map(({ name, columns, unknown, count, copies }) => ({ name, columns, unknown, ...(copies ? { count, copies } : {}) }));
     const solvedFor = (b) => (b.kind === "CONSTRAINT" ? !raw.left_out?.includes(b.label)
         : b.kind !== "OBJECTIVE" || !raw.objective_text || (raw.goals ?? [raw.objective_text]).includes(b.label));
     const unused = blocks.filter((b) => b.label && !solvedFor(b)).map((b) => b.label);
@@ -49,5 +49,5 @@ export function shapeTest(raw, blocks) {
 export function tableSummary(t) {
     const unknown = new Set(t.unknown);
     const rows = t.rows.map((r) => r.map((v, i) => (unknown.has(t.columns[i]) ? "?" : v)));
-    return { name: t.name, columns: t.columns, unknown: t.unknown, count: rows.length, sample: rows.slice(0, SAMPLE) };
+    return { name: t.name, columns: t.columns, unknown: t.unknown, count: rows.length, sample: rows.slice(0, SAMPLE), ...(t.copies ? { copies: t.copies } : {}) };
 }

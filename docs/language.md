@@ -98,7 +98,8 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, a vector or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
 | `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
-| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
+| `    KNOWN A IN DOMAIN(t.Col)` and, on a line of its own, `KNOWN B IN DOMAIN(u.Col2)` | a row for every pair of a thing of the table `t` and a thing of the table `u` |
+| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once; `ROWS` takes the rows of one table, never the pairs of two (the line above) |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
 | `    UNKNOWN Col IN 0..MAX(t.Col2)` | any range `a..b` may take its ends from `GLOBAL` numbers (`1..days`, `1..days - 1`) or from known columns of another table, with `MAX`, `MIN`, `SUM`, `COUNT`; in a condition and in brackets, also from a row (`cells[X IN c.X - 1..c.X + 1]`) |
 | `    UNKNOWN Col IN (Van1, Van2, Van3)` | a name the solver determines; compare it with `=`, `<>` or `IN` |
@@ -195,7 +196,7 @@ TABLE transport
     UNKNOWN Amount IN 0..MAX(zones.Demand)
 ```
 
-An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - * %` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
+An end of a range is a number, a `GLOBAL` number, or one number of another table's `KNOWN` columns: `MAX`, `MIN`, `SUM` or `COUNT`, or the column of one row, `limits[Name = Oven].Size`; `MAX`, `MIN` or `SUM` of a `GLOBAL` list of numbers; also with `+ - * // % ^` between them. It works wherever a range does: `KNOWN Stop IN 1..COUNT(shops)`, `FOREACH d IN 1..days - 1`. They are computed before the search, so they can't use an `UNKNOWN` column.
 
 In a condition and in brackets, an end may also be a value of a row or a loop: `r.Day IN r.From..r.To`, and the cells around `c`, `cells[X IN c.X - 1..c.X + 1, Y IN c.Y - 1..c.Y + 1]`. There a range is short for two comparisons.
 
@@ -318,7 +319,7 @@ Then "hire as few trucks as possible" is `MINIMIZE SUM(trucks.Hired)`.
 | `MUSTBE cond WHENEVER cond2` | the requirement `cond`, only when `cond2` holds: a condition on chosen values; one `WHENEVER`, at the end |
 | `MINIMIZE e`, `MAXIMIZE e` | the goal; last statement of the `OBJECTIVE` |
 
-A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and [`n % m`](#remainders-odd-even-every-third-round-a-circle), the remainder of a division, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is [`(IF c THEN a ELSE b)`](#a-number-that-depends-on-a-condition). `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
+A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, [`n % m`](#remainders-odd-even-every-third-round-a-circle), the remainder of a division, [`n // m`](#whole-divisions-and-powers), the division rounded down, and `a ^ n`, a power, on numbers. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is [`(IF c THEN a ELSE b)`](#a-number-that-depends-on-a-condition). `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
 How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`, `>= n` for at least, `<= n` for at most. None of them has it: `COUNT(t[..., Col = v]) = 0`. All of them have it: none has another, `COUNT(t[..., Col <> v]) = 0`. A chosen column always goes in the brackets with its value, `COUNT(rota[Shift = s, Works = 1])`: without it, `COUNT(rota[Shift = s])` is how many rows there are, chosen or not. `COUNT(...) <= 1` over two rows allows neither or either one, and forbids only both.
 
@@ -418,7 +419,21 @@ MUSTBE seats[Seat = s.Seat % 8 + 1].Team <> s.Team                   # the next 
 MUSTBE seats[Seat = (s.Seat + 1) % 8].Team <> s.Team                 # the same, numbered from 0
 ```
 
-`m` is known and positive: a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, or one number of a table, `COUNT(seats)`. The result goes from 0 to `m - 1`, also for a negative `n`: `-1 % 8` is 7, so `(s.Seat - 1) % 8` is the seat before, numbered from 0. (Some languages, MiniZinc among them, give -1.) `%` is read like `*`, before `+` and `-`. There is no division.
+`m` is known and positive: a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, or one number of a table, `COUNT(seats)`. The result goes from 0 to `m - 1`, also for a negative `n`: `-1 % 8` is 7, so `(s.Seat - 1) % 8` is the seat before, numbered from 0. (Some languages, MiniZinc among them, give -1.) `%` is read like `*`, before `+` and `-`.
+
+### Whole divisions and powers
+
+`n // m` is how many times `m` goes into `n`, rounded down, and `a ^ n` is `a` multiplied by itself `n` times:
+
+```
+MUSTBE boxes.Full = SUM(orders.Items) // 12                          # full boxes of 12
+MUSTBE (s.Seat - 1) // 4 + 1 = s.Row                                 # seats 1 to 4 are in row 1, 5 to 8 in row 2
+MINIMIZE SUM(team[Side = left].Weight) ^ 2 + SUM(team[Side = right].Weight) ^ 2
+```
+
+What follows `//` or `^` is known and positive, as for `%`: a number, a `GLOBAL`, a loop variable, a `KNOWN` column of a row, or one number of a table. `//` rounds down also below 0, `-7 // 3` is -3, so that `n` is always `m * (n // m) + n % m`. (Prolog's `//` and MiniZinc's `div` give -2.) `//` is read like `*` and `%`; `^` comes before them, and before a minus: `-2 ^ 2` is -4. The ends of a range may use both: `1..days // 7`.
+
+There is no `/`. In a comparison, `x / 2 <= 20` usually means half of `x`, fractions included: write `x <= 40`. `x // 2 <= 20` lets 41 pass, as 41 // 2 is 20.
 
 ### A number that depends on a condition
 
@@ -822,7 +837,7 @@ Aggregates go over the rows of a lookup or over values: a `DOMAIN`, a list (`(Sm
 | `cells[(X, Y) <> (c.X, c.Y)]` | `cells[X <> c.X OR Y <> c.Y]`: one value at a time |
 | `parcels.Kg <= 30`, for each parcel | `FOREACH p IN parcels`, `MUSTBE p.Kg <= 30` |
 | `a => b`, `a -> b`, `IF a THEN MUSTBE b` | `MUSTBE b WHENEVER a` |
-| `0.5 * x <= 20`, `x / 2 <= 20` | `x <= 40`; there are no decimals and no division (but `x % 2` is the remainder) |
+| `0.5 * x <= 20`, `x / 2 <= 20` | `x <= 40`; there are no decimals and no `/`. `x // 2 <= 20` is not the same: it is rounded down, so it lets 41 pass |
 | `areas[Sites = A]`, `areas[Sites IN A]` | a list goes after `IN`: `COUNT(A IN x.Sites FOR x IN areas)` |
 | `SUM(e FOR x in t)` | `SUM(e FOR x IN t)`: keywords are in capitals |
 | an `UNKNOWN` for a total, or for what is used, and no `MUSTBE` that ties it | the expression itself, or a `MUSTBE ... =` for every row |
@@ -849,4 +864,4 @@ Aggregates go over the rows of a lookup or over values: a `DOMAIN`, a list (`(Sm
 
 ## Spelling
 
-Keywords are upper case only. A keyword in another case is an error naming the keyword where the keyword belongs: `in`, `For`, `and`… anywhere; `Constraint`, `Foreach`, `Known`… first on a line; `count(`, `Sum(`, `abs(`… before a parenthesis. Elsewhere such a word is a name: a column `Count`, a guard `Max`, a `Table` to pack. `!=` is read as `<>`. Numbers are whole, with no division: scale a comparison instead (`0.5 * x <= 20` is `5 * x <= 200`). Names are one word (`Facility1`, not `Facility 1`), and every test in brackets names its column (`t[Facility = x.Source]`, not `t[x.Source]`); each of these mistakes has its own error message. Line breaks and indentation don't matter. `COUNT(x IN ...)` and `SUM(x IN ...)` without `FOR` are errors that say what to write.
+Keywords are upper case only. A keyword in another case is an error naming the keyword where the keyword belongs: `in`, `For`, `and`… anywhere; `Constraint`, `Foreach`, `Known`… first on a line; `count(`, `Sum(`, `abs(`… before a parenthesis. Elsewhere such a word is a name: a column `Count`, a guard `Max`, a `Table` to pack. `!=` is read as `<>`. Numbers are whole, with no decimals and no `/`: scale a comparison instead (`0.5 * x <= 20` is `5 * x <= 200`). Names are one word (`Facility1`, not `Facility 1`), and every test in brackets names its column (`t[Facility = x.Source]`, not `t[x.Source]`); each of these mistakes has its own error message. Line breaks and indentation don't matter. `COUNT(x IN ...)` and `SUM(x IN ...)` without `FOR` are errors that say what to write.

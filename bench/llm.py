@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 HOST = "http://127.0.0.1:11434"
-NUM_CTX = 16384
+NUM_CTX = 32768
 
 
 def traits(model):

@@ -293,6 +293,8 @@ class Block:
             return reduce(mul, [x[0]] * x[1])
         if f == "mod":                      # from 0 to the divisor - 1, whichever way the solver rounds
             return (x[0] % x[1] + x[1]) % x[1]
+        if f == "div":                      # rounded down: what is divided is a multiple, so no solver rounds it
+            return (x[0] - (x[0] % x[1] + x[1]) % x[1]) // x[1]
         if f == "abs":
             return cp.abs(x[0])
         if f == "max":

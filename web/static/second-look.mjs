@@ -3,6 +3,7 @@
 // (gemma4:12b) this corrected about half of the wrong ones and very few right ones were spoilt;
 // showing the plan with the question made no clear difference, so it isn't shown. Pure: no DOM.
 import { applied, blockAt, compare, isModel, proposalOf } from "./draft.mjs";
+import { correctedText } from "./prompts.mjs";
 import { render } from "./markdown.mjs";
 
 export const LOOK = "Your model runs. Does this do what the request asks? Go through the request sentence by sentence, and check that nothing is missing, or stated wrongly. If the model is right, reply with only the word RIGHT. If not, say in a sentence what is wrong, and send the whole corrected model in one ``` code block.";
@@ -24,13 +25,14 @@ export const saysRight = (content) => /^\W*right\W*$/i.test(content);
 
 // model: the proposed model's text. say(content, kind) sends a message (kind "look" or "fix") and
 // gives the assistant's reply, {content, stopped, error}; test(text) gives a model's test, whose
-// status is "ok" if it reads. Gives {outcome}:
+// status is "ok" if it reads, with the text it is of, if that had to be corrected first, and corrections,
+// the lines (draft.mjs). corrections: those of model; note: what its test says of its tables (copiesText). Gives {outcome}:
 //   "kept"       nothing to correct
-//   "corrected"  another model, which reads: with its text, its test and the reply it is in
+//   "corrected"  another model, which reads: with its text, its test, its corrections and the reply it is in
 //   "unread"     its corrections don't read: the model stays as it was
 //   "stopped"    stopped, or the assistant didn't answer: the same
-export async function secondLook(model, say, test) {
-    let message = LOOK;
+export async function secondLook(model, say, test, corrections = null, note = "") {
+    let message = correctedText(corrections) + (note && `${note}\n\n`) + LOOK;
     for (let i = 0; i < REPLIES; i++) {
         const reply = await say(message, i ? "fix" : "look");
         if (reply.stopped || reply.error) return { outcome: "stopped" };
@@ -40,8 +42,9 @@ export async function secondLook(model, say, test) {
         const text = applied(model, change);
         const t = await test(text);
         if (!t) return { outcome: "stopped" };
-        if (t.status === "ok") return { outcome: "corrected", text, test: t, reply };
-        message = unread(t.error, text);
+        const now = t.text ?? text;
+        if (t.status === "ok") return { outcome: "corrected", text: now, test: t, reply, corrections: t.corrections };
+        message = correctedText(t.corrections) + unread(t.error, now);
     }
     return { outcome: "unread" };
 }

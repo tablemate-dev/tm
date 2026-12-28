@@ -4,12 +4,12 @@
 // Models are saved as files; all outside calls go through api.mjs; draft.mjs merges blocks.
 
 import { llm, solver, judge, store, loadConfig } from "./api.mjs";
-import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode } from "./draft.mjs";
+import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode, corrections } from "./draft.mjs";
 import { render, escape } from "./markdown.mjs";
 import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
-import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText } from "./prompts.mjs";
+import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
 import { showAbout, llmLine } from "./about.mjs";
@@ -426,6 +426,8 @@ function resultCard(run) {
     const r = run.result, a = r.answer;
     const card = document.createElement("div");
     const leftOut = r.left_out?.length ? `<div>left out: ${r.left_out.map(escape).join(", ")}</div>` : "";
+    const copies = copiesText(r.tables);
+    const note = copies && `<div class="note">${escape(copies)}</div>`;
     const kind = r.status !== "ok" ? "error" : a?.status || "ok";
     card.className = `card ${kind}`;
     const stale = run.draft !== file.draft ? '<span class="muted"> · the model has changed since</span>' : "";
@@ -446,17 +448,17 @@ function resultCard(run) {
         const more = others.length
             ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(tableHtml).join("")}</details>`
             : "";
-        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${leftOut}${scope}` + answer.map(tableHtml).join("") + more;
+        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${leftOut}${note}${scope}` + answer.map(tableHtml).join("") + more;
     } else if (a.status === "unsat") {
         card.innerHTML = (a.conflict.length
             ? `<h3>No plan: these requirements can't hold together${stale}</h3><ul>${a.conflict.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>` +
               '<div class="muted">That is right if the request has no plan; otherwise one of them forbids too much.</div>'
-            : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`) + leftOut;
+            : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`) + leftOut + note;
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
         const settled = settledText(r);
         card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>${settled && `<div>${escape(settled)}</div>`}` +
-            `<div class="muted">${settled ? "There are plans, but the best one isn't known" : "This says nothing about whether there is a plan"}: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}`;
+            `<div class="muted">${settled ? "There are plans, but the best one isn't known" : "This says nothing about whether there is a plan"}: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}${note}`;
     }
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
@@ -611,12 +613,19 @@ function proposalCard(m) {
         : b.status === "renamed" ? `<li class="changed">renames ${escape(b.from)} to ${escape(b.key)}</li>`
         : b.status === "removed" ? `<li class="removed">removes ${escape(b.key)}</li>`
         : `<li>${escape(b.key)}</li>`;
-    card.innerHTML = `<h4>Proposal${!p.whole ? "" : tablesOnly(p.text) ? " · the tables" : " · the whole model"}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
+    card.innerHTML = `<h4>Proposal${!p.whole ? "" : p.blocksOnly ? "" : tablesOnly(p.text) ? " · the tables" : " · the whole model"}${state}</h4><ul>${p.blocks.map(what).join("")}</ul>` +
                      (reviewing ? '<div class="muted">In the editor: Keep or Discard each change (in red the model\'s lines, in green the proposed ones), or all of them here.</div>' : "");
     const shown = (p.shown ?? p.text).trim();
     if (!reviewing && shown) {
         const details = document.createElement("details");
         details.innerHTML = `<summary class="muted">the proposed blocks</summary><pre><code>${escape(shown)}</code></pre>`;
+        card.append(details);
+    }
+    if (m.corrections?.length) {
+        const n = m.corrections.length, details = document.createElement("details");
+        details.className = "corrections";
+        details.innerHTML = `<summary class="muted">corrected in ${n} ${n === 1 ? "place" : "places"}: not tablemate, but clear</summary>` +
+            m.corrections.map((c) => `<pre><code><del>${escape(c.old)}</del>\n<ins>${escape(c.new)}</ins></code></pre>`).join("");
         card.append(details);
     }
     const test = document.createElement("div");
@@ -755,8 +764,10 @@ async function reply(model) {
         if (codes.length && !m.stopped) propose(m, compare(f.draft, tables ? tablesOf(codes) : proposalOf(codes)));
         // tables alone are tested, and sent back if they don't read; a whole model is tested and
         // looked at again; then either is reviewed
-        if (m.proposal?.whole && tablesOnly(applied(f.draft, m.proposal))) m = await fixTables(f, m, model, own.signal);
-        else if (m.proposal?.whole) m = await lookAgain(f, m, model, own.signal);
+        const whole = m.proposal?.whole;
+        await correctProposal(f, m);
+        if (whole && m.proposal && tablesOnly(applied(f.draft, m.proposal))) m = await fixTables(f, m, model, own.signal);
+        else if (whole && m.proposal) m = await lookAgain(f, m, model, own.signal);
     }
     if (controller === own) controller = null;
     if (f !== file) {                           // another model was opened meanwhile
@@ -780,6 +791,31 @@ function propose(m, proposal) {
     log("proposal", { blocks: proposal.blocks.map((b) => `${b.key} (${b.status})`) });
 }
 
+// The text of a model with a proposal in it, without the proposal's slips that have one possible meaning
+// (src/correct.pl), and the lines corrected: {text, lines}; or null, if there are none.
+async function correctedModel(f, text) {
+    const r = await solver.check(text).catch(() => null);
+    const fixed = corrections(f.draft, text, r?.corrected);
+    if (fixed) log("correct", { lines: fixed.lines.length });
+    return fixed;
+}
+
+// The proposal of m corrected, before its test and its review.
+async function correctProposal(f, m) {
+    if (!m.proposal) return;
+    const { whole } = m.proposal;
+    const fixed = await correctedModel(f, applied(f.draft, m.proposal));
+    if (!fixed || f !== file) return;
+    const proposal = compare(f.draft, fixed.text);
+    if (!proposal.blocks.length) {
+        delete m.proposal;
+        m.note = "this is the model in the editor: nothing to change";
+        return;
+    }
+    m.proposal = whole ? proposal : { ...proposal, blocksOnly: true };
+    m.corrections = fixed.lines;
+}
+
 // The tables proposed in m, sent back with their errors if they don't read, twice at most; gives
 // the message with the proposal to review: the first tables that read, or else the last ones.
 async function fixTables(f, m, model, signal) {
@@ -787,12 +823,14 @@ async function fixTables(f, m, model, signal) {
         await testProposal(m, signal);
         if (i === 2 || f !== file || signal.aborted || m.test?.status !== "error" || !m.test.block) return m;
         const errors = placed(m.test.raw, applied(f.draft, m.proposal));
-        f.messages.push({ role: "user", content: unreadTables(errors), auto: "tables", time: now() });
+        f.messages.push({ role: "user", content: correctedText(m.corrections) + unreadTables(errors), auto: "tables", time: now() });
         const next = await receive(f, model);
         const codes = render(next.content).codes.filter(isModel);
         if (f !== file || next.stopped || next.error || !codes.length) return m;
         propose(next, compare(f.draft, tablesOf(codes)));
         if (!next.proposal) return m;
+        await correctProposal(f, next);
+        if (!next.proposal) return next;
         m = next;
     }
 }
@@ -808,16 +846,18 @@ async function lookAgain(f, m, model, signal) {
         return receive(f, model);
     };
     const test = async (text) => {
-        const t = await tested(text, compare(f.draft, text).blocks, signal);
-        return signal.aborted ? null : t;
+        const fixed = await correctedModel(f, text), now = fixed?.text ?? text;
+        const t = await tested(now, compare(f.draft, now).blocks, signal);
+        return signal.aborted ? null : { ...t, text: now, corrections: fixed?.lines };
     };
-    const { outcome, text, test: t, reply: last } = await secondLook(proposed, say, test);
+    const { outcome, text, test: t, reply: last, corrections: lines } = await secondLook(proposed, say, test, m.corrections, copiesText(m.test.tables));
     if (f !== file) return m;
     log("look", { outcome });
     if (outcome === "unread") f.messages.at(-1).note = "no correction that reads: the proposal stays as it was";
     if (outcome !== "corrected") return m;
     m.superseded = true;
     propose(last, compare(f.draft, text));
+    if (lines) last.corrections = lines;
     if (last.proposal) last.test = t;
     else last.note = "this is the model in the editor: nothing to change";
     return last;
@@ -936,6 +976,13 @@ async function check() {
         box.className = "check ok";
         box.textContent = `Reads correctly: ${n(r.tables.length, "table")}, ${n(r.constraints.length, "constraint")}` +
                           (r.goals?.length > 1 ? `, ${r.goals.join(" then ")}` : r.objective ? ", an objective" : "") + (r.left_out?.length ? `; left out: ${r.left_out.join(", ")}` : "");
+        const copies = copiesText(r.tables);
+        if (copies) {
+            const note = document.createElement("div");
+            note.className = "note";
+            note.textContent = copies;
+            box.append(note);
+        }
     } else {
         box.className = "check error";
         const message = document.createElement("span");

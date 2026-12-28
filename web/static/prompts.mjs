@@ -29,6 +29,8 @@ export function testText(t, what = "The proposal") {
     for (const table of t.tables || [])
         if (table.count != null)
             out.push(`${table.name ? `TABLE ${table.name}` : "The table"}: ${table.count} rows; chosen: ${table.unknown.join(", ") || "nothing"}.`);
+    const copies = copiesText(t.tables);
+    if (copies) out.push(copies);
     if (t.unused?.length) out.push(`Not solved for, as the SOLVE says: ${t.unused.join(", ")}.`);
     if (t.plans === "none")
         out.push(t.conflict?.length
@@ -39,6 +41,14 @@ export function testText(t, what = "The proposal") {
     if (t.objectives?.length > 1) out.push(`The best plan has ${t.objectives.map((o) => `${o.name} ${o.value}`).join(", then ")}.`);
     else if (t.objective != null) out.push(`The best plan has objective ${t.objective}.`);
     return out.join("\n");
+}
+
+// The corrections made to the assistant's blocks (draft.mjs's lineChanges), for it to know.
+export function correctedText(lines) {
+    if (!lines?.length) return "";
+    const code = (text) => text.split("\n").map((l) => `    ${l}`).join("\n");
+    return `Some lines you wrote are not tablemate, but could mean only one thing, so they were corrected. Write them this way from now on:\n\n${
+        lines.map((c) => `${code(c.old)}\nis now\n${code(c.new)}`).join("\n\n")}\n\n`;
 }
 
 export function systemPrompt(language) {
@@ -76,12 +86,23 @@ export function settledText(result) {
     return `${settled.map((v, i) => `the best ${goals[i]} is ${v}`).join(", ")}; the time ran out on ${goals[settled.length]}`;
 }
 
+// Tables with rows that are copies of others (src/service.pl's count and copies): a fact, which is a mistake if
+// lists of values that go together were written as KNOWN lines of their own. "" if there are none.
+export function copiesText(tables) {
+    return (tables ?? []).filter((t) => t.copies).map((t) => {
+        const known = t.columns.filter((c) => !t.unknown.includes(c));
+        return `${t.name ?? "The table"} has ${t.count} rows, and ${t.copies === 1 ? "1 is a copy of another" : `${t.copies} are copies of others`} (the same ${known.slice(0, -1).join(", ")} and ${known.at(-1)}). ` +
+               `Every KNOWN line multiplies the rows. If these values go together, write them as tuples: KNOWN (${known.join(", ")}) IN ((${known.map(() => "value").join(", ")}), ...).`;
+    }).join("\n");
+}
+
 // A service result (src/service.pl) as text, for the LLM and for copying: the ANSWER's tables.
 export function resultText(result) {
     if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
     const a = result.answer;
-    if (!a) return "The model reads correctly.";
-    const leftOut = result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "";
+    const copies = copiesText(result.tables);
+    if (!a) return `The model reads correctly.${copies && `\n\n${copies}`}`;
+    const leftOut = (result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "") + (copies && `\n\n${copies}`);
     if (a.status === "timeout") {
         const settled = settledText(result);
         return `The solver found no answer in time${settled && `: ${settled}`}.${leftOut}`;
@@ -117,7 +138,8 @@ export function llmMessages(thread, language) {
         if (m.role === "assistant") {
             if (m.content.trim()) out.push({ role: "assistant", content: m.content });
             // a second look that proposes nothing leaves the test of the proposal it looked at
-            if (m.proposal || !looking) feedback = m.test && !m.applied ? `The test of your proposal:\n${testText(m.test)}\n\n` : "";
+            if (m.proposal || !looking)
+                feedback = correctedText(m.corrections) + (m.test && !m.applied ? `The test of your proposal:\n${testText(m.test)}\n\n` : "");
             continue;
         }
         if (m.role !== "user") continue;

@@ -90,7 +90,7 @@
       ]
     },
     "operators": {
-      "match": "<=|>=|<>|!=|=|<|>|\\+|-|\\*|%",
+      "match": "<=|>=|<>|!=|=|<|>|\\+|-|\\*|%|//|\\^",
       "name": "keyword.operator.tablemate"
     },
     "names": {

@@ -719,7 +719,7 @@ OBJECTIVE shortest_route
 | one value or the other | `if c then a else b endif` | `(IF c THEN a ELSE b)`, always in parentheses |
 | in a list, in a range | `x in {2, 4}`, `x in 1..3` | `x IN (2, 4)`, `x IN 1..3` |
 | not in | `not (x in {2, 4})` | `x NOT IN (2, 4)` |
-| remainder, absolute value | `n mod 2`, `abs(e)` | `n % 2`, `ABS(e)` |
+| remainder, whole division, power, absolute value | `n mod 2`, `n div 2`, `n^2`, `abs(e)` | `n % 2`, `n // 2` (rounded down, also below 0), `n ^ 2`, `ABS(e)` |
 | the largest of a few | `max(a, b)`, `max([a, b, c])` | `MAX(a, b)`, `MAX(a, b, c)` |
 | a sum over things | `sum(p in PARCEL)(kg[p] * taken[p])` | `SUM(x.Kg * x.Taken FOR x IN parcels)` |
 | a sum of some of them | `sum(p in PARCEL where kg[p] > 9)(taken[p])` | `SUM(parcels[Kg > 9].Taken)` |

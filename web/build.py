@@ -28,7 +28,7 @@ SWIPL = ROOT / "web" / "node_modules" / "swipl-wasm" / "dist" / "swipl"
 SWIPL_FILES = ["swipl-web.js", "swipl-web.wasm", "swipl-web.data"]
 MINIZINC = ROOT / "web" / "node_modules" / "minizinc"
 MINIZINC_FILES = ["minizinc.mjs", "minizinc-worker.js", "minizinc.wasm", "minizinc.data"]
-PROLOG = ["tablemate.pl", "ir.pl", "minizinc.pl", "service.pl"]       # what src/service.pl loads
+PROLOG = ["tablemate.pl", "ir.pl", "correct.pl", "minizinc.pl", "service.pl"]       # what src/service.pl loads
 LICENSES = ["LICENSE", "THIRD_PARTY.md"]
 
 

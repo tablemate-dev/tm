@@ -162,6 +162,45 @@ export function compare(accepted, proposal) {
     return { text, shown, blocks, whole };
 }
 
+// The lines that differ between two versions of a text: [{line, old, new}], from line line (from 1) of
+// before; old and new are the lines there, as text, without the indentation they share.
+export function lineChanges(before, after) {
+    const a = before.split("\n"), b = after.split("\n");
+    // the longest common subsequence, from the end
+    const common = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--)
+        for (let j = b.length - 1; j >= 0; j--)
+            common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    const out = [];
+    for (let i = 0, j = 0; i < a.length || j < b.length;) {
+        if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; continue; }
+        const from = i, to = j;
+        while ((i < a.length || j < b.length) && !(i < a.length && j < b.length && a[i] === b[j]))
+            if (j >= b.length || (i < a.length && common[i + 1][j] >= common[i][j + 1])) i++;
+            else j++;
+        const text = (lines) => {
+            const indent = Math.min(...lines.filter((l) => l.trim()).map((l) => l.search(/\S/)), 99);
+            return lines.map((l) => l.slice(indent).trimEnd()).join("\n");
+        };
+        out.push({ line: from + 1, old: text(a.slice(from, i)), new: text(b.slice(to, j)) });
+    }
+    return out;
+}
+
+// What the translator corrects in a model with a proposal in it (corrected: src/correct.pl's text of
+// proposed), if it is all in the blocks that the proposal changes in the model: {text, lines}. Else
+// null: what the user wrote is never touched.
+export function corrections(model, proposed, corrected) {
+    if (!corrected) return null;
+    const keys = new Set(compare(model, proposed).blocks.map((b) => b.key));
+    const lines = lineChanges(proposed, corrected), own = new Set(model.split("\n"));
+    const mayChange = ({ line, old }) => {
+        const key = blockAt(proposed, line);
+        return key ? keys.has(key) : !old.split("\n").some((l) => own.has(l));       // a comment above the blocks
+    };
+    return lines.length && lines.every(mayChange) ? { text: corrected, lines } : null;
+}
+
 // The model with a proposal (compare's) applied: the whole proposal, or its blocks merged in.
 export function applied(model, proposal) {
     return proposal.whole ? proposal.text : merge(model, proposal.text).text;

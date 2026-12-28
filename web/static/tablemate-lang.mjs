@@ -37,7 +37,7 @@ const tablemateLanguage = StreamLanguage.define({
         }
         if (stream.match(/^"(?:\\.|[^"\\])*"?/)) return "string";
         if (stream.match(/^\d+/)) return "number";
-        if (stream.match(/^(<=|>=|<>|!=|\.\.|[=<>+\-*%])/)) return "operator";
+        if (stream.match(/^(<=|>=|<>|!=|\.\.|\/\/|[=<>+\-*%^])/)) return "operator";
         if (stream.match(".")) {
             state.after = "dot";
             return "punctuation";

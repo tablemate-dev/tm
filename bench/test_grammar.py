@@ -61,7 +61,7 @@ class TestGrammar(unittest.TestCase):
                 self.assertIsNone(READER.accepts(Grammar.reply(text)))
 
     def test_what_the_translator_explains_is_let_through(self):
-        for new in (">= 0.5", "% 2 = 1", "/ 2 >= 1", ""):
+        for new in (">= 0.5", "% 2 = 1", "/ 2 >= 1", "// 2 >= 1", "^ 2 >= 1", ""):
             with self.subTest(new):
                 self.assertIsNone(READER.accepts(Grammar.reply(MODEL.replace(">= 1", new))))
 

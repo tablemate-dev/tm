@@ -105,7 +105,7 @@ Names are letters, digits and `_`, starting with a letter: "Facility 1" is `Faci
 |---|---|
 | `a[i]`, `m[i, j]` | an element of an array; the index may be a decision variable (`size[truck[p]]`), which gives a value that depends on the solver |
 | `+ - *` | arithmetic on numbers |
-| `x div y`, `x mod y` | whole-number division and remainder; `/` gives a fraction |
+| `x div y`, `x mod y`, `x^2` | whole-number division and remainder, and a power; `/` gives a fraction |
 | `= != < <= > >=` | comparisons |
 | `/\`, `\/`, `not`, `->`, `<->` | and, or, not, implies, if and only if |
 | `x in S`, `not (x in S)` | whether a value is in a set: `x in {2, 4}`, `x in 1..3` |

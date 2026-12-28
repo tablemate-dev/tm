@@ -60,6 +60,12 @@ class JudgeTest(unittest.TestCase):
                 b = block(n, rest)
                 self.assertEqual(M.sat(b.defs + [b.holds()]), holds)
 
+    def test_a_quotient_is_rounded_down(self):
+        for n, quotient, holds in [(5, 1, True), (-1, -1, True), (-1, 0, False), (-3, -1, True), (-4, -2, True), (4, 1, True)]:
+            with self.subTest(n=n, quotient=quotient):
+                b = J.Block([{"f": "#=", "a": [{"v": "a0"}, n]}, {"f": "#=", "a": [{"f": "div", "a": [{"v": "a0"}, 3]}, quotient]}], {})
+                self.assertEqual(M.sat(b.defs + [b.holds()]), holds)
+
     def test_reference_is_correct(self):
         score = judged("scheduling", "chores", ("", ""))
         self.assertTrue(J.ok(score), score)

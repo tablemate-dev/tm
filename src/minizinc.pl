@@ -61,7 +61,7 @@ name_variable('$v'(I), I, I1) :-
 
 write_model(Vars, Domains, Goals, Cells, Sense, E) :-
     format("include \"globals.mzn\";~n"),
-    ( sub_term(M, Goals-E), nonvar(M), M = _ mod _ -> remainder_function ; true ),
+    ( sub_term(M, Goals-E), nonvar(M), ( M = _ mod _ ; M = _ div _ ) -> division_functions ; true ),
     forall(member(V, Vars), write_variable(V, Domains)),
     forall(member(G, Goals), ( constraint_text(G, T), format("constraint ~s;~n", [T]) )),
     maplist(int_text, Cells, Ts),
@@ -75,11 +75,14 @@ write_model(Vars, Domains, Goals, Cells, Sense, E) :-
         format("var int: goal ::add_to_output = ~s;~nsolve ~w goal;~n", [ET, Word])
     ).
 
-% The remainder from 0 to m - 1, as in CLP(FD): MiniZinc's own mod is negative for a negative number.
-% It is total, so that its equation holds wherever it is used, also in a condition that doesn't.
-remainder_function :-
-    format("function var int: remainder(var int: a, int: m) ::promise_total =~n  \c
-              let { var (lb(a) div m) - 1 .. (ub(a) div m) + 1: q; var 0..m - 1: r; constraint a = m * q + r } in r;~n").
+% The remainder from 0 to m - 1 and the quotient rounded down, as in CLP(FD): MiniZinc's own mod is negative for a
+% negative number, and its div rounds towards 0. They are total, so that the equation holds wherever they are used, also in a condition that doesn't.
+division_functions :-
+    forall(member(F-Result, [remainder-r, quotient-q]), division_function(F, Result)).
+
+division_function(F, Result) :-
+    format("function var int: ~w(var int: a, int: m) ::promise_total =~n  \c
+              let { var (lb(a) div m) - 1 .. (ub(a) div m) + 1: q; var 0..m - 1: r; constraint a = m * q + r } in ~w;~n", [F, Result]).
 
 write_variable(V, Domains) :-
     int_text(V, T),
@@ -218,6 +221,7 @@ int_text(A ^ N, T) :- integer(N), N > 0, !,      % CLP(FD) writes X * X as X^2
     atomic_list_concat(Ts, ' * ', Text),
     format(string(T), "(~w)", [Text]).
 int_text(A mod B, T) :- !, binary("remainder(~s, ~s)", A, B, T).
+int_text(A div B, T) :- !, binary("quotient(~s, ~s)", A, B, T).
 int_text(max(A, B), T) :- !, binary("max(~s, ~s)", A, B, T).
 int_text(min(A, B), T) :- !, binary("min(~s, ~s)", A, B, T).
 int_text(abs(A), T) :- !, int_text(A, TA), format(string(T), "abs(~s)", [TA]).

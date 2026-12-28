@@ -22,10 +22,13 @@
                                     constraint, or _{conflict: Places}
 
     Dict is _{status: error, error: Message, line: Line} (line null if unknown) when the model
-    can't be read or run, and otherwise _{status: ok, ...}:
+    can't be read or run, with corrected, its text without the slips that have one possible meaning
+    (correct.pl), if it has any (that text may not read either); and otherwise _{status: ok, ...}:
 
-        tables       [_{name, columns, unknown}]: name null for a one-table model; unknown, the
-                     chosen columns
+        tables       [_{name, columns, unknown, count, copies}]: name null for a one-table model;
+                     unknown, the chosen columns; count, its rows; copies, how many of them have the
+                     same known values as a row before (0 with fewer than two known columns, where
+                     a repeated value is a list of like things, written as such)
         constraints  the constraints' names
         objective    true if the model has one
         objective_text  its name, or null; the first's, if several are ranked
@@ -44,20 +47,21 @@
 
 :- use_module(tablemate).
 :- use_module(ir).
+:- use_module(correct).
 :- use_module(minizinc).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(library(pairs)).
 
 check_model(File, Dict) :-
-    catch(checked(File, _, Dict), Error, failed(Error, Dict)).
+    catch(checked(File, _, Dict), Error, failed(Error, File, Dict)).
 
 solve_model(File, Dict) :-
     catch(( checked(File, M, Dict0),
             answer(M, Dict0.tables, Answer0),
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
-          Error, failed(Error, Dict)).
+          Error, failed(Error, File, Dict)).
 
 test_model(File, Labels, Dict) :-
     catch(( solve_model(File, Dict0),
@@ -68,7 +72,7 @@ test_model(File, Labels, Dict) :-
             ;   RulesOut = null
             ),
             Dict = Dict0.put(rules_out, RulesOut) ),
-          Error, failed(Error, Dict)).
+          Error, failed(Error, File, Dict)).
 
 minizinc_model(File, Wanted, Dict) :-
     catch(( _{keep: Keep, goal: Goal} :< Wanted,
@@ -77,7 +81,7 @@ minizinc_model(File, Wanted, Dict) :-
             ( is_list(Keep) -> places(Keep, Numbers0, Numbers) ; Numbers = Numbers0 ),
             ( minizinc_text(M, Numbers, Goal, Text) -> true ; Text = null ),
             Dict = Dict0.put(minizinc, Text) ),
-          Error, failed(Error, Dict)).
+          Error, failed(Error, File, Dict)).
 
 minizinc_answer(File, Found, Dict) :-
     catch(( checked(File, M, Dict0),
@@ -91,7 +95,7 @@ minizinc_answer(File, Found, Dict) :-
             ),
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
-          Error, failed(Error, Dict)).
+          Error, failed(Error, File, Dict)).
 
 places([], _, []).
 places([I|Is], List, [X|Xs]) :-
@@ -99,11 +103,16 @@ places([I|Is], List, [X|Xs]) :-
     places(Is, List, Xs).
 
 % out_of_time is the caller's (service_main.pl's limit), not an error of the model.
-failed(out_of_time, _) :-
+failed(out_of_time, _, _) :-
     !,
     throw(out_of_time).
-failed(Error, Dict) :-
-    error_dict(Error, Dict).
+failed(Error, File, Dict) :-
+    error_dict(Error, Dict0),
+    (   Error = ir_error(_, _),
+        catch(( read_file_to_string(File, Text0, []), corrected_model(Text0, Text) ), _, fail)
+    ->  Dict = Dict0.put(corrected, Text)
+    ;   Dict = Dict0
+    ).
 
 checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
                    objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut, goals: Goals}) :-
@@ -125,11 +134,13 @@ tables(M, Rows, Tables) :-
     (   Pairs == []
     ->  ( catch(M:columns(Columns), _, fail) -> true ; Rows = [Row|_], length(Row, N), numbered_columns(N, Columns) ),
         unknown_columns(Columns, Rows, Unknown),
-        Tables = [_{name: null, columns: Columns, unknown: Unknown}]
-    ;   findall(_{name: T, columns: Cs, unknown: Unknown},
+        copies(Columns, Unknown, Rows, Count, Copies),
+        Tables = [_{name: null, columns: Columns, unknown: Unknown, count: Count, copies: Copies}]
+    ;   findall(_{name: T, columns: Cs, unknown: Unknown, count: Count, copies: Copies},
                 ( member(T-Cs, Pairs),
                   table_rows(T, Rows, TRows),
-                  unknown_columns(Cs, TRows, Unknown) ),
+                  unknown_columns(Cs, TRows, Unknown),
+                  copies(Cs, Unknown, TRows, Count, Copies) ),
                 Tables)
     ).
 
@@ -142,6 +153,21 @@ table_rows(T, Rows, TRows) :-
 
 unknown_columns(Columns, Rows, Unknown) :-
     findall(C, ( nth1(I, Columns, C), once(( member(Row, Rows), nth1(I, Row, V), var(V) )) ), Unknown).
+
+% copies(+Columns, +Unknown, +Rows, -Count, -Copies): the rows, and those with the known values of one before.
+% It is a fact, not a mistake: (early, late, late) for each day is a slot for the early shift and two for the late.
+copies(Columns, Unknown, Rows, Count, Copies) :-
+    length(Rows, Count),
+    findall(I, ( nth1(I, Columns, C), \+ memberchk(C, Unknown) ), Is),
+    (   Is = [_, _|_]
+    ->  findall(Known, ( member(Row, Rows), maplist(cell(Row), Is, Known) ), Knowns),
+        sort(Knowns, Different),
+        length(Different, D),
+        Copies is Count - D
+    ;   Copies = 0
+    ).
+
+cell(Row, I, V) :- nth1(I, Row, V).
 
 label(M, N, Label) :-
     (   atom(N)

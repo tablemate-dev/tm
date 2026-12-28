@@ -9,6 +9,7 @@
 :- use_module(library(readutil)).
 :- use_module(library(http/json)).
 :- use_module('../src/ir').
+:- use_module('../src/correct').
 :- use_module(toy).
 
 % The models written both in Prolog (kitchen.pl, module kitchen) and in the IR (kitchen.tm,
@@ -485,7 +486,7 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day"-"c.Day is a number, not a condition",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day = 1 AND NOT c.Day"-"c.Day is a number, not a condition",
                    "FOREACH c IN chores\n  MUSTBE c.Day OR c.Day = 1"-"c.Day is a number, not a condition",
-                   "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"c.Day is a number, not a condition",
+                   "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"or, to count the rows, write only which: COUNT(chores)",
                    "FOREACH c IN chores[COUNT(chores[Day = 1]) > 0]\n  MUSTBE c.Day = 1"-"can't hold a COUNT",
                    "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"at `,`, after",
                    "MUSTBE COUNT(c.Day = 1 FOR c IN chores WHERE c.Day = 1) = 1"-"there is no WHERE",
@@ -599,6 +600,39 @@ test(remainders) :-
                     "FOREACH r IN t\n  MUSTBE 5 % r.A = 1"-"after %, write a number",
                     "FOREACH r IN t\n  MUSTBE r.A % m = 1"-"m is not a number",
                     "FOREACH r IN t[I % (K - 2) = 0]\n  MUSTBE r.A = 1"-"after %, write a number"
+                  ]),
+           ( remainder_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
+
+% n // m rounds down, also for a negative n, so that n = m * (n // m) + n % m; a ^ n is a times itself.
+test(quotients_and_powers) :-
+    forall(member(Line-Count,
+                  [ "FOREACH r IN t\n  MUSTBE r.A // 2 = -1"-4,                    % -2 -1, twice
+                    "FOREACH r IN t\n  MUSTBE r.A // 3 = -1"-9,                    % -3 -2 -1
+                    "FOREACH r IN t\n  MUSTBE r.A = r.K * (r.A // r.K) + r.A % r.K"-49,
+                    "FOREACH r IN t\n  MUSTBE NOT (r.A // 2 = 0) WHENEVER r.A > 0"-36,   % 2 and 3, not 1
+                    "FOREACH r IN t[K // 2 = 1]\n  MUSTBE r.A = 0"-1,               % both rows
+                    "FOREACH r IN t[I // n = 1]\n  MUSTBE r.A = 0"-7,
+                    "FOREACH i IN 1..5 // n\n  MUSTBE t[I = i].A = 0"-1,
+                    "MUSTBE 7 // 2 * 2 + t[I = 1].A = 6 AND t[I = 2].A = 0"-1,      % from the left
+                    "FOREACH r IN t\n  MUSTBE r.A ^ 2 = 9"-4,
+                    "FOREACH r IN t\n  MUSTBE r.A ^ r.K = 4 WHENEVER r.K = 2"-14,       % -2 and 2
+                    "FOREACH r IN t\n  MUSTBE r.A ^ 3 = -8"-1,
+                    "MUSTBE SUM(t.A) ^ 2 = 36"-2,
+                    "FOREACH r IN t\n  MUSTBE -r.A ^ 2 = -4"-4,                    % -(A ^ 2)
+                    "FOREACH r IN t\n  MUSTBE 2 * r.A ^ 2 = 8"-4,                  % 2 * (A ^ 2)
+                    "FOREACH r IN t[K ^ 2 = 9]\n  MUSTBE r.A = 0"-7,
+                    "FOREACH i IN 1..n ^ 2 - 2\n  MUSTBE t[I = i].A = 0"-1
+                  ]),
+           ( remainder_model(Line, Text), ir_plans(Text, Plans), assertion(Line-Plans == Line-Count) )),
+    forall(member(Line-Part,
+                  [ "MUSTBE t[I = 1].A // 0 = 1"-"after //, the number to divide by must be positive, and this is 0",
+                    "MUSTBE 6 // t[I = 1].A = 1"-"after //, write a number",
+                    "MUSTBE t[I = 1].A ^ 0 = 1"-"after ^, the power must be 1 or more, and this is 0",
+                    "MUSTBE t[I = 1].A ^ -1 = 1"-"after ^, the power must be 1 or more, and this is -1",
+                    "MUSTBE 2 ^ t[I = 1].A = 4"-"after ^, write a number, a GLOBAL, a loop variable or a KNOWN column of a row (r.Col): the power must be known",
+                    "MUSTBE t[I = 1].A ** 2 = 4"-"a power is written ^, as in x ^ 2",
+                    "MUSTBE t[I = 1].A / 2 = 1"-"For a division rounded down, write x // 2",
+                    "// the first one\n  MUSTBE t[I = 1].A = 1"-"comments start with #, not //"
                   ]),
            ( remainder_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
 
@@ -1742,6 +1776,31 @@ test(rows_of_another_table) :-
     ir_error(Width, M3),
     contains(M3, "gives 1 values for 2 declared columns").
 
+% One column in parentheses is a column like any other, and DOMAIN takes its values.
+test(one_column_in_parentheses) :-
+    Rest = "CONSTRAINT r\n  FOREACH q IN DOMAIN(p.P)\n  MUSTBE COUNT(a[P = q, X = 1]) = 1\n",
+    A = "TABLE a\n  KNOWN P IN (P1, P2)\n  KNOWN C IN 1..3\n  UNKNOWN X IN 0..1\n",
+    atomic_list_concat([A, "TABLE p\n  KNOWN (P) IN ((P1), (P2))\n", Rest], Written),
+    ir_plans(Written, 9),
+    atomic_list_concat([A, "TABLE p\n  KNOWN (P) IN ROWS (P) OF src\nTABLE src\n  KNOWN (P, V) IN ((P1, 1), (P2, 2))\n", Rest], Rows),
+    ir_plans(Rows, 9).
+
+% ROWS (x.A, y.B) OF t x, u y, as in SQL: the error shows the columns to write.
+test(rows_with_short_names) :-
+    forall(member(Column-Expected,
+                  [ "(F, C) IN ROWS (x.ID, y.ID) OF f x, c y"-"KNOWN F IN DOMAIN(f.ID) and KNOWN C IN DOMAIN(c.ID)",
+                    "(F, C) IN ROWS (f.ID, c.ID) OF f, c"-"KNOWN F IN DOMAIN(f.ID) and KNOWN C IN DOMAIN(c.ID)",
+                    "(F, K, C) IN ROWS (x.ID, x.Cap, y.ID) OF f x, c y"-"not the pairs of two, and its table has no short name",
+                    "(F, K) IN ROWS (x.ID, x.Cap) OF f x"-"write KNOWN (F, K) IN ROWS (ID, Cap) OF f",
+                    "F IN (Facility A, B)"-"a value is one word"]),
+           (   atomic_list_concat(["TABLE f\n  KNOWN (ID, Cap) IN ((1, 5), (2, 7))\nTABLE c\n  KNOWN ID IN 1..3\nTABLE s\n  KNOWN ",
+                                   Column, "\n  UNKNOWN X IN 0..1\n"], Text),
+               ir_error(Text, M),
+               contains(M, Expected)
+           )),
+    ir_plans("TABLE f\n  KNOWN (ID, Cap) IN ((1, 5), (2, 7))\nTABLE c\n  KNOWN ID IN 1..3\nTABLE s\n  KNOWN F IN DOMAIN(f.ID)\n  \c
+              KNOWN C IN DOMAIN(c.ID)\n  UNKNOWN X IN 0..1\n", 64).
+
 test(define_leniency) :-
     ir_error("GLOBAL early = (laundry)\nGLOBAL late = dishes\nTABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\n\c
               CONSTRAINT r1\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n\c
@@ -1876,7 +1935,7 @@ test(all_the_errors_at_once) :-
 test(decimals_division_and_conditional_values_are_explained) :-
     forall(member(Statement-Hint,
                   ["MUSTBE 0.5 * c.Day <= 2"-"numbers are whole",
-                   "MUSTBE c.Day / 2 <= 2"-"there is no division",
+                   "MUSTBE c.Day / 2 <= 2"-"there is no /",
                    "MUSTBE c.Day = (c.Day > 1 ? 1 : 2)"-"write (IF c.Day > 1 THEN 1 ELSE 2)",
                    "LOCAL v = 2 WHENEVER c.Day = 1"-"WHENEVER ends a MUSTBE, not a LOCAL"]),
            (   format(string(C), "CONSTRAINT r1\n  FOREACH c IN chores\n  ~w\n", [Statement]),
@@ -2028,7 +2087,114 @@ service(Action, Text, Dict) :-
 to_minizinc(Keep, Goal, File, Dict) :- minizinc_model(File, _{keep: Keep, goal: Goal}, Dict).
 from_minizinc(Found, File, Dict) :- minizinc_answer(File, Found, Dict).
 
+:- begin_tests(correct).
+
+corrected(Text0, Text) :-
+    ( corrected_model(Text0, Text1) -> Text = Text1 ; Text = nothing ).
+
+table("TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN X IN 0..1\n").
+
+% Each slip gives what it means, and the model then reads.
+test(slips_with_one_meaning_are_corrected) :-
+    table(T),
+    forall(member(Slip-Meant,
+                  [ "FOREACH a in t\n  MUSTBE a.X == 1 && not (a.A != 2)"-"FOREACH a IN t\n  MUSTBE a.X = 1 AND NOT (a.A != 2)",
+                    "FOREACH a IN t:\n  MUSTBE a.X = 1||a.A = 2;"-"FOREACH a IN t\n  MUSTBE a.X = 1 OR a.A = 2",
+                    "FOREACH a IN t   # each\n  FOREACH b IN t[A = 2]\n  MUSTBE a.X <> b.X"-"FOREACH a IN t,   # each\n  b IN t[A = 2]\n  MUSTBE a.X <> b.X",
+                    "MUSTBE SUM(a.X * b.A FOR a IN t FOR b IN t) <= 3"-"MUSTBE SUM(a.X * b.A FOR a IN t, b IN t) <= 3",
+                    "FOREACH a IN t\n  MUSTBE a.X = 1 => a.A = 2 OR a.A = 3"-"FOREACH a IN t\n  MUSTBE a.A = 2 OR a.A = 3 WHENEVER a.X = 1",
+                    "FOREACH a IN t\n  MUSTBE (a.X = 1 -> a.A = 2)"-"FOREACH a IN t\n  MUSTBE a.A = 2 WHENEVER a.X = 1",
+                    "FOREACH a IN t\n  MUSTBE a.A = 2 IF a.X = 1"-"FOREACH a IN t\n  MUSTBE a.A = 2 WHENEVER a.X = 1",
+                    "FOREACH a IN t\n  MUSTBE (IF a.A = 1 THEN a.X = 1 ELSE 1)"-"FOREACH a IN t\n  MUSTBE a.X = 1 WHENEVER a.A = 1",
+                    "FOREACH a IN t\n  MUSTBE (IF a.A = 1 THEN a.X = 1 ELSE IF a.A = 2 THEN a.X = 0 END)"
+                        -"FOREACH a IN t\n  MUSTBE a.X = 1 WHENEVER a.A = 1\n  MUSTBE a.X = 0 WHENEVER NOT (a.A = 1) AND (a.A = 2)",
+                    "FOREACH a IN t\n  LET b = t[A = a.A]\n  LOCAL c IN t[A = a.A]\n  MUSTBE b.X = c.X"
+                        -"FOREACH a IN t\n  LOCAL b = t[A = a.A]\n  LOCAL c = t[A = a.A]\n  MUSTBE b.X = c.X",
+                    "MUSTBE COUNT(x FOR x IN t[X = 1]) = COUNT(x[X = 1] FOR x IN t)"-"MUSTBE COUNT(t[X = 1]) = COUNT(t[X = 1])",
+                    "MUSTBE COUNT(x IN t[X = 1]) = 2"-"MUSTBE COUNT(t[X = 1]) = 2",
+                    "MUSTBE COUNT(t[A IN (1..2), X = 1]) = 2"-"MUSTBE COUNT(t[A IN 1..2, X = 1]) = 2",
+                    "MUSTBE COUNT(t[A IN (1, 2,), X = 1]) = 2\n% done"-"MUSTBE COUNT(t[A IN (1, 2), X = 1]) = 2\n# done"
+                  ]),
+           (   format(string(Text0), "~sCONSTRAINT c\n  ~s\n", [T, Slip]), format(string(Text), "~sCONSTRAINT c\n  ~s\n", [T, Meant]),
+               corrected(Text0, Text1),
+               split_string(Text1, "", "\n", [Got]), split_string(Text, "", "\n", [Expected]),
+               assertion(Got == Expected),
+               ir_error(Text1, Message), assertion(Slip-Message == Slip-none)
+           )).
+
+test(slips_in_declarations_are_corrected) :-
+    corrected("GLOBAL n IN (1, 2)\nTABLE t\n  KNOWN (A) IN (1, 2)\n  UNKNOWN X, Y IN 0..1\nCONSTRAINT \"Max two, a day\"\n  MUSTBE SUM(t.X) = 1\nOBJECTIVE Most of all\n  MAXIMIZE SUM(t.Y)\n", Text),
+    assertion(Text == "GLOBAL n = (1, 2)\nTABLE t\n  KNOWN A IN (1, 2)\n  UNKNOWN X IN 0..1\n  UNKNOWN Y IN 0..1\nCONSTRAINT Max_two_a_day\n  MUSTBE SUM(t.X) = 1\nOBJECTIVE Most_of_all\n  MAXIMIZE SUM(t.Y)\n").
+
+test(a_constraint_with_only_a_comment_is_a_comment) :-
+    table(T),
+    forall(member(Block-Meant,
+                  [ "CONSTRAINT once   # the table has a row for each"-"# once:   # the table has a row for each",
+                    "CONSTRAINT \"Once each\"\n  # The table has a row for each.\n  # So nothing to require."-"# Once_each:\n  # The table has a row for each.\n  # So nothing to require.",
+                    "CONSTRAINT once"-nothing,
+                    "CONSTRAINT once\n  # Each row.\n  FOREACH a IN t\n  MUSTBE a.X <= 1"-nothing,
+                    "CONSTRAINT once\n\n# About the next one."-nothing ]),
+           (   format(string(Text0), "~s~s\n\nCONSTRAINT c\n  MUSTBE SUM(t.X) = 1\n", [T, Block]),
+               corrected(Text0, Text1),
+               (   Meant == nothing -> assertion(Text1 == nothing)
+               ;   format(string(Text), "~s~s\n\nCONSTRAINT c\n  MUSTBE SUM(t.X) = 1\n", [T, Meant]),
+                   assertion(Text1 == Text),
+                   ir_error(Text1, Message), assertion(Message == none)
+               )
+           )),
+    format(string(Solved), "~sCONSTRAINT once\n  # The table does it.\nCONSTRAINT c\n  MUSTBE SUM(t.X) = 1\nSOLVE WITHOUT once\n", [T]),
+    corrected(Solved, Text2), assertion(Text2 == nothing).
+
+% What could mean two things, or is no slip of these, stays with its error.
+test(what_is_not_certain_stays) :-
+    table(T),
+    forall(member(S, ["FOREACH a IN t\n  MUSTBE a.X => 1",                       % >=, or a => b
+                      "FOREACH a IN t\n  MUSTBE a.Xs = 1",                       % a misspelt name
+                      "FOREACH a IN t\n  MUSTBE COUNT(a IN t[X = 1]) >= 1",      % a is a row: is it one of them?
+                      "MUSTBE COUNT(x.X FOR x IN t) = 1",                        % the rows, or those at 1
+                      "FOREACH a IN t\n  MUSTBE (IF a.X = 1 THEN a.A = 2 ELSE 0)",
+                      "FOREACH a IN t\n  MUSTBE a.X = 1 => a.A = 2 => a.A = 3",
+                      "MUSTBE COUNT(x FOR x IN DOMAIN(t.A)) = 1"]),
+           (   format(string(Text), "~sCONSTRAINT c\n  ~s\n", [T, S]),
+               corrected(Text, Text1), assertion(S-Text1 == S-nothing)
+           )).
+
+test(a_model_that_reads_has_nothing_to_correct) :-
+    source_file(plunit_correct:table(_), This), file_directory_name(This, Dir),
+    atom_concat(Dir, '/../models/*/*.tm', Pattern), expand_file_name(Pattern, Files),
+    assertion(Files = [_|_]),
+    forall(member(F, Files),
+           ( read_file_to_string(F, Text, []), corrected(Text, Text1), assertion(F-Text1 == F-nothing) )).
+
+ir_error(Text, Message) :- plunit_ir:ir_error(Text, Message).
+
+:- end_tests(correct).
+
+
 :- begin_tests(service).
+
+% The rows with the known values of another, for a note: never an error, as a day may well have two late slots.
+test(copied_rows) :-
+    forall(member(Known-Count-Copies,
+                  [ "KNOWN Bin IN 1..5\n  KNOWN Capacity IN (100, 100, 100, 100, 100)"-25-20,
+                    "KNOWN (Bin IN 1..5, Capacity) IN (100, 100, 100, 100, 100)"-5-0,
+                    "KNOWN Day IN 1..3\n  KNOWN Shift IN (early, late, late)"-9-3,
+                    "KNOWN Weight IN (5, 5, 3)"-3-0,
+                    "KNOWN (Size, Price) IN ((5, 1), (5, 1), (3, 1))"-3-1 ]),
+           (   atomic_list_concat(["TABLE t\n  ", Known, "\n  UNKNOWN X IN 0..1\n"], Text),
+               service(check_model, Text, D),
+               D.status == ok,
+               D.tables = [T],
+               assertion(T.count-T.copies == Count-Copies)
+           )).
+
+test(an_error_has_the_corrected_text) :-
+    service(check_model, "TABLE t\n  KNOWN A IN 1..2\n  UNKNOWN X IN 0..1\nCONSTRAINT c\n  MUSTBE SUM(t.X) == 1\n", D),
+    D.status == error, D.line == 5,
+    sub_string(D.corrected, _, _, _, "SUM(t.X) = 1"),
+    service(check_model, "TABLE t\n  KNOWN A IN 1..2\n  UNKNOWN X\n", D1),
+    D1.status == error, \+ get_dict(corrected, D1, _),
+    !.
 
 test(the_objective_with_its_name) :-
     ir_model("OBJECTIVE Cook_as_early_as_possible\n  MINIMIZE chores[Chore = cooking].Day\n", Text),
@@ -2164,6 +2330,7 @@ test(minizinc_goals) :-
     Texts = [ '$v'(1) + 2 * '$v'(2) + -3 #=< max('$v'(3), 4) - "((v1 + (2 * v2) + (-3)) <= max(v3, 4))",
               '$v'(1) ^ 2 + 1 #= '$v'(2)                     - "(((v1 * v1) + 1) = v2)",
               '$v'(1) mod 3 #= '$v'(2)                       - "(remainder(v1, 3) = v2)",
+              '$v'(1) div 3 #= '$v'(2)                       - "(quotient(v1, 3) = v2)",
               ('$v'(1) #\= 2 #<==> '$v'(2))                  - "((v1 != 2) <-> (v2 = 1))",
               (#\ '$v'(1) #==> '$v'(2) #\/ '$v'(3))          - "((not (v1 = 1)) -> ((v2 = 1) \\/ (v3 = 1)))",
               ('$v'(1) in 1..3 \/ 5 #<==> '$v'(2))           - "((v1 in {1, 2, 3, 5}) <-> (v2 = 1))",

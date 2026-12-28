@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.13.0 (2026-12-28)
+
+- New: `n // m`, the division rounded down, and `a ^ n`, a power: `(Seat - 1) // 4 + 1`, `SUM(t.Load) ^ 2`. What follows them is known before the search and positive, as after `%`. `//` rounds down also below 0 (`-7 // 3` is -3), so `n = m * (n // m) + n % m`; `^` comes before a minus (`-2 ^ 2` is -4). They work in requirements, goals, brackets and the ends of ranges, with both solvers and in the judge. `/` stays an error, as `x / 2 <= 20` usually means fractions too; `**` is one that says to write `^`.
+- New: the playground's assistant has its slips corrected when they could mean only one thing: another language's way to say it (`a => b`, `==`, `LET`, `COUNT(x FOR x IN t)`, `IF c THEN requirement`), a second `FOREACH` or `FOR` where a comma goes, keywords in lower case, names of several words, a `CONSTRAINT` with only a comment that says why it needs no `MUSTBE` (it becomes a comment). The proposal shows what was corrected, and the assistant is told. What the user writes is never changed, and neither is anything that could mean two things, such as a misspelt name. The corrections are in `src/correct.pl`, and an error of `src/service.pl` has the corrected text.
+- Fixed: the error for `COUNT(x FOR x IN t[...])` said that `x` is a number to compare. It now says to write `COUNT(t[...])`.
+- Fixed: `DOMAIN(t.Col)` failed with "a fault of tablemate" when `Col` was written alone in parentheses, `KNOWN (Col) IN ((a), (b))` or `KNOWN (Col) IN ROWS (...) OF t`.
+- Fixed: the error for `KNOWN (F, C) IN ROWS (f.ID, c.ID) OF facilities f, customers c` spoke of names with spaces. It now shows how to write every pair: `KNOWN F IN DOMAIN(facilities.ID)` and `KNOWN C IN DOMAIN(customers.ID)`.
+- New: the playground says when rows of a table are copies of others, as in `KNOWN Bin IN 1..5` with `KNOWN Capacity IN (100, 100, 100, 100, 100)`, which makes 25 rows, not 5: under the editor, with the result, and to the assistant. It is a note, as a model may mean it: `(early, late, late)` for each day.
+- Changed: the LLM's guide shows how to write every pair of the things of two tables, a `KNOWN ... IN DOMAIN(t.Col)` on a line each, and no longer has the vector and the matrix, which gemma didn't use. Both stay in the language.
+- Changed: gemma has a context of 32k tokens in the place of 16k, in the benchmark and the playground: a long conversation lost the start of its guide.
+
 ## 0.12.0 (2026-12-28)
 
 - New: a vector form for known columns, `KNOWN (J IN 1..3, Cost) IN (100, 150, 135)`: one value per value of the first column, in order, `_` for one with no row. The list may be a `GLOBAL` or a `FILE`. The number of values must match, and `KNOWN (J, Cost) IN (100, 150, 135)` is an error that shows the new form. The five reference models whose request gives plain lists use it.

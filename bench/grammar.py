@@ -109,8 +109,9 @@ cond ::= and-or (ww ("AND" | "OR") ww and-or)*
 and-or ::= ("NOT" s){0,3} ("ALLDIFFERENT" s "(" w reference w ")" | expr relation?)
 relation ::= w ("=" | "<>" | "!=" | "<=" | ">=" | "<" | ">") w expr | ww ("NOT" ss)? "IN" s source
 expr ::= "-"? term (w [+-] w term){0,60}
-term ::= factor (s ("*" w "-"? factor | "/" s int | "%" w factor)){0,6}
-factor ::= int ("." [0-9]{1,6})? | aggregate | reference | "(" w (choice | cond) w ")"
+term ::= factor (s ("*" w "-"? factor | "//" w factor | "/" s int | "%" w factor)){0,6}
+factor ::= primary (s "^" w primary)?
+primary ::= int ("." [0-9]{1,6})? | aggregate | reference | "(" w (choice | cond) w ")"
 reference ::= name tests? ("." name)?
 choice ::= "IF" s cond ww "THEN" ss expr ww "ELSE" ss argument
 argument ::= choice | expr

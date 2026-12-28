@@ -68,6 +68,14 @@ test("a remainder goes from 0 up, also of a negative number and in a condition",
     withModel(model(-2, "MINIMIZE"), (file) => assert.match(run(file).stdout, /objective \(o\): -12\n/));   // -4
 });
 
+test("a quotient is rounded down, and a power is a product, as in CLP(FD)", { skip }, () => {
+    const floor = (a, m) => Math.floor(a / m), as = [-7, -6, -1, 0, 5, 9];
+    const rows = as.map((a, i) => `(${i + 1}, ${a})`).join(", ");
+    withModel(`TABLE t\n  KNOWN (I, K) IN (${rows})\n  UNKNOWN A IN -9..9\n  UNKNOWN Q IN -99..99\n  UNKNOWN R IN -99..99\n  UNKNOWN C IN -999..999\nCONSTRAINT c\n  FOREACH r IN t\n`
+        + `  MUSTBE r.A = r.K\n  MUSTBE r.Q = r.A // 3\n  MUSTBE r.R = (r.A + 1) // 4\n  MUSTBE r.C = r.A ^ 3\n`,
+              (file) => { const out = run(file).stdout; as.forEach((a, i) => assert.ok(out.includes(`[${i + 1},${a},${a},${floor(a, 3)},${floor(a + 1, 4)},${a ** 3}]`), out)); });
+});
+
 test("a number times itself, which CLP(FD) writes as a square", { skip }, () => {
     withModel(`TABLE t\n  KNOWN I IN 1..2\n  UNKNOWN A IN -5..5\nCONSTRAINT c\n  MUSTBE SUM(t.A) = 3\nOBJECTIVE o\n`
         + `  LOCAL a = t[I = 1].A - 4\n  LOCAL b = t[I = 2].A\n  MINIMIZE a * a + b * b\n`,

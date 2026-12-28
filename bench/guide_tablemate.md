@@ -46,7 +46,7 @@ Writing the tables right is the hard part: the statements follow from them. Go t
 | a plan says | the table |
 |---|---|
 | for each thing, the one place, day or amount it gets | a row per thing, with what is known about it: `KNOWN (Parcel, Kg) IN ((Desk, 30), (Chair, 8))`, `UNKNOWN Truck IN (Small, Big)`, or `UNKNOWN Day IN 1..7`, or `UNKNOWN Amount IN 0..60` |
-| for each pair, whether it happens (a person works several shifts, a guest may get no room) | a row per pair: `KNOWN (Person, Pay) IN ((Vera, 12), (Wyn, 15))`, `KNOWN Shift IN (MonAM, MonPM)`, `UNKNOWN Works IN 0..1` |
+| for each pair, whether it happens (a person works several shifts, a guest may get no room) | a row per pair: `KNOWN (Person, Pay) IN ((Vera, 12), (Wyn, 15))`, `KNOWN Shift IN (MonAM, MonPM)`, `UNKNOWN Works IN 0..1`; when each has a table of its own, `KNOWN Person IN DOMAIN(people.Person)`, `KNOWN Shift IN DOMAIN(shifts.Shift)` |
 | for each position, what comes there (a route, a queue) | a row per position: `KNOWN Stop IN 1..3`, `UNKNOWN Shop IN (...)` |
 | for each named number to find ("a < b < c"), its value | a row per name, with what the request says about it, its place in the order and its group: `KNOWN (Name, Place) IN ((A, 1), (B, 2), (C, 3))`, `UNKNOWN Value IN (2, 5, 9)`; not a row per value that chooses a name |
 | for each period, how much is made and how much is left | a row per period: `KNOWN (Month, Need) IN ((1, 30), (2, 50), (3, 20))`, `UNKNOWN Made IN 0..60`, `UNKNOWN Left IN 0..40` |
@@ -91,18 +91,17 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
 | `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
-| `    KNOWN (C1 IN (x, y, z), C2) IN (5, 7, 4)` | a vector, for a plain list of numbers in the request: one value of `C2` per value of `C1`, in the same order; the same as the tuples `(x, 5), (y, 7), (z, 4)`; `C1` may also be `1..3`, and the list a `GLOBAL` |
-| `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
-| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, a vector or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
+| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, from a CSV file: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
-| `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
-| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once |
+| `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples |
+| `    KNOWN A IN DOMAIN(t.Col)` and, on a line of its own, `KNOWN B IN DOMAIN(u.Col2)` | a row for every pair of a thing of the table `t` and a thing of the table `u` |
+| `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once; `ROWS` takes the rows of one table, never the pairs of two (the line above) |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
 | `    UNKNOWN Col IN 0..MAX(t.Col2)` | any range `a..b` may take its ends from `GLOBAL` numbers (`1..days`, `1..days - 1`) or from known columns of another table, with `MAX`, `MIN`, `SUM`, `COUNT`; in a condition and in brackets, also from a row (`cells[X IN c.X - 1..c.X + 1]`) |
 | `    UNKNOWN Col IN (Van1, Van2, Van3)` | a name the solver determines; compare it with `=`, `<>` or `IN` |
 | `    UNKNOWN Col IN DOMAIN(t.Col2)` | one of the values of a known column of another table (also for `KNOWN`; also `DOMAIN(t[...].Col2)`) |
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
-| `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, a matrix's rows, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`. Anywhere else, look the data up in the table |
+| `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`. Anywhere else, look the data up in the table |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
 | `CONSTRAINT name` | a requirement, followed by its statements |
@@ -116,7 +115,7 @@ Every requirement needs a `CONSTRAINT` block with a name of its own, one word th
 
 A **lookup** picks rows by their values, naming each column: `rota[Person = Zed, Shift = MonAM]`. All the tests in the brackets hold; a test is `Col = e`, `Col <> e`, `Col < e` (and `<= > >=`), `Col IN (v1, v2)`, `Col NOT IN (...)`, `Col IN 1..3` or `Col IN DOMAIN(u[...].Col2)` (the values another table lists) or `Col IN r.Col2` (the list in a cell of the row `r`), where `e` may be a value (`Zed`, `2`), a loop variable, or a column of a row in scope (`x.Day + 1`). `rota` alone is all its rows.
 
-A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `+ - * %`: `rota[Shift = MonAM OR Person = Zed]`, `seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]`. A bare name in it is the table's own column; other rows are written `s.Col`. There is no `WHERE`.
+A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `+ - * // % ^`: `rota[Shift = MonAM OR Person = Zed]`, `seats[ABS(Line - s.Line) + ABS(Place - s.Place) = 1]`. A bare name in it is the table's own column; other rows are written `s.Col`. There is no `WHERE`.
 
 | form | value |
 |---|---|
@@ -140,7 +139,7 @@ A test may also be any other condition on the row, with `OR`, `NOT`, `ABS` and `
 
 A `FOREACH` applies to **every statement after it, to the end of the block**, like "for each" in a sentence. A block has at most one: to loop over several things, put them all in it, with a comma between them, and each may use the names before it. A requirement that needs another `FOREACH` is two: write two `CONSTRAINT`s. Each loop variable and `LOCAL` needs a new name, not a table's.
 
-A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and `n % 2`, the remainder of a division, on numbers. `n % 2 = 1` says that `n` is odd, and `s.Place % 6 + 1` is the place after `s.Place` in a circle of six, numbered from 1. What follows `%` is known and positive, and the result goes from 0 to one less, also when `n` is negative: `-1 % 6` is 5. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
+A row is used as `r.Col`. In conditions: `= <> < <= > >=`, `AND`, `OR`, `NOT`, `x IN (v1, v2)`, `x NOT IN (...)`, `x IN 1..3`, and `+ - *`, `ABS(e)`, the absolute value, and `n % 2`, the remainder of a division, on numbers. `n % 2 = 1` says that `n` is odd, and `s.Place % 6 + 1` is the place after `s.Place` in a circle of six, numbered from 1. What follows `%` is known and positive, and the result goes from 0 to one less, also when `n` is negative: `-1 % 6` is 5. `n // 6` is the division rounded down, and `a ^ 2` a power: `SUM(t.Load) ^ 2`; what follows `//` or `^` is known and positive too. Use parentheses to group. A condition in parentheses is also a number, 1 if it holds and 0 if not: `(load > 0)`. A number that depends on a condition is `(IF c THEN a ELSE b)`, always with its `ELSE` and in parentheses: `x.Pay * (IF x.Part = night THEN 2 ELSE 1)`, `(IF r.Day = 1 THEN 0 ELSE stock[Day = r.Day - 1].Left)`; for several cases, `ELSE IF c2 THEN ...`. `IF` is never a statement: a requirement that holds only sometimes is `MUSTBE ... WHENEVER ...`.
 
 How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`, `>= n` for at least, `<= n` for at most. None of them has it: `COUNT(t[..., Col = v]) = 0`. All of them have it: none has another, `COUNT(t[..., Col <> v]) = 0`. A chosen column always goes in the brackets with its value, `COUNT(rota[Shift = s, Works = 1])`: without it, `COUNT(rota[Shift = s])` is how many rows there are, chosen or not. `COUNT(...) <= 1` over two rows allows neither or either one, and forbids only both.
 
@@ -439,7 +438,7 @@ OBJECTIVE shortest_route
 | `cells[(X, Y) <> (c.X, c.Y)]` | `cells[X <> c.X OR Y <> c.Y]`: one value at a time |
 | `parcels.Kg <= 30`, for each parcel | `FOREACH p IN parcels`, `MUSTBE p.Kg <= 30` |
 | `a => b`, `a -> b`, `IF a THEN MUSTBE b` | `MUSTBE b WHENEVER a` |
-| `0.5 * x <= 20`, `x / 2 <= 20` | `x <= 40`; there are no decimals and no division (but `x % 2` is the remainder) |
+| `0.5 * x <= 20`, `x / 2 <= 20` | `x <= 40`; there are no decimals and no `/`. `x // 2 <= 20` is not the same: it is rounded down, so it lets 41 pass |
 | `areas[Sites = A]`, `areas[Sites IN A]` | a list goes after `IN`: `COUNT(A IN x.Sites FOR x IN areas)` |
 | `SUM(e FOR x in t)` | `SUM(e FOR x IN t)`: keywords are in capitals |
 | an `UNKNOWN` for a total, or for what is used, and no `MUSTBE` that ties it | the expression itself, or a `MUSTBE ... =` for every row |

@@ -1306,7 +1306,7 @@ async function main() {
     };
     $("about").innerHTML = INFO;
     $("about").onclick = () => showAbout({
-        solver: [...$("solver").options].map((o) => o.textContent).join(", or "),
+        solver: $("solver").options[[...$("solver").options].findIndex(option => option.value.startsWith($("solver").value))].textContent, /* [...$("solver").options].map((o) => o.textContent).join(", or "), */
         llm: llmLine({ isStatic: !!config.static, models: llmModels, model: assistant ? currentModel() : "" }),
     });
     $("new-file").onclick = newFile;

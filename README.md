@@ -1,8 +1,6 @@
 # tablemate
 
-**tablemate** is a table-based modelling language thought to serve as a bridge (or intermediate representation, IR) between natural language and constraint solvers. You state a problem as a table with blanks; the solver fills them in, and every plan or conflict is reported against your own requirement specification.
-
-**NOTE**: tablemate is not a "solver". In the current implementation CLP(FD) does the solving (or HiGHS through MiniZinc, if chosen), and the library does the modelling around it.
+**tablemate** is a table-based modelling language thought to serve as a bridge (or intermediate representation, IR) between natural language and constraint solvers. You state a problem as a table with blanks and a few named rules; the solver fills them in, and every plan or conflict is reported against your own requirement specification.
 
 **Status**: the language is in place; it is being refined in a playground (an editor, with an optional local LLM assistant), after a first series of LLM benchmark runs. The parts:
 - the **tablemate** Prolog library, for modelling problems as tables over CLP(FD);
@@ -13,7 +11,80 @@
 - the **benchmark** ([docs/benchmark.md](docs/benchmark.md)): an LLM writes the model, the harness feeds its errors back, and a judge compares the result with an independent gold model, requirement by requirement;
 - the **playground** (`web/`): write, check and solve a model in an editor, with a request above it and an optional local assistant whose proposals are tested before you apply them.
 
-Earlier experiments are in `experiments/`, which is not versioned.
+
+## Why tablemate?
+
+**A modelling language that a person and a local LLM can both read.** From a problem described in words, a small local LLM turns it into a tablemate model that can be checked and solved.
+
+### The problem
+
+Rosters, timetables, deliveries, production plans: constraint solvers have handled these for decades. The hard part is getting from "Bob can't work on Monday" to something a solver accepts. That takes a specialist, or an LLM.
+
+An LLM can write the model, but then who checks it? A model that runs isn't necessarily right. It can leave a rule out, or misread one, and still return a neat plan. The person who knows the problem is the one who could notice, and languages such as MiniZinc, AMPL or Python with OR-Tools were designed for engineers.
+
+So the open question isn't only "can an LLM write it?", but **"can the person who asked tell whether it is right?"**
+
+### The idea
+
+> Ann, Bob and Cleo cover the desk from Monday to Thursday. Someone must be there every day. Nobody works more than two days. Bob can't do Monday. Use Cleo as little as possible.
+
+```
+TABLE rota
+    KNOWN   Person IN (Ann, Bob, Cleo)
+    KNOWN   Day    IN (Mon, Tue, Wed, Thu)
+    UNKNOWN Works  IN 0..1
+
+CONSTRAINT someone_every_day
+    FOREACH d IN DOMAIN(rota.Day)
+    MUSTBE COUNT(rota[Day = d, Works = 1]) >= 1
+
+CONSTRAINT at_most_two_days_each
+    FOREACH p IN DOMAIN(rota.Person)
+    MUSTBE COUNT(rota[Person = p, Works = 1]) <= 2
+
+CONSTRAINT bob_not_on_monday
+    MUSTBE rota[Person = Bob, Day = Mon].Works = 0
+
+OBJECTIVE few_days_for_cleo
+    MINIMIZE COUNT(rota[Person = Cleo, Works = 1])
+```
+
+The best plan needs no Cleo: Ann takes Monday and Thursday, Bob Tuesday and Wednesday. If everyone could work one day at most, there would be no plan, and the answer would say why:
+
+```
+No plan. These constraints cannot hold together:
+  at_most_two_days_each
+  someone_every_day
+```
+
+What makes it different:
+
+- **Everything is a table.** `KNOWN` columns are the facts, `UNKNOWN` columns are what the solver decides, and the plan is the same table, filled in. There are no arrays or index sets.
+- **Things have names, not positions.** `rota[Person = Bob, Day = Mon]` says what it means, and it is the same as `rota[Day = Mon, Person = Bob]`. Nothing depends on the order of a list.
+- **Every requirement has a name.** The model reads as a checklist of the request, and a conflict is reported in the same words.
+- **Errors say what to write.** `the table has no column Work; its columns are Person, Day, Works`. This helps a person, and lets an LLM correct itself before anything is solved.
+- **The solver is not ours.** tablemate translates to established ones: CLP(FD) in SWI-Prolog, or HiGHS through MiniZinc.
+
+### Why local LLMs?
+
+- **Privacy.** Rosters, costs and customers are data that many companies can't send to an outside service.
+- **Cost and independence.** It runs on one consumer graphics card, with no fee per request, and works offline.
+- **It is where help is needed.** Larger models write formal languages better, though not reliably: on a public set of 100 industrial problems, a frontier model got 57% right in MiniZinc (https://arxiv.org/abs/2607.20456).
+
+The price is that no LLM has seen tablemate in its training. It learns the language from a guide in its prompt, of about 10,000 tokens.
+
+### Where we are
+
+- The language, both solvers, and a playground with an optional local assistant all work.
+- With only the guide, gemma4:12b writes tablemate about as well as MiniZinc, which has been public for many years. We don't claim that it writes it better. A benchmark will be published when there is a result to show.
+- What it gets wrong is now mostly **meaning, not syntax**: a rule that the request takes for granted, or the end of a month taken for its start.
+
+That is why we look beyond a single attempt:
+
+1. **Several attempts, one answer.** The LLM writes a few independent models, all are solved, and the answer most of them agree on wins. Agreement also says how far to trust it. *(In a trial on 44 problems, five attempts of gemma 4 12B got 35 right, and 23 answers had at least four that agreed on, all right.)*
+2. **A person in the loop.** Where the models disagree, show the plans and the rules that differ, in words the person used.
+3. **A fine-tuned model** (work-in-progress).
+
 
 ## Repository layout
 

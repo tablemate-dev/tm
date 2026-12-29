@@ -275,7 +275,7 @@ button.icon.toggle[aria-pressed="true"] { color: var(--accent-ink); background: 
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--hover); outline: none; }
 
 /* a modal dialog (dialog.mjs) */
-dialog.dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: 12px;
+dialog.dialog { max-width: min(32rem, calc(100vw - 2rem)); padding: 1.2rem 1.4rem; border: 1px solid var(--border); border-radius: 12px;
                 background: var(--panel); color: var(--text); box-shadow: var(--shadow), 0 12px 40px rgba(8, 20, 19, 0.2); }
 dialog.dialog::backdrop { background: rgba(8, 20, 19, 0.45); }
 .dialog h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }

@@ -22,7 +22,6 @@
    forall(( member(F, Files), file_name_extension(Base, pl, F), file_name_extension(Base, tm, IR) ),
           ir_load(IR, _)).
 
-
 :- begin_tests(table).
 
 test(find_all_selects_on_known_columns) :-
@@ -2218,6 +2217,32 @@ test(unlimited_columns) :-
     service(solve_model, None, D2),
     assertion(D2.answer.status == unsat),
     assertion(\+ get_dict(unlimited, D2.answer, _)).
+
+% A term of a goal made of known values only is a fixed part, with its value; one that a choice can change isn't, nor is
+% a plain number; only for the goals solved for.
+test(fixed_parts_of_a_goal) :-
+    Tables = "TABLE jobs\n  KNOWN (Job, Pay) IN ((a, 3), (b, 4))\n  UNKNOWN Who IN (x, y)\n\c
+              TABLE costs\n  KNOWN (P, Fee) IN ((x, 5), (y, 6))\n",
+    forall(member(Goal-Expected,
+                  [ "MINIMIZE SUM(jobs.Pay) + SUM(costs[P = j.Who].Fee FOR j IN jobs)"-["SUM"-[jobs]-7],
+                    "MINIMIZE COUNT(jobs[Who = x]) + 7"-[],
+                    "MINIMIZE SUM(j.Pay * (j.Who = x) FOR j IN jobs)"-[],
+                    "MINIMIZE COUNT(jobs[Who = x]) - 2 * MAX(costs.Fee)"-["MAX"-[costs]-12],
+                    "LOCAL pay = SUM(jobs.Pay)\n  MINIMIZE pay + COUNT(jobs[Who = x])"-["SUM"-[jobs]-7],
+                    "MINIMIZE SUM(j.Pay * c.Fee FOR j IN jobs, c IN costs) + COUNT(jobs[Who = x])"-["SUM"-[jobs, costs]-77] ]),
+           (   format(string(Text), "~wOBJECTIVE o\n  ~w\n", [Tables, Goal]),
+               service(check_model, Text, D),
+               assertion(D.status == ok),
+               findall(A-T-V, ( member(P, D.fixed_parts), _{goal: o, aggregate: A, tables: T, value: V} :< P ), Found),
+               assertion(Goal-Found == Goal-Expected)
+           )),
+    string_concat(Tables, "OBJECTIVE o\n  MINIMIZE COUNT(jobs[Who = x])\nOBJECTIVE p\n  MINIMIZE SUM(jobs.Pay) + COUNT(jobs[Who = y])\n", Two),
+    forall(member(Solve-Goals, ["SOLVE o\n"-[], "SOLVE o THEN p\n"-[p]]),
+           (   string_concat(Two, Solve, Text),
+               service(solve_model, Text, D),
+               findall(G, ( member(P, D.fixed_parts), get_dict(goal, P, G) ), Found),
+               assertion(Solve-Found == Solve-Goals)
+           )).
 
 test(an_error_has_the_corrected_text) :-
     service(check_model, "TABLE t\n  KNOWN A IN 1..2\n  UNKNOWN X IN 0..1\nCONSTRAINT c\n  MUSTBE SUM(t.X) == 1\n", D),

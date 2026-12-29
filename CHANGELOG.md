@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.14.1 (2026-12-29)
+
+- New: the playground says when part of a goal is the same whatever the solver chooses, with its value: `SUM(p.AdditionalCost FOR p IN projects)` is 60 for any choice of consultants, where the cost was meant to depend on them. It is under the editor, with the result and a test, and in the assistant's second look. It is a note, as a goal may add a fixed amount.
+
 ## 0.14.0 (2026-12-29)
 
 - New: "Ask for several models" in the playground's assistant. It writes up to five models of the request, each on its own, and they are solved; it stops when three give the same answer. The page says how many agree, shows two models side by side, with their constraints and plans, and puts the one you choose in the editor to review.

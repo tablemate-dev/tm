@@ -32,6 +32,7 @@ export function shapeTest(raw, blocks) {
         out.tables = answer.tables?.length ? answer.tables.map(tableSummary)
             : raw.tables.map(({ name, columns, unknown, count, copies, repeated }) => ({ name, columns, unknown, ...(copies ? { count, copies, repeated } : {}) }));
     if (answer.unlimited?.length) out.unlimited = answer.unlimited;
+    if (raw.fixed_parts?.length) out.fixed_parts = raw.fixed_parts;
     const low = answer.status === "sat" ? objectivesOf(raw).filter((o) => o.value <= 0) : [];
     if (low.length) out.low_goals = low;
     const solvedFor = (b) => (b.kind === "CONSTRAINT" ? !raw.left_out?.includes(b.label)

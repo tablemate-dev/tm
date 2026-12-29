@@ -8,7 +8,7 @@ import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
-import { copiesText, factsText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
+import { copiesText, factsText, fixedText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
@@ -394,6 +394,22 @@ test("a tuple written twice, a column that nothing limits, and a goal at 0 or be
     assert.ok(resultText(raw).includes(unlimitedText(["pairs.X"])));
     assert.equal(factsText(shapeTest({ ...raw, goals: ["gain"], tables: [], answer: { ...answer, tables: [], objectives: [5], unlimited: [] } }, [])), "");
     assert.equal(factsText(shapeTest({ ...raw, tables: [], answer: { status: "timeout", unlimited: ["pairs.X"] } }, [])), unlimitedText(["pairs.X"]));
+});
+
+test("a part of a goal that no choice can change is told as a fact", () => {
+    const parts = [{ goal: "cost", aggregate: "SUM", tables: ["jobs"], value: 60 }, { goal: "cost", aggregate: "MAX", tables: [], value: 3 }];
+    const note = fixedText(parts);
+    assert.match(note, /^Part of the goal cost, its SUM over jobs, is 60 whatever the solver chooses: .*\nPart of the goal cost, its MAX of known values, is 3 /);
+    assert.match(fixedText([{ ...parts[0], tables: ["a", "b"] }]), /its SUM over a and b, is/);
+    assert.equal(fixedText(undefined), "");
+    const raw = { status: "ok", tables: [], goals: ["cost"], objective_text: "cost", rules_out: null, fixed_parts: parts,
+        answer: { status: "sat", objective: 65, objectives: [65], unlimited: [], answer_tables: null, tables: [] } };
+    const tested = shapeTest(raw, [{ kind: "OBJECTIVE", label: "cost" }]);
+    assert.equal(factsText(tested), note);
+    assert.ok(testText(tested).includes(note));
+    assert.ok(resultText(raw).includes(note));
+    assert.ok(resultText({ ...raw, answer: undefined }).includes(note));
+    assert.equal(factsText(shapeTest({ ...raw, fixed_parts: [] }, [])), "");
 });
 
 test("the second look gives the corrected model, with the request, whole or a few blocks", async () => {

@@ -92,7 +92,7 @@ ir_prolog_(File, Text) :-
     nb_setval(ir_directory, Directory),                 % the FILEs are relative to it
     read_file_to_string(Path, String, []),
     split_string(String, "\n", "", Lines),
-    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named, ir_block_names, ir_broken_solve]), nb_setval(Key, [])),
+    forall(member(Key, [ir_errors, ir_broken, ir_broken_tables, ir_indents, ir_declared, ir_chosen, ir_lists, ir_named, ir_block_names, ir_broken_solve, ir_fixed_parts]), nb_setval(Key, [])),
     nb_setval(ir_partial, false),
     file_tokens(Lines, 1, Tokens),
     blocks(Tokens, Blocks0),
@@ -2891,6 +2891,8 @@ translated(Declarations, Clauses) :-
     findall(clause(objective_text(Goal), true, []), member(Goal, Goals), GoalClauses0),
     ( LeftOut == [] -> GoalClauses = GoalClauses0 ; append(GoalClauses0, [clause(left_out(LeftOut), true, [])], GoalClauses) ),
     answer_clauses(Declarations, Ctx, AnswerClauses),
+    nb_getval(ir_fixed_parts, FixedParts),
+    findall(C, ( member(Goal, Goals), member(Goal-C, FixedParts) ), FixedClauses),
     % names/2 (names/3, with the table's name, when there are several tables): for printing a plan
     findall(clause(Fact, true, []),
             (   member(table(T, Cols, _, _), Tables),
@@ -2898,7 +2900,7 @@ translated(Declarations, Clauses) :-
                 ( Tagged == true -> Fact = names(T, C, Vs) ; Fact = names(C, Vs) )
             ),
             NameClauses),
-    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses], Clauses).
+    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses, FixedClauses], Clauses).
 
 % block_result(+Statements, +N, +What, +Partial, +Ctx, -Clause): the block's clause; fails if it has an
 % error, which is noted, with those of the statements that don't need the wrong one: without it if
@@ -4050,6 +4052,7 @@ domain_union(X, D0, D0\/X).
 block_clause(What, N, Surface0, Ctx, Clause) :-
     b_setval(ir_names, []),
     b_setval(ir_goal, none),
+    b_setval(ir_goal_parts, []),
     b_setval(ir_counting, false),
     (   What = constraint(Label), nb_current(ir_reify_labels, Reified),
         normal_label(Label, Normal), memberchk(Normal, Reified)
@@ -4079,7 +4082,29 @@ block_clause(What, N, Surface0, Ctx, Clause) :-
     ;   Head = objective(Goal, Rows)
     ),
     b_getval(ir_names, Names),
-    Clause = clause(Head, Body, Names).
+    Clause = clause(Head, Body, Names),
+    b_getval(ir_goal_parts, Parts),
+    ( What = objective(Name), nb_getval(ir_partial, false) -> forall(member(Part, Parts), fixed_part(Name, Part, Tree, Ctx)) ; true ).
+
+% fixed_part(+Goal, +Part, +Tree, +Ctx): notes the clause fixed_part(Goal, Aggregate, Tables, Value, Rows) for a term of
+% the goal that nothing chosen can change: the OBJECTIVE, with its LOCALs, for that term alone.
+fixed_part(Goal, part(E, F, Source), Tree0, Ctx) :-
+    append(Before, [node(N, optimize(_, _), Children)], Tree0),
+    append(Before, [node(N, only(E, Value), Children)], Tree),
+    b_setval(ir_names, []),
+    b_setval(ir_strict_rows, []),
+    b_setval(ir_item_rows, []),
+    b_setval(ir_lookups, 0),
+    register(Rows, 'Rows'),
+    catch(once(( statements(Tree, Ctx, Rows, [], Goals), conjunction(Goals, Body0), settle_lookups(Body0, Body) )), ir_error(_, _), fail),
+    !,
+    (   Source = '$pair'(T1, _, T2) -> Tables0 = [T1, T2] ; Tables0 = [Source] ),
+    include([T]>>( atom(T), table_columns(T, Ctx, _) ), Tables0, Tables),
+    b_getval(ir_names, Names),
+    nb_getval(ir_fixed_parts, Parts),
+    append(Parts, [Goal-clause(fixed_part(Goal, F, Tables, Value, Rows), Body, Names)], Parts1),
+    nb_setval(ir_fixed_parts, Parts1).
+fixed_part(_, _, _, _).
 
 statements([], _, _, _, []).
 statements([node(N, Statement, Children)|Nodes], Ctx, Rows, Env, Goals) :-
@@ -4196,6 +4221,8 @@ statement(optimize(Sense, E), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     no_children(Children, N, Sense),
     with_own_rows(fd_expression(E, N, Ctx, Rows, Env, Pre, Term), Founds1),
     not_fixed(E, N, Ctx, Env),
+    findall(part(P, F, Source), ( term_of(E, P), fixed_aggregates(P, Ctx, Env, [F-Source|_]) ), Parts),
+    b_setval(ir_goal_parts, Parts),
     founds(E, Env, Founds0),
     append(Founds0, Founds1, Founds),
     must_have_rows(Founds, N),
@@ -4203,6 +4230,17 @@ statement(optimize(Sense, E), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     Goal =.. [Sense, Value],
     b_setval(ir_goal, Goal),
     append(Pre, [Value #= Term|Tail], Goals).
+
+% One term of a goal, on its own (fixed_part/4).
+statement(only(E, Value), N, _, Ctx, Rows, Env, Env, Goals, Tail) :-
+    fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
+    register(Value, 'Value'),
+    append(Pre, [Value #= Term|Tail], Goals).
+
+% term_of(+E, -Term): the terms that E adds up or takes away.
+term_of(within(Nodes, E), within(Nodes, T)) :- !, term_of(E, T).
+term_of(op(Op, A, B), T) :- memberchk(Op, [+, -]), !, ( term_of(A, T) ; term_of(B, T) ).
+term_of(E, E).
 
 % A lookup t[Key = e], with e chosen: the row whose given Key is e's value, as the solver
 % chooses it (CLP(FD)'s element/3, in the library's lookup_row/6). The row's other columns are

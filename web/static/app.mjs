@@ -10,7 +10,7 @@ import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
 import { ENOUGH, MOST, answerText, factsOf, tally, verdictOf, vote } from "./voting.mjs";
-import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText, unlimitedText, factsText } from "./prompts.mjs";
+import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText, unlimitedText, fixedText, factsText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
 import { showAbout, llmLine } from "./about.mjs";
@@ -434,7 +434,7 @@ function resultCard(run) {
     const r = run.result, a = r.answer;
     const card = document.createElement("div");
     const leftOut = r.left_out?.length ? `<div>left out: ${r.left_out.map(escape).join(", ")}</div>` : "";
-    const copies = [copiesText(r.tables), unlimitedText(a?.unlimited)].filter(Boolean).join("\n");
+    const copies = [copiesText(r.tables), unlimitedText(a?.unlimited), fixedText(r.fixed_parts)].filter(Boolean).join("\n");
     const note = copies && `<div class="note">${escape(copies)}</div>`;
     const kind = r.status !== "ok" ? "error" : a?.status || "ok";
     card.className = `card ${kind}`;
@@ -1148,7 +1148,7 @@ async function check() {
         box.className = "check ok";
         box.textContent = `Reads correctly: ${n(r.tables.length, "table")}, ${n(r.constraints.length, "constraint")}` +
                           (r.goals?.length > 1 ? `, ${r.goals.join(" then ")}` : r.objective ? ", an objective" : "") + (r.left_out?.length ? `; left out: ${r.left_out.join(", ")}` : "");
-        const copies = copiesText(r.tables);
+        const copies = [copiesText(r.tables), fixedText(r.fixed_parts)].filter(Boolean).join("\n");
         if (copies) {
             const note = document.createElement("div");
             note.className = "note";

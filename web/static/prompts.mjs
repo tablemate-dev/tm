@@ -32,6 +32,7 @@ export function testText(t, what = "The proposal") {
     const copies = copiesText(t.tables);
     if (copies) out.push(copies);
     if (t.unlimited?.length) out.push(unlimitedText(t.unlimited));
+    if (t.fixed_parts?.length) out.push(fixedText(t.fixed_parts));
     if (t.unused?.length) out.push(`Not solved for, as the SOLVE says: ${t.unused.join(", ")}.`);
     if (t.plans === "none")
         out.push(t.conflict?.length
@@ -111,19 +112,27 @@ export function unlimitedText(columns) {
     return `Nothing in the model limits ${columns.join(", ")}, or depends on ${one ? "it" : "them"}: any value of ${one ? "its range" : "their ranges"} is as good as another.`;
 }
 
+// The terms of the goals that no choice can change (src/service.pl's fixed_parts), such as a cost that was meant to depend
+// on who does the job. Not a mistake in itself: a goal may add an amount that is always there. "" if there are none.
+export function fixedText(parts) {
+    return (parts ?? []).map(({ goal, aggregate, tables, value }) =>
+        `Part of the goal ${goal}, its ${aggregate}${tables.length ? ` over ${tables.join(" and ")}` : " of known values"}, is ${value} whatever the solver chooses: ` +
+        "it makes no plan better than another. If it should depend on what is chosen, use an UNKNOWN column in it.").join("\n");
+}
+
 // What is certain of a model that runs, for the assistant's second look: a test's (testing.mjs) copied rows, columns
-// that nothing limits, and goals at 0 or below. Each was more common in gemma's wrong models than in its right ones. That
+// that nothing limits, parts of a goal that are fixed, and goals at 0 or below. Each was more common in gemma's wrong models than in its right ones. That
 // a constraint rules out no plan was not (32% of the right, 24% of the wrong), so it isn't said here.
 export function factsText(t) {
     const low = (t.low_goals ?? []).map((o) => `In the best plan, ${o.name ?? "the objective"} is ${o.value}${o.value < 0 ? ", below zero" : ""}.`);
-    return [copiesText(t.tables), unlimitedText(t.unlimited), ...low].filter(Boolean).join("\n");
+    return [copiesText(t.tables), unlimitedText(t.unlimited), fixedText(t.fixed_parts), ...low].filter(Boolean).join("\n");
 }
 
 // A service result (src/service.pl) as text, for the LLM and for copying: the ANSWER's tables.
 export function resultText(result) {
     if (result.status !== "ok") return `The model could not be run:\n${result.error}`;
     const a = result.answer;
-    const copies = [copiesText(result.tables), unlimitedText(a?.unlimited)].filter(Boolean).join("\n");
+    const copies = [copiesText(result.tables), unlimitedText(a?.unlimited), fixedText(result.fixed_parts)].filter(Boolean).join("\n");
     if (!a) return `The model reads correctly.${copies && `\n\n${copies}`}`;
     const leftOut = (result.left_out?.length ? `\n\nLeft out by the SOLVE: ${result.left_out.join(", ")}.` : "") + (copies && `\n\n${copies}`);
     if (a.status === "timeout") {

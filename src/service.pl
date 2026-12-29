@@ -36,6 +36,9 @@
         goals        the names of all, in their rank
         left_out     the constraints that its SOLVE leaves out (they are not in constraints)
         answer_tables  the tables its ANSWER names, or null if it has none
+        fixed_parts  the terms of its goals that the solver's choices can't change, each an aggregate of known
+                     values: [_{goal, aggregate, tables, value}], as in _{goal: cost, aggregate: "SUM", tables: [jobs],
+                     value: 60}; tables is [] if it goes over values
         prolog       the Prolog it is translated into
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
                      rows}], objective: Value or null, objectives: [Value], one
@@ -123,7 +126,7 @@ failed(Error, File, Dict) :-
     ).
 
 checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
-                   objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut, goals: Goals}) :-
+                   objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut, goals: Goals, fixed_parts: Fixed}) :-
     ir_prolog(File, Prolog),
     ir_load(File, M),
     rows(M, Rows),
@@ -134,7 +137,10 @@ checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: O
     (   catch(M:objective_text(ObjectiveText0), _, fail) -> ObjectiveText = ObjectiveText0 ; ObjectiveText = null ),
     (   catch(M:answer_tables(AnswerTables0), _, fail) -> AnswerTables = AnswerTables0 ; AnswerTables = null ),
     (   catch(M:left_out(LeftOut0), _, fail) -> LeftOut = LeftOut0 ; LeftOut = [] ),
-    findall(G, catch(M:objective_text(G), _, fail), Goals).
+    findall(G, catch(M:objective_text(G), _, fail), Goals),
+    findall(_{goal: G, aggregate: Aggregate, tables: Ts, value: V},
+            ( catch(M:fixed_part(G, F, Ts, V, Rows), _, fail), integer(V), string_upper(F, Aggregate) ),
+            Fixed).
 
 unlimited_names(M, Names) :-
     unlimited(M, Places),

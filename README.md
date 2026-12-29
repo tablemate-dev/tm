@@ -62,7 +62,7 @@ swipl src/answer.pl models/*/*.pl                     # every model: its best pl
 swipl src/answer.pl models/*/*.tm                     # the same, from tablemate
 node src/answer_minizinc.mjs models/*/*.tm             # the same with HiGHS, a mixed-integer solver, through MiniZinc
 swipl src/translate.pl models/rostering/ward.tm       # the Prolog a tablemate model is translated into
-swipl -g run_tests -t halt tests/tablemate_tests.pl   # 119 tests, about 9 s
+swipl -g run_tests -t halt tests/tablemate_tests.pl   # 173 tests, about 13 s
 ```
 
 `make` installs what is missing (the Python environment, the npm packages) and builds the editor's bundle, the static playground and the VS Code extension; `make help` lists the targets:

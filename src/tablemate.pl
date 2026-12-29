@@ -34,6 +34,8 @@
         holds_when/1,
         rules_out/2,
         unlimited/2,
+        view_row/2,
+        viewed/4,
         repeated/2,
         counts/2,
         group_counts/2,
@@ -193,6 +195,60 @@ rules_out(Problem, Result) :-
         )
     ;   Result = false
     ).
+
+%!  view_row(+Row, ?Holds) is det.
+%
+%   In view/2, of a GLOBAL that names rows: Row, starting with its table's name, is one of them if Holds is 1.
+view_row(Row, Holds) :-
+    b_getval(tm_viewed, Seen),
+    b_setval(tm_viewed, [Row-Holds|Seen]).
+
+%!  viewed(+Problem, +What, +Numbers, -View) is semidet.
+%
+%   What is still possible, with the constraints Numbers, for the GLOBAL that Problem was loaded to look at
+%   (ir_load/3's view(Name)), What being its view_of/2: the domain of its value, or a list Cells-Domain, of the
+%   domains of a row's cells and of whether it is one of its rows. A domain is as in fd_dom/2; that of a known
+%   value, the value. Each value left is tried, by propagation only, with no search (and for a few seconds in
+%   all), so some may be in no plan, but those that are not there are in none. Fails if the constraints clearly
+%   can't hold together.
+viewed(Problem, What, Numbers, View) :-
+    findall(V, viewed_(Problem, What, Numbers, V), [View]).
+
+viewed_(Problem, What, Numbers, View) :-
+    rows(Problem, Rows),
+    post(Numbers, Problem, Rows),
+    b_setval(tm_viewed, []),
+    ( What == value -> Head = view(Value, Rows) ; Head = view(rows, Rows) ),
+    once(Problem:Head),
+    get_time(Now),
+    Until is Now + 3,
+    (   What == value
+    ->  domain_of(Until, Value, View)
+    ;   b_getval(tm_viewed, Seen0),
+        reverse(Seen0, Seen),
+        maplist(domains_of_row(Until), Seen, View)
+    ).
+
+domains_of_row(Until, [_|Cells]-Holds, Domains-Domain) :-
+    maplist(domain_of(Until), Cells, Domains),
+    domain_of(Until, Holds, Domain).
+
+domain_of(_, V, V) :-
+    nonvar(V),
+    !.
+domain_of(Until, V, Domain) :-
+    get_time(Now),
+    (   Now < Until, fd_size(V, Size), integer(Size), Size =< 100
+    ->  fd_dom(V, Domain0),
+        W in Domain0,
+        findall(W, ( indomain(W), \+ \+ V = W ), [X|Xs]),       % none: no plan
+        foldl(domain_union, Xs, X, Union),
+        U in Union,
+        ( integer(U) -> Domain = U ; fd_dom(U, Domain) )
+    ;   fd_dom(V, Domain)
+    ).
+
+domain_union(X, D, D \/ X).
 
 %!  unlimited(+Problem, -Columns) is det.
 %

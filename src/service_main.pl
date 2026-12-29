@@ -1,6 +1,7 @@
 /*  swipl src/service_main.pl check MODEL.tm
     swipl src/service_main.pl solve MODEL.tm [SECONDS]
     swipl src/service_main.pl test MODEL.tm SECONDS LABELS   (LABELS a JSON list of strings)
+    swipl src/service_main.pl view MODEL.tm SECONDS NAME     (NAME, a GLOBAL's, as a JSON string)
     swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true, false or [Value...]})
     swipl src/service_main.pl minizinc-answer MODEL.tm SECONDS FOUND   ({"values": [...]} or {"conflict": [Place...]})
 
@@ -8,6 +9,10 @@
     (default 60) with the answer _{status: timeout}; with ranked goals of which the first are proven,
     settled has their best values.
 */
+
+% No thread for garbage collection: started just as the program ends, it can keep swipl (9.2.9) from ever exiting,
+% its answer already printed (about once in 10,000 runs). Without it the models take the same time.
+:- set_prolog_gc_thread(false).
 
 :- use_module(service).
 :- use_module(library(http/json)).
@@ -28,6 +33,9 @@ run(check, File, _, _, Dict) :-
 run(test, File, Seconds, Labels, Dict) :-
     catch(within(Seconds, test_model(File, Labels, Dict)), out_of_time,
           ( unlimited(Unlimited), timed_out(File, _{answer: _{status: timeout, unlimited: Unlimited}, rules_out: null}, Dict) )).
+run(view, File, Seconds, Name, Dict) :-
+    catch(within(Seconds, view_model(File, Name, Dict)), out_of_time,
+          Dict = _{status: error, error: "it took too long", line: null}).
 run(solve, File, Seconds, _, Dict) :-
     catch(within(Seconds, solve_model(File, Dict)), out_of_time,
           ( settled(Answer), timed_out(File, _{answer: Answer}, Dict) )).

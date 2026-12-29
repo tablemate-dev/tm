@@ -98,6 +98,14 @@ class ServerTest(unittest.TestCase):
         error = test('CONSTRAINT z\n  MUSTBE u.B = 1\n', "z")
         self.assertEqual((error["status"], error["line"]), ("error", 5))
 
+    def test_a_global_is_looked_at(self):
+        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT x_first\n  MUSTBE t[A = x].B = 1\nGLOBAL temp = SUM(t.B)\n'
+        view = self.call("POST", "/api/test", {"model": model, "labels": [], "view": "temp"})[1]["view"]
+        self.assertEqual((view["kind"], view["possible"], view["above"]), ("value", "2..3", ["x_first"]))
+        # nothing is solved: it doesn't wait for the plan
+        endless = S.run_service("view", self.ENDLESS + "GLOBAL temp = t[A = 1]\n", 10, "temp")
+        self.assertEqual(endless["view"]["possible"], [{"cells": ["1", "1..11"], "in": "yes"}])
+
     def test_a_model_goes_to_minizinc_and_its_plan_comes_back(self):
         model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT sum\n  MUSTBE SUM(t.B) = 3\n' \
                 'OBJECTIVE x_low\n  MINIMIZE t[A = x].B\n'

@@ -3,10 +3,10 @@
 // a call that takes too long is stopped by terminating the worker, which is then started again.
 // Models are kept in the browser (localStorage); there is no assistant and no check against gold.
 
-import { shapeTest, testedLabels } from "./testing.mjs";
+import { shapeTest, testedLabels, viewedName } from "./testing.mjs";
 import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
-const SECONDS = { check: 20, solve: 60, test: 30, version: 20, minizinc: 60, "minizinc-answer": 60 };
+const SECONDS = { check: 20, solve: 60, test: 30, view: 30, version: 20, minizinc: 60, "minizinc-answer": 60 };
 const FILES = "tablemate.files";
 
 export async function loadConfig() {
@@ -118,6 +118,11 @@ export const solver = {
         }, loadMiniZinc, signal);
     },
     async test(model, blocks, signal) {
+        const view = viewedName(blocks);
+        if (view) {
+            const result = await call("view", model, view, signal);
+            return shapeTest(result.timeout ? { status: "error", error: "it took too long", line: null } : result, blocks);
+        }
         return shapeTest(await orTimeout(await call("test", model, testedLabels(blocks), signal), model), blocks);
     },
 };

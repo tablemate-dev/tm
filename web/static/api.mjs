@@ -4,7 +4,7 @@
 // call Ollama directly (OLLAMA_ORIGINS set), store would keep threads in IndexedDB, and judge
 // would be left out (or read precomputed answers).
 
-import { shapeTest, testedLabels } from "./testing.mjs";
+import { shapeTest, testedLabels, viewedName } from "./testing.mjs";
 import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
 async function json(response) {
@@ -74,9 +74,9 @@ export const solver = {
         }, loadMiniZinc, signal);
     },
     // A model with the blocks being tested ({kind, label}): whether it reads, and what the
-    // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3).
+    // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3, or view_model/3 for a GLOBAL's name).
     async test(model, blocks, signal) {
-        return shapeTest(await json(await post("/api/test", { model, labels: testedLabels(blocks) }, signal)), blocks);
+        return shapeTest(await json(await post("/api/test", { model, labels: testedLabels(blocks), view: viewedName(blocks) }, signal)), blocks);
     },
 };
 

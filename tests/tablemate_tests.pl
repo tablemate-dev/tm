@@ -2085,6 +2085,7 @@ service(Action, Text, Dict) :-
 
 to_minizinc(Keep, Goal, File, Dict) :- minizinc_model(File, _{keep: Keep, goal: Goal}, Dict).
 from_minizinc(Found, File, Dict) :- minizinc_answer(File, Found, Dict).
+look_at(Name, File, Dict) :- view_model(File, Name, Dict).
 
 :- begin_tests(correct).
 
@@ -2368,6 +2369,69 @@ test(minizinc_text_and_answer) :-
     contains(D4.error, "breaks a constraint of the model"),
     service(from_minizinc(_{conflict: [1]}), Model, D5),
     D5.answer.conflict == [one_each].
+
+% A look at a GLOBAL: what the constraints above it leave.
+view_example("TABLE roster
+  KNOWN Name IN (Ann, Bob)
+  KNOWN Day IN (sat, sun)
+  UNKNOWN Works IN 0..1
+  UNKNOWN Room IN (Red, Blue)
+GLOBAL days = DOMAIN(roster.Day)
+GLOBAL pairs = ((a, 1), (b, 2))
+GLOBAL before = COUNT(roster[Day = sun, Works = 1])
+CONSTRAINT one_on_sunday
+  MUSTBE COUNT(roster[Day = sun, Works = 1]) = 1
+CONSTRAINT ann_on_sunday
+  MUSTBE roster[Name = Ann, Day = sun].Works = 1
+GLOBAL after = COUNT(roster[Day = sun, Works = 1])
+GLOBAL sunday = roster[Day = sun]
+GLOBAL ann = roster[Name = Ann, Day = sun].Room
+GLOBAL working = roster[Day = sun, Works = 1]
+GLOBAL wrong = COUNT(rosta)
+").
+
+looked_at(Name, View) :-
+    view_example(Model),
+    service(look_at(Name), Model, D),
+    D.status == ok,
+    View = D.view.
+
+test(a_global_is_looked_at) :-
+    looked_at("days", V1), V1.kind == values, V1.values == [sat, sun],
+    looked_at("pairs", V2), V2.kind == data,
+    looked_at("before", V3), V3.possible == "0..2", V3.above == [],
+    looked_at("after", V4), V4.possible == "1", V4.above == [one_on_sunday, ann_on_sunday],
+    looked_at("wrong", V5), V5.kind == error, contains(V5.error, "COUNT counts the rows").
+
+test(the_rows_of_a_global_are_looked_at) :-
+    looked_at("sunday", V1),
+    V1.columns == ['Name', 'Day', 'Works', 'Room'], V1.unknown == ['Works', 'Room'],
+    findall(C, ( member(R, V1.possible), C = R.cells ), [["Ann", "sun", "1", "Red, Blue"], ["Bob", "sun", "0", "Red, Blue"]]),
+    looked_at("ann", V2), V2.columns == ['Name', 'Day', 'Room'],
+    looked_at("working", V3),
+    findall(I, ( member(R, V3.possible), I = R.in ), [yes, no]).
+
+test(a_global_is_looked_at_between_constraints) :-
+    Model = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT one\n  MUSTBE t[A = x].B = 1\nGLOBAL mid = t\n\c
+             CONSTRAINT two\n  MUSTBE t[A = x].B = 2\nGLOBAL end = t\n",
+    service(look_at("mid"), Model, D1),
+    V1 = D1.view,
+    findall(C, ( member(R, V1.possible), C = R.cells ), [["x", "1"], ["y", "1..3"]]),
+    service(look_at("end"), Model, D2),
+    V2 = D2.view, V2.possible == null,
+    service(look_at("nothing"), Model, D3),
+    D3.view == null.
+
+% A lookup whose key another lookup chooses is one value; its rows can be looked at too.
+test(a_global_through_a_chosen_value_is_looked_at) :-
+    Table = "TABLE stops\n  KNOWN Shop IN (B, F)\n  UNKNOWN Order IN 1..2\nTABLE km\n  KNOWN (To, Km) IN ((B, 4), (F, 3))\n\c
+             CONSTRAINT all\n  MUSTBE ALLDIFFERENT(stops.Order)\nGLOBAL v = km[To = stops[Order = 1].Shop]",
+    string_concat(Table, ".Km\n", One),
+    service(look_at("v"), One, D1),
+    V1 = D1.view, V1.kind == value, V1.possible == "3..4",
+    string_concat(Table, "\n", Rows),
+    service(look_at("v"), Rows, D2),
+    V2 = D2.view, findall(I, ( member(R, V2.possible), I = R.in ), [maybe, maybe]).
 
 % Every kind of goal that CLP(FD) leaves has its MiniZinc, or an error that says which doesn't.
 % For MiniZinc, the next goal is asked for with the best values of those before it.

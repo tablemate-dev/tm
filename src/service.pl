@@ -8,6 +8,9 @@
         test_model(+File, +Labels, -Dict)  the same, and whether the constraints labelled Labels
                                     rule out any plan the other blocks allow (rules_out: true,
                                     false, or null if it can't be said: no plan, or no condition)
+        view_model(+File, +Name, -Dict)    check_model/2's dict with view: what the GLOBAL Name is, with the
+                                    values still possible given the constraints written above it, found
+                                    with no search, so some may be in no plan (tablemate:viewed/4)
 
     For a solver outside Prolog (minizinc.pl), which the caller runs between the two calls:
 
@@ -45,9 +48,18 @@
                      for each of goals} or _{status: unsat, conflict: [Label]};
                      either with answer_tables, as above; with a plan (or out of time), unlimited: the chosen
                      columns ("t.Col", or "Col" with one table) that no constraint or goal limits
+        view         (view_model/3 only) null if the model has no GLOBAL Name, or _{name: Name,
+                     kind: Kind, above: [Label]}, above being the constraints written above it, and by kind:
+                         values  values: [Value], a list's
+                         data    nothing: the tuples of a table
+                         error   error: Message, line: Line; it can't be shown
+                         value   possible: Text, as "0..4" or "Red, Blue"
+                         rows    table, columns, unknown, possible: [_{cells: [Text], in: In}];
+                                 In is "yes", "no" or "maybe", by the tests on what the solver chooses
+                     possible is null if those constraints clearly can't hold together
 */
 
-:- module(service, [check_model/2, solve_model/2, test_model/3, minizinc_model/3, minizinc_answer/3,
+:- module(service, [check_model/2, solve_model/2, test_model/3, view_model/3, minizinc_model/3, minizinc_answer/3,
                     error_dict/2]).
 
 :- use_module(tablemate).
@@ -71,6 +83,85 @@ solve_model(File, Dict) :-
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
           Error, failed(Error, File, Dict)).
+
+view_model(File, Name0, Dict) :-
+    atom_string(Name, Name0),
+    catch(( checked(File, [view(Name)], M, Dict0),
+            view(M, Name, Dict0.tables, View),
+            Dict = Dict0.put(view, View) ),
+          Error, failed(Error, File, Dict)).
+
+% view(+Module, +Name, +Tables, -View)
+view(M, Name, Tables, View) :-
+    (   catch(M:view_of(What, Above), _, fail)
+    ->  View0 = _{name: Name, above: Above},
+        catch(view_(What, M, Above, Tables, View0, View), Error,
+              ( Error == out_of_time -> throw(Error)
+              ; error_dict(Error, D), View = View0.put(_{kind: error, error: D.error, line: D.line}) ))
+    ;   View = null
+    ).
+
+view_(values(Vs), _, _, _, View0, View) :- !,
+    View = View0.put(_{kind: values, values: Vs}).
+view_(data, _, _, _, View0, View) :- !,
+    View = View0.put(kind, data).
+view_(error(Line, Message), _, _, _, View0, View) :- !,
+    View = View0.put(_{kind: error, error: Message, line: Line}).
+view_(What0, M, Above, Tables, View0, View) :-
+    (   What0 = rows(Table, Columns)
+    ->  member(T, Tables),
+        ( T.name == null ; T.name == Table ),
+        !,
+        findall(Col, viewed_column(T, Columns, Col), Cols),
+        What = rows(Table, Columns, Cols)
+    ;   What = What0
+    ),
+    ( viewed(M, What, Above, V1) -> shown_view(What, M, V1, Possible) ; Possible = null ),
+    View1 = View0.put(possible, Possible),
+    (   What = rows(_, _, _)
+    ->  pairs_values(Cols, Shown),
+        findall(C, ( member(C, Shown), memberchk(C, T.unknown) ), Unknown),
+        View = View1.put(_{kind: rows, table: Table, columns: Shown, unknown: Unknown})
+    ;   View = View1.put(kind, value)
+    ).
+
+shown_view(value, _, Domain, Text) :-
+    domain_text(none, Domain, Text).
+shown_view(rows(Table, _, Cols), M, Rows, Shown) :-
+    findall(I-Names, ( member(I-C, Cols), ( names_of(M, Table, C, Names) -> true ; Names = none ) ), Places),
+    findall(_{cells: Cells, in: In},
+            ( member(Domains-Holds, Rows),
+              findall(Text, ( member(I-Names, Places), nth1(I, Domains, D), domain_text(Names, D, Text) ), Cells),
+              ( Holds == 1 -> In = yes ; Holds == 0 -> In = no ; In = maybe ) ),
+            Shown).
+
+% The columns shown, each with its place: all, or the known ones, which say which row it is, and the one asked for.
+viewed_column(T, Columns, I-C) :-
+    nth1(I, T.columns, C),
+    ( Columns == all -> true ; memberchk(C, Columns) -> true ; \+ memberchk(C, T.unknown) ).
+
+names_of(M, Table, C, Names) :-
+    ( catch(M:names(Table, C, Names), _, fail) -> true ; catch(M:names(C, Names), _, fail) ).
+
+% A domain as text: "0..4, 6", or the names that it numbers.
+domain_text(_, D, Text) :-
+    is_list(D),
+    !,
+    atomic_list_concat(D, ', ', Text0),
+    format(string(Text), "(~w)", [Text0]).
+domain_text(Names, D, Text) :-
+    findall(T, domain_part(Names, D, T), Ts),
+    atomic_list_concat(Ts, ', ', Text0),
+    atom_string(Text0, Text).
+
+domain_part(Names, '\\/'(A, B), T) :- !, ( domain_part(Names, A, T) ; domain_part(Names, B, T) ).
+domain_part(none, '..'(inf, sup), 'any number') :- !.
+domain_part(none, '..'(inf, H), T) :- !, format(atom(T), "~w or less", [H]).
+domain_part(none, '..'(L, sup), T) :- !, format(atom(T), "~w or more", [L]).
+domain_part(none, '..'(L, H), T) :- !, format(atom(T), "~w..~w", [L, H]).
+domain_part(none, V, V) :- !.
+domain_part(Names, '..'(L, H), T) :- !, between(L, H, I), nth1(I, Names, T).
+domain_part(Names, I, T) :- nth1(I, Names, T).
 
 test_model(File, Labels, Dict) :-
     catch(( solve_model(File, Dict0),
@@ -125,10 +216,13 @@ failed(Error, File, Dict) :-
     ;   Dict = Dict0
     ).
 
-checked(File, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
+checked(File, M, Dict) :-
+    checked(File, [], M, Dict).
+
+checked(File, Options, M, _{status: ok, tables: Tables, constraints: Labels, objective: Objective, prolog: Prolog,
                    objective_text: ObjectiveText, answer_tables: AnswerTables, left_out: LeftOut, goals: Goals, fixed_parts: Fixed}) :-
     ir_prolog(File, Prolog),
-    ir_load(File, M),
+    ir_load(File, M, Options),
     rows(M, Rows),
     tables(M, Rows, Tables),
     constraint_numbers(M, Numbers),

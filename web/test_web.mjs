@@ -3,13 +3,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { merge, splitBlocks, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, corrections, lineChanges } from "./static/draft.mjs";
 import { render } from "./static/markdown.mjs";
-import { shapeTest } from "./static/testing.mjs";
+import { shapeTest, viewedName, viewTable } from "./static/testing.mjs";
 import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { copiesText, factsText, fixedText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
+import { TALKING, UNDERSTAND, understanding, understandingMessages } from "./static/understanding.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
 import { answerOf, answerText, asked, attempt, factsOf, tally, verdictOf, vote } from "./static/voting.mjs";
@@ -186,6 +187,25 @@ test("what a SOLVE leaves out is said, with a plan or without, and isn't tested"
     assert.deepEqual(shapeTest(raw, [{ kind: "OBJECTIVE", label: "high" }]).objective, undefined);
     assert.equal(shapeTest(raw, [{ kind: "OBJECTIVE", label: "low" }]).objective, 1);
     assert.equal(shapeTest(raw, [{ kind: "SOLVE", label: null }]).objective, 1);
+});
+
+test("a GLOBAL tested in the editor is looked at: what is still possible", () => {
+    const block = blockInfoAt("TABLE t\nGLOBAL temp = t[Day = sun]\n", 2);
+    assert.equal(block.name, "temp");
+    assert.equal(viewedName([block]), "temp");
+    assert.equal(viewedName([{ kind: "GLOBAL", label: null }]), null);          // the assistant's proposals
+    const view = { name: "temp", kind: "value", above: ["a", "b"], possible: "0..2" };
+    assert.deepEqual(shapeTest({ status: "ok", tables: [{ name: "t" }], view }, [block]), { status: "ok", view });
+    const value = viewTable(view);
+    assert.deepEqual([value.columns, value.rows], [["temp"], [["0..2"]]]);
+    assert.match(value.notes[0], /above temp \(a, b\) still allow/);
+    assert.match(viewTable({ ...view, possible: null }).notes[0], /can't hold together\. Move temp up/);
+    const rows = { name: "temp", kind: "rows", table: "t", above: [], columns: ["Name", "Works"], unknown: ["Works"],
+                   possible: [{ cells: ["Ann", "1"], in: "yes" }, { cells: ["Bob", "0..1"], in: "maybe" }, { cells: ["Cy", "0"], in: "no" }] };
+    const table = viewTable(rows);
+    assert.deepEqual([table.columns, table.rows], [["Name", "Works", "picked"], [["Ann", "1", "yes"], ["Bob", "0..1", "maybe"]]]);
+    assert.deepEqual(viewTable({ ...rows, possible: rows.possible.slice(0, 1) }).columns, ["Name", "Works"]);
+    assert.match(viewTable({ name: "d", kind: "data", above: [] }).notes[0], /data of a table/);
 });
 
 test("ranked goals are shown with their values, and each is solved for", () => {
@@ -486,6 +506,24 @@ test("the tables come first: only tables are proposed, and then the rest is aske
                                          { role: "assistant", content: "tables 2" },
                                          { role: "user", content: STEPS.model.shown, step: "model" }] }, "L").map((m) => m.content);
     assert.deepEqual(out.slice(1), [STEPS.tables.told, "tables", `a row per day\n\n${DECIDING}`, "tables 2", STEPS.model.told]);
+});
+
+test("the assistant says what it understands, in words, before any model", () => {
+    const text = "# The request.\n";
+    const asked = [{ role: "user", content: UNDERSTAND.shown, step: "understand", asked: "The request.", model: text }, { role: "assistant", content: "OPEN POINTS" }];
+    assert.ok(understanding(asked, text) && !understanding(asked, TABLE) && !understanding([], text));
+    assert.ok(!understanding([...asked, { role: "user", step: "tables" }], text) && !deciding(asked, text));
+    const talk = [...asked, { role: "user", content: "once each" }, { role: "assistant", content: "again" }, { role: "user", content: "and now?", asked: "Another." }];
+    const out = understandingMessages([{ role: "user", content: "before" }, ...talk]);
+    assert.deepEqual(out.map((m) => m.role), ["user", "assistant", "user", "assistant", "user"]);
+    assert.ok(out[0].content.startsWith("You turn a request into a paper") && out[0].content.endsWith("Request:\n\nThe request."));
+    assert.ok(!/tablemate|\\`/.test(out[0].content));
+    assert.equal(out[2].content, `once each\n\n${TALKING}`);
+    assert.equal(out[4].content, `The request is now:\n\nAnother.\n\nand now?\n\n${TALKING}`);
+    // then the tables: what was said is there, the guide to the text isn't
+    const next = llmMessages({ messages: [...talk.slice(0, 4), { role: "user", content: STEPS.tables.shown, step: "tables" }] }, "L").map((m) => m.content);
+    assert.ok(next[1].includes("# The request.") && next[1].endsWith(UNDERSTAND.told));
+    assert.deepEqual(next.slice(2), ["OPEN POINTS", "once each", "again", STEPS.tables.told]);
 });
 
 // Several models: attempts with a goal's value, no plan ("none"), a plan without a goal ("plan"), a time-out or a failure.

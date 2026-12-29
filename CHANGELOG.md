@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.14.2 (2026-12-29)
+
+- New: **Test block** on a `GLOBAL` shows what it is: a list's values, a number (`GLOBAL temp = COUNT(roster[Day = sun, Works = 1])`), or rows of a table (`GLOBAL temp = roster[Day = sun]`). It gives the values still possible with the constraints written above the `GLOBAL`, so moving it up or down shows what each constraint leaves. Nothing is solved, so it is quick, and it works also when there is no plan. A test of a `GLOBAL` showed a sample of every table before.
+- New: "Tell me what you understand about this problem" in the playground's assistant, for a request with no model yet. It writes the problem back in words, starting with what the request leaves open; you answer or correct it, and go on to the tables from there.
+- Fixed: once in several thousand runs, SWI-Prolog 9.2.9 printed its answer and then never exited, so a run waited for its time limit, and failed (seen as a time-out of `tests/test_answer_minizinc.mjs`). The command lines and the playground's server no longer start its garbage collection thread, which was the cause.
+
 ## 0.14.1 (2026-12-29)
 
 - New: the playground says when part of a goal is the same whatever the solver chooses, with its value: `SUM(p.AdditionalCost FOR p IN projects)` is 60 for any choice of consultants, where the cost was meant to depend on them. It is under the editor, with the result and a test, and in the assistant's second look. It is a note, as a goal may add a fixed amount.

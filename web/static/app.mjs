@@ -10,6 +10,8 @@ import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
 import { ENOUGH, MOST, answerText, factsOf, tally, verdictOf, vote } from "./voting.mjs";
+import { UNDERSTAND, understanding, understandingMessages } from "./understanding.mjs";
+import { viewTable } from "./testing.mjs";
 import { llmMessages, answerTables, FIX, WRITE, testText, cellText, objectivesOf, settledText, correctedText, copiesText, unlimitedText, fixedText, factsText } from "./prompts.mjs";
 import { openMenu } from "./menu.mjs";
 import { confirmDialog } from "./dialog.mjs";
@@ -388,7 +390,7 @@ async function testBlock() {
     const run = solverRun = new AbortController();
     updateControls();
     try {
-        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label }], run.signal);
+        t.test = await solver.test(file.draft, [{ kind: block.kind, label: block.label, name: block.name }], run.signal);
     } catch (e) {
         if (run.signal.aborted) {
             if (solverRun === run) solverRun = null;
@@ -416,18 +418,27 @@ function blockTestCard(t) {
         return card;
     }
     const r = t.test;
-    const warn = r.status === "ok" && (r.plans === "none" || r.rules_out === false);
+    const warn = r.status === "ok" && (r.plans === "none" || r.rules_out === false || r.view?.possible === null);
     card.className = `card ${r.status !== "ok" ? "error" : warn ? "unsat" : "sat"}`;
-    card.innerHTML = `<h3>Test of ${escape(t.key)}${stale}</h3><pre class="test">${escape(testText(r, "The model"))}</pre>`;
+    card.innerHTML = `<h3>Test of ${escape(t.key)}${stale}</h3>${r.view ? "" : `<pre class="test">${escape(testText(r, "The model"))}</pre>`}`;
     for (const table of r.tables || [])
         if (table.sample?.length) card.insertAdjacentHTML("beforeend", tableHtml({ ...table, rows: table.sample }) +
             (table.count > table.sample.length ? `<div class="muted">… ${table.count} rows in all</div>` : ""));
+    if (r.view) card.insertAdjacentHTML("beforeend", viewHtml(r.view));
     if (r.plan) card.insertAdjacentHTML("beforeend", answerTables(r.plan).answer.map(tableHtml).join(""));
     const buttons = document.createElement("div");
     buttons.className = "buttons";
     if (r.line) buttons.append(button(`Go to line ${r.line}`, () => goToLine(r.line)));
     if (buttons.children.length) card.append(buttons);
     return card;
+}
+
+const VIEW_ROWS = 100;
+function viewHtml(view) {
+    const t = viewTable(view);
+    return (t.rows.length ? tableHtml({ ...t, rows: t.rows.slice(0, VIEW_ROWS) }) : "") +
+        (t.rows.length > VIEW_ROWS ? `<div class="muted">… ${t.rows.length} rows in all</div>` : "") +
+        t.notes.map((n) => `<div class="muted">${escape(n)}</div>`).join("");
 }
 
 function resultCard(run) {
@@ -522,9 +533,14 @@ function updateControls() {
     $("write-model").disabled = busy() || !!file.review || !file.draft.trim();
     const step = firstStep();
     $("several").hidden = step !== "tables";
-    $("several").disabled = $("write-model").disabled;
+    $("understand").hidden = $("several").hidden;
+    $("several").disabled = $("understand").disabled = $("write-model").disabled;
     $("write-model").textContent = step === "tables" ? "Propose the tables for this problem" : step === "model" ? "Write the rest of the model" : "Write the model for this problem";
-    $("next-step").hidden = !file.messages.length || step !== "model" || !!file.review || busy();
+    const understood = understanding(file.messages, file.draft) && file.messages.at(-1).role === "assistant";
+    $("next-step").hidden = !file.messages.length || (step !== "model" && !understood) || !!file.review || busy();
+    $("next-note").textContent = understood ? "Check it: it is often right, but not always. Answer the open points or say what is wrong here, or put it in the request, in the editor. Then:"
+        : "These are the tables. If something is wrong, correct them in the editor or say here what to change. Then:";
+    $("write-rest").textContent = understood ? "Propose the tables for this problem" : "Write the rest of the model";
     $("write-model").title = file.draft.trim() ? (step === "tables" ? "The tables first, for you to correct; then the rest of the model" : `Sends: ${step ? STEPS[step].shown : WRITE}`) : "Write the problem in the editor first, in comments (# ...), or open an example";
     $("toggle-code").setAttribute("aria-pressed", String(hasCode(file.draft)));
     $("toggle-code").title = hasCode(file.draft) ? "Leave the request only (the code out)" : "Put the reference model under the request";
@@ -718,7 +734,7 @@ function askNext() {
     ask(step ? STEPS[step].shown : WRITE, step);
 }
 
-// step: "tables" or "model" when a button sends it (tables-first.mjs).
+// step: "understand", "tables" or "model" when a button sends it (understanding.mjs, tables-first.mjs).
 async function send(text, step) {
     text = text.trim();
     if (!text || busy()) return;
@@ -735,7 +751,10 @@ async function send(text, step) {
     autosize();
     const m = { role: "user", content: text, time: now() };
     if (step) m.step = step;
-    else if (deciding(file.messages, file.draft)) m.deciding = true;
+    if (step ? step === "understand" : understanding(file.messages, file.draft)) {
+        const request = uncommented(splitRequest(file.draft).request);
+        if (step || request !== file.messages.findLast((p) => p.asked != null)?.asked) m.asked = request;
+    } else if (!step && deciding(file.messages, file.draft)) m.deciding = true;
     await withContext(m);
     file.messages.push(m);
     log("ask", { chars: text.length, request: m.request != null, model: m.model != null, edits: m.edits || null,
@@ -745,7 +764,7 @@ async function send(text, step) {
 
 // The assistant's answer to the chat of f, as it comes; controller is the caller's.
 async function receive(f, model) {
-    const messages = llmMessages(f, config.language);
+    const messages = understanding(f.messages, f.draft) ? understandingMessages(f.messages) : llmMessages(f, config.language);
     const m = { role: "assistant", content: "", model, time: now() };
     f.messages.push(m);
     streaming = m;
@@ -773,7 +792,7 @@ async function reply(model) {
     const f = file, own = controller = new AbortController();
     let m = await receive(f, model);
     if (f === file) {
-        const codes = render(m.content).codes.filter(isModel);
+        const codes = understanding(f.messages, f.draft) ? [] : render(m.content).codes.filter(isModel);
         const tables = f.messages.at(-2)?.step === "tables";
         if (codes.length && !m.stopped) propose(m, compare(f.draft, tables ? tablesOf(codes) : proposalOf(codes)));
         // tables alone are tested, and sent back if they don't read; a whole model is tested and
@@ -791,6 +810,8 @@ async function reply(model) {
         return;
     }
     renderMessages();
+    // what it understood is read from its start, where the open points are
+    if (understanding(f.messages, f.draft)) $("messages").scrollTop = [...$("messages").querySelectorAll(".msg.assistant")].at(-1).offsetTop - $("messages").offsetTop;
     await save();
     if (m.proposal && f === file) {
         startReview(m);
@@ -1314,6 +1335,7 @@ async function main() {
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
     $("several").onclick = askSeveral;
+    $("understand").onclick = () => ask(UNDERSTAND.shown, "understand");
     $("write-model").onclick = $("write-rest").onclick = askNext;
     $("composer").onsubmit = (e) => {
         e.preventDefault();

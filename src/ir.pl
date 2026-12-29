@@ -76,12 +76,14 @@ ir_prolog(File, Text) :-
 %
 %   The same; Options may hold reify(Labels): the MUSTBE statements of the constraints labelled
 %   Labels then record whether they hold (tablemate:holds_when/1) instead of requiring it, so
-%   that tablemate:rules_out/2 can ask whether these constraints rule any plan out.
+%   that tablemate:rules_out/2 can ask whether these constraints rule any plan out. With view(Name),
+%   the module also says what the GLOBAL Name stands for (view_clauses/5), for tablemate:viewed/4.
 ir_prolog(File, Text, Options) :-
     ( memberchk(reify(Labels0), Options) -> maplist(normal_label, Labels0, Labels) ; Labels = [] ),
-    setup_call_cleanup(nb_setval(ir_reify_labels, Labels),
+    ( memberchk(view(View), Options) -> true ; View = none ),
+    setup_call_cleanup(( nb_setval(ir_reify_labels, Labels), nb_setval(ir_view, View) ),
                        once(ir_prolog_(File, Text)),
-                       nb_setval(ir_reify_labels, [])).
+                       ( nb_setval(ir_reify_labels, []), nb_setval(ir_view, none) )).
 
 normal_label(Label, Normal) :-
     normalize_space(atom(Normal), Label).
@@ -2900,7 +2902,102 @@ translated(Declarations, Clauses) :-
                 ( Tagged == true -> Fact = names(T, C, Vs) ; Fact = names(C, Vs) )
             ),
             NameClauses),
-    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses, FixedClauses], Clauses).
+    view_clauses(Declarations, Ctx, LeftOut, ViewClauses),
+    append([ColumnClauses, NameClauses, AnswerClauses, RowClauses, Blocks, GoalClauses, FixedClauses, ViewClauses], Clauses).
+
+% --- what a GLOBAL stands for, for a look at it (the option view(Name)) ----------------------
+%
+% view_clauses(+Declarations, +Ctx, +LeftOut, -Clauses): view_of(What, Above), with Above the constraints written
+% above the GLOBAL (but those left out), and What one of
+%   values(List)          the GLOBAL is a list, or one known value
+%   data                  the tuples of a table
+%   value                 an expression: view(Value, Rows) gives its Value
+%   rows(Table, Columns)  rows of Table, or some Columns of theirs: view(rows, Rows) records each row that the
+%                         brackets' known tests pick, with whether the others hold (tablemate:view_row/2)
+%   error(Line, Message)  it can't be looked at
+% [] without the option, or if there is no such GLOBAL.
+view_clauses(Declarations, Ctx, LeftOut, Clauses) :-
+    (   nb_getval(ir_view, Name), Name \== none,
+        member(D, Declarations),
+        ( D = set(N, Name, _) ; D = data(N, Name) ; D = global(N, Name, _) )
+    ->  findall(C, ( member(block(L, constraint(C), _), Declarations), L < N, \+ memberchk(C, LeftOut) ), Above),
+        catch(once(view(D, Ctx, What, Clauses1)), ir_error(Line, Message), ( What = error(Line, Message), Clauses1 = [] )),
+        Clauses = [clause(view_of(What, Above), true, [])|Clauses1]
+    ;   Clauses = []
+    ).
+
+view(set(N, Name, _), Ctx, What, Clauses) :-
+    Ctx = ctx(_, Sets),
+    memberchk(Name-Values, Sets),
+    (   Values = [Table], table_columns(Table, Ctx, _)              % GLOBAL name = t, read as a value: its rows
+    ->  view_expression(name(Table), N, Ctx, What, Clause),
+        Clauses = [Clause]
+    ;   What = values(Values), Clauses = []
+    ).
+view(data(_, _), _, data, []).
+view(global(N, Name, _), Ctx, What, [Clause]) :-
+    nb_getval(ir_globals, Globals),
+    memberchk(Name-E, Globals),
+    view_expression(E, N, Ctx, What, Clause).
+
+view_expression(E, N, Ctx, What, Clause) :-
+    (   rows_named(E, Ctx, Lookup, Table, Columns),
+        view_tree([N-mustbe(compare('=', short(count, [Lookup]), int(1)))], Ctx, Tree0),
+        append(Before, [node(_, mustbe(compare('=', aggregate(count, _, Alias, Table, Where, []), _)), _)], Tree0),
+        conjuncts(Where, Cs),
+        partition(moving_condition(Alias, N, Table, Ctx), Cs, Chosen, Known),
+        % distances[From = 0, To = stops[Stop = 1].City].Km is one value, wherever its row is
+        \+ ( Columns \== all, member(C, Chosen), \+ own_choice(Alias, Table, Ctx, C) )
+    ->  What = rows(Table, Columns),
+        conjunction_of(Known, KnownWhere),
+        conjunction_of(Chosen, ChosenWhere),
+        append(Before, [node(N, foreach(Alias, name(Table), KnownWhere), [node(N, seen(Alias, ChosenWhere), [])])], Tree),
+        Head = view(rows, Rows)
+    ;   What = value,
+        view_tree([N-optimize(minimize, E)], Ctx, Tree0),
+        append(Before, [node(_, optimize(_, E1), Children)], Tree0),
+        append(Before, [node(N, only(E1, Value), Children)], Tree),
+        Head = view(Value, Rows)
+    ),
+    register(Rows, 'Rows'),
+    statements(Tree, Ctx, Rows, [], Goals),
+    conjunction(Goals, Body0),
+    settle_lookups(Body0, Body),
+    b_getval(ir_names, Names),
+    Clause = clause(Head, Body, Names).
+
+% A test on a chosen value, or on another row's (its lookup is a statement before).
+moving_condition(Alias, N, Table, Ctx, C) :-
+    (   on_chosen(Ctx, [alias(Alias, N, Table, [])], C)
+    ->  true
+    ;   sub_term(column(Other, _), C), Other \== Alias
+    ->  true
+    ).
+
+% rows_named(+E, +Ctx, -Lookup, -Table, -Columns): E names rows of Table, or one column of theirs.
+rows_named(E, Ctx, Lookup, Table, Columns) :-
+    (   E = get(Lookup, Column) -> Columns = [Column]
+    ;   E = column(Table, Column) -> Lookup = name(Table), Columns = [Column]
+    ;   Lookup = E, Columns = all
+    ),
+    ( Lookup = sel(Table, _) ; Lookup = name(Table) ),
+    atom(Table),
+    table_columns(Table, Ctx, TableColumns),
+    ( Columns = [C1] -> memberchk(col(C1, _, _), TableColumns) ; true ).
+
+view_tree(Statements0, Ctx, Tree) :-
+    b_setval(ir_strict_rows, []),
+    b_setval(ir_item_rows, []),
+    b_setval(ir_names, []),
+    b_setval(ir_goal, none),
+    b_setval(ir_goal_parts, []),
+    b_setval(ir_counting, false),
+    b_setval(ir_reify, false),
+    b_setval(ir_strict, true),
+    b_setval(ir_lookups, 0),
+    block_bounds(Statements0, Ctx, Statements),
+    desugar(Statements, Ctx, Tree),
+    b_setval(ir_names, []).
 
 % block_result(+Statements, +N, +What, +Partial, +Ctx, -Clause): the block's clause; fails if it has an
 % error, which is noted, with those of the statements that don't need the wrong one: without it if
@@ -4236,6 +4333,18 @@ statement(only(E, Value), N, _, Ctx, Rows, Env, Env, Goals, Tail) :-
     fd_expression(E, N, Ctx, Rows, Env, Pre, Term),
     register(Value, 'Value'),
     append(Pre, [Value #= Term|Tail], Goals).
+
+% A row of a GLOBAL being looked at, and whether Where, on its own chosen columns, holds (view_clauses/4).
+statement(seen(Alias, Where), N, _, Ctx, Rows, Env, Env, Goals, Tail) :-
+    memberchk(alias(Alias, _, Table, Map), Env),
+    pairs_values(Map, Cells),
+    (   Where == true
+    ->  Pre = [], Holds = 1
+    ;   register(Holds, 'Holds'),
+        strictly(false, constraint(Where, N, Ctx, Rows, Env, Pre0, Condition)),
+        append(Pre0, [Holds #<==> Condition], Pre)
+    ),
+    append(Pre, [view_row([Table|Cells], Holds)|Tail], Goals).
 
 % term_of(+E, -Term): the terms that E adds up or takes away.
 term_of(within(Nodes, E), within(Nodes, T)) :- !, term_of(E, T).

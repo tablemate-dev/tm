@@ -2,11 +2,13 @@
 // user reviews and corrects them in the editor, and then it writes the rest. In a trial on
 // gemma4:12b (five runs of 44 problems) a model written in these two steps was right more often
 // than one written at once. Pure: no DOM.
+import { UNDERSTAND } from "./understanding.mjs";
 import { joinBlocks, proposalOf, splitBlocks } from "./draft.mjs";
 
-// The two steps: what the chat shows as the user's message, and what the assistant is told (the
+// The two steps, and the one that may come before them (understanding.mjs): what the chat shows as the user's message, and what the assistant is told (the
 // trial's messages, word for word).
 export const STEPS = {
+    understand: UNDERSTAND,
     tables: {
         shown: "Propose the tables for this problem first.",
         told: `Don't write the model yet: decide its tables first.

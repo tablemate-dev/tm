@@ -14,6 +14,10 @@
     {"atom": Name}.
 */
 
+% No thread for garbage collection: started just as the program ends, it can keep swipl (9.2.9) from ever exiting,
+% its answer already printed (about once in 10,000 runs). Without it the models take the same time.
+:- set_prolog_gc_thread(false).
+
 :- use_module('../src/tablemate').
 :- use_module('../src/ir').
 :- use_module(library(clpfd)).

@@ -206,10 +206,11 @@ export function applied(model, proposal) {
     return proposal.whole ? proposal.text : merge(model, proposal.text).text;
 }
 
-// What a test needs to know of a block: {key, kind, label (a CONSTRAINT's or OBJECTIVE's name, or null)}.
+// What a test needs to know of a block: {key, kind, label (a CONSTRAINT's or OBJECTIVE's name, or null), and name, of a GLOBAL}.
 function blockInfo(b) {
     const [, kind, rest] = b.lines.find((l) => KEYWORD.test(l)).match(KEYWORD);
-    return { key: b.key, kind: b.kind, label: kind === "CONSTRAINT" || kind === "OBJECTIVE" ? labelOf(rest) : null };
+    return { key: b.key, kind: b.kind, label: kind === "CONSTRAINT" || kind === "OBJECTIVE" ? labelOf(rest) : null,
+             ...(kind === "GLOBAL" ? { name: rest.match(/\w+/)?.[0] } : {}) };
 }
 
 // The blocks of a model's text with their lines (from 1): [{key, kind, from, to, last}], from the

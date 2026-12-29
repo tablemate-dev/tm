@@ -14,7 +14,8 @@ It serves web/static/, and an API that the page reaches only through web/static/
     POST /api/solve  {model}            the same, with its best plan or a minimal conflict
     POST /api/judge  {answer, domain, id}  the plan a model found, against its example problem's gold
     POST /api/test   {model, labels}    the model checked, solved, and whether the constraints labelled
-                                        labels rule plans out (src/service.pl's test_model/3)
+                                        labels rule plans out (src/service.pl's test_model/3); with
+                                        view, a GLOBAL's name, what it is instead (view_model/3)
                                         (a page that drops one of these requests stops its swipl)
     POST /api/minizinc {model, keep, goal}  the model written in MiniZinc, for the page to solve (static/minizinc.mjs)
     POST /api/minizinc-answer {model, found}  the answer from what MiniZinc found: its plan is checked in Prolog
@@ -122,7 +123,10 @@ def run_service(action, model, seconds=SOLVE_SECONDS, data=None, gone=lambda: Fa
 
 def test_model(request, gone=lambda: False):
     """src/service.pl's test_model/3: the model checked and solved, and whether the constraints
-    labelled labels rule out any plan the other blocks allow (shaped by static/testing.mjs)."""
+    labelled labels rule out any plan the other blocks allow (shaped by static/testing.mjs); or, with
+    view, view_model/3: what the GLOBAL of that name is."""
+    if request.get("view"):
+        return run_service("view", request.get("model", ""), 30, str(request["view"]), gone)
     labels = [str(label) for label in request.get("labels") or []]
     return run_service("test", request.get("model", ""), 30, labels, gone)
 

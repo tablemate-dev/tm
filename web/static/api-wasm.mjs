@@ -4,9 +4,9 @@
 // Models are kept in the browser (localStorage); there is no assistant and no check against gold.
 
 import { shapeTest, testedLabels, viewedName } from "./testing.mjs";
-import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
+import { solveWithMiniZinc, anotherWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
-const SECONDS = { check: 20, solve: 60, test: 30, view: 30, version: 20, minizinc: 60, "minizinc-answer": 60 };
+const SECONDS = { check: 20, solve: 60, test: 30, view: 30, version: 20, another: 60, minizinc: 60, "minizinc-answer": 60 };
 const FILES = "tablemate.files";
 
 export async function loadConfig() {
@@ -92,6 +92,12 @@ async function orTimeout(result, model) {
     return { ...checked, answer: { status: "timeout" }, rules_out: null };
 }
 
+// What MiniZinc needs of Prolog (minizinc.mjs).
+const prolog = {
+    model: async (text, keep, goal, signal) => orTimeout(await call("minizinc", text, { keep, goal }, signal), text),
+    answer: async (text, found, signal) => orTimeout(await call("minizinc-answer", text, found, signal), text),
+};
+
 // solve and test take an AbortSignal: aborted, they throw an AbortError and the solver stops.
 export const solver = {
     // Resolves when SWI-Prolog has loaded in its worker (the page waits for it under its loading cover).
@@ -112,10 +118,12 @@ export const solver = {
     },
     // The same answer from MiniZinc (minizinc.mjs).
     async solveMiniZinc(model, signal) {
-        return solveWithMiniZinc(model, {
-            model: async (text, keep, goal, s) => orTimeout(await call("minizinc", text, { keep, goal }, s), text),
-            answer: async (text, found, s) => orTimeout(await call("minizinc-answer", text, found, s), text),
-        }, loadMiniZinc, signal);
+        return solveWithMiniZinc(model, prolog, loadMiniZinc, signal);
+    },
+    // Another plan for a model, as good as those found and different: wanted is {best, plans}, their objectives and the
+    // values of each. The answer's status is sat, none (there is no other) or timeout.
+    async another(model, wanted, minizinc, signal) {
+        return minizinc ? anotherWithMiniZinc(model, prolog, wanted, loadMiniZinc, signal) : orTimeout(await call("another", model, wanted, signal), model);
     },
     async test(model, blocks, signal) {
         const view = viewedName(blocks);

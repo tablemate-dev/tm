@@ -76,7 +76,7 @@ class ServerTest(unittest.TestCase):
             f.flush()
             _, result = self.call("POST", "/api/check", {"model": f'TABLE t\n  KNOWN A IN FILE("{f.name}")\n  UNKNOWN B IN 0..1\n'})
         self.assertEqual((result["status"], result["line"]), ("error", 2))
-        self.assertIn("the playground can't read files yet", result["error"])
+        self.assertIn("the playground can't read files", result["error"])
 
     def test_solve_returns_the_plan(self):
         model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..2\nCONSTRAINT x_first\n' \
@@ -115,6 +115,16 @@ class ServerTest(unittest.TestCase):
         answer = self.call("POST", "/api/minizinc-answer", {"model": model, "found": {"values": [1, 2]}})[1]["answer"]
         self.assertEqual((answer["status"], answer["objective"], answer["tables"][0]["rows"]), ("sat", 1, [["x", 1], ["y", 2]]))
         self.assertEqual(self.call("POST", "/api/minizinc-answer", {"model": model, "found": {"values": [1, 1]}})[1]["status"], "error")
+
+    def test_another_plan_as_good(self):
+        model = 'TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 1..3\nCONSTRAINT sum\n  MUSTBE SUM(t.B) = 4\n'
+        plans = [self.call("POST", "/api/solve", {"model": model})[1]["answer"]["values"]]
+        for _ in range(2):
+            plans.append(self.call("POST", "/api/another", {"model": model, "wanted": {"best": [], "plans": plans}})[1]["answer"]["values"])
+        self.assertEqual(sorted(plans), [[1, 3], [2, 2], [3, 1]])
+        wanted = {"best": [], "plans": plans}
+        self.assertEqual(self.call("POST", "/api/another", {"model": model, "wanted": wanted})[1]["answer"]["status"], "none")
+        self.assertIn("minizinc", self.call("POST", "/api/minizinc", {"model": model, "keep": None, "goal": wanted})[1])
 
     def test_the_minizinc_package_is_served_if_installed(self):
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(S, "MINIZINC", Path(tmp).resolve()):

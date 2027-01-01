@@ -12,6 +12,10 @@
                                     values still possible given the constraints written above it, found
                                     with no search, so some may be in no plan (tablemate:viewed/4)
 
+        another_model(+File, +Wanted, -Dict)  check_model/2's dict with answer: another plan, as good as
+                                    those of Wanted, _{best: Values, plans: [Values]} (the objectives and the
+                                    values of earlier answers), or _{status: none}
+
     For a solver outside Prolog (minizinc.pl), which the caller runs between the two calls:
 
         minizinc_model(+File, +Wanted, -Dict)  check_model/2's dict with minizinc, the MiniZinc
@@ -19,7 +23,8 @@
                                     no plan. Wanted is _{keep: Keep, goal: Goal}. Keep: the places
                                     (from 0) in constraints of the ones to include, or null for all;
                                     Goal: whether to include the objective, or, of ranked ones, the
-                                    best values of the first, to include the next
+                                    best values of the first, to include the next, or
+                                    another_model/3's Wanted, for another plan
         minizinc_answer(+File, +Found, -Dict)  solve_model/2's dict, from what that solver found:
                                     _{values: Values}, the text's plan, checked here against every
                                     constraint, or _{conflict: Places}
@@ -45,7 +50,8 @@
         prolog       the Prolog it is translated into
         answer       (solve_model/2 only) _{status: sat, tables: [_{name, columns, unknown,
                      rows}], objective: Value or null, objectives: [Value], one
-                     for each of goals} or _{status: unsat, conflict: [Label]};
+                     for each of goals, values: [Value], the chosen cells in the order of the rows,
+                     with names as their numbers} or _{status: unsat, conflict: [Label]};
                      either with answer_tables, as above; with a plan (or out of time), unlimited: the chosen
                      columns ("t.Col", or "Col" with one table) that no constraint or goal limits
         view         (view_model/3 only) null if the model has no GLOBAL Name, or _{name: Name,
@@ -59,7 +65,7 @@
                      possible is null if those constraints clearly can't hold together
 */
 
-:- module(service, [check_model/2, solve_model/2, test_model/3, view_model/3, minizinc_model/3, minizinc_answer/3,
+:- module(service, [check_model/2, solve_model/2, test_model/3, view_model/3, another_model/3, minizinc_model/3, minizinc_answer/3,
                     error_dict/2]).
 
 :- use_module(tablemate).
@@ -80,6 +86,18 @@ solve_model(File, Dict) :-
             nb_setval(tm_unlimited_names, Unlimited),       % known before the search: for a caller that stops it
             answer(M, Dict0.tables, Answer1),
             ( Answer1.status == sat -> Answer0 = Answer1.put(unlimited, Unlimited) ; Answer0 = Answer1 ),
+            Answer = Answer0.put(answer_tables, Dict0.answer_tables),
+            Dict = Dict0.put(answer, Answer) ),
+          Error, failed(Error, File, Dict)).
+
+another_model(File, Wanted, Dict) :-
+    catch(( checked(File, M, Dict0),
+            (   another_plan(M, Wanted.best, Wanted.plans, Rows)
+            ->  solved(M, Dict0.tables, Rows, Answer1),
+                unlimited_names(M, Unlimited),
+                Answer0 = Answer1.put(unlimited, Unlimited)
+            ;   Answer0 = _{status: none}
+            ),
             Answer = Answer0.put(answer_tables, Dict0.answer_tables),
             Dict = Dict0.put(answer, Answer) ),
           Error, failed(Error, File, Dict)).
@@ -179,7 +197,8 @@ minizinc_model(File, Wanted, Dict) :-
             checked(File, M, Dict0),
             constraint_numbers(M, Numbers0),
             ( is_list(Keep) -> places(Keep, Numbers0, Numbers) ; Numbers = Numbers0 ),
-            ( minizinc_text(M, Numbers, Goal, Text) -> true ; Text = null ),
+            ( is_dict(Goal) -> Goal1 = another(Goal.best, Goal.plans) ; Goal1 = Goal ),
+            ( minizinc_text(M, Numbers, Goal1, Text) -> true ; Text = null ),
             Dict = Dict0.put(minizinc, Text) ),
           Error, failed(Error, File, Dict)).
 
@@ -318,7 +337,10 @@ answer(M, Tables, Answer) :-
     ;   Answer = _{status: unsat, conflict: []}
     ).
 
-solved(M, Tables, Rows, _{status: sat, tables: Solved, objective: V, objectives: Vs}) :-
+solved(M, Tables, Rows, _{status: sat, tables: Solved, objective: V, objectives: Vs, values: Values}) :-
+    rows(M, Rows1),
+    term_variables(Rows1, Values),
+    Rows1 = Rows,
     maplist(shown(M), Rows, Shown),
     maplist(solved_table(Shown), Tables, Solved),
     objective_values(M, Rows, Vs),

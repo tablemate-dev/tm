@@ -17,7 +17,7 @@
         source(File)              optional: the problem's text, relative to the model file, whose
                                   numbered lines are quoted when reporting a conflict
 
-    and is queried with plan/2, plans/2, count_plans/2, conflict/2 or answer/1.
+    and is queried with plan/2, another_plan/4, plans/2, count_plans/2, conflict/2 or answer/1.
 */
 
 :- module(tablemate, [
@@ -27,6 +27,8 @@
         objective_value/3,
         objective_values/3,
         plans/2,
+        another_plan/4,
+        another/5,
         count_plans/2,
         feasible/2,
         conflict/2,
@@ -69,6 +71,7 @@
 :- use_module(library(clpfd)).
 :- use_module(library(pairs)).
 :- use_module(library(aggregate)).
+:- use_module(library(assoc)).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(library(readutil)).
@@ -343,6 +346,55 @@ plans(Problem, Rows) :-
     constraint_numbers(Problem, Numbers),
     post(Numbers, Problem, Rows),
     label(Rows, []).
+
+%!  another_plan(+Problem, +Best, +Plans, -Rows) is semidet.
+%
+%   A plan as good as Plans, with the values Best of the objectives (in their rank; [] if there are none), and
+%   different from each: fails if there is none. A plan is given as the values of its chosen cells, in the order
+%   of the rows. With several tables and an ANSWER, it is different only if its tables are.
+another_plan(Problem, Best, Plans, Rows) :-
+    constraint_numbers(Problem, Numbers),
+    rows(Problem, Rows),
+    another(Problem, Numbers, Best, Plans, Rows),
+    once(label(Rows, [])).
+
+%   Posts that Rows, with the constraints Numbers, is such a plan.
+another(Problem, Numbers, Best, Plans, Rows) :-
+    maplist(cells_of_plan(Problem, Rows), Plans, Cells),       % before some of them get their value
+    post(Numbers, Problem, Rows),
+    objective_options(Problem, Rows, Options),
+    maplist([Option, V]>>( arg(1, Option, E), E #= V ), Options, Best),
+    maplist(differs, Cells).
+
+cells_of_plan(Problem, Rows, Values, Cells) :-
+    rows(Problem, Rows1),
+    term_variables(Rows1, Values),
+    (   catch(Problem:answer_tables(Tables), _, fail),
+        include(row_of(Tables), Rows, Shown),
+        term_variables(Shown, [_|_])
+    ->  include(row_of(Tables), Rows1, Shown1)
+    ;   Shown = Rows, Shown1 = Rows1
+    ),
+    append(Shown, All),
+    append(Shown1, All1),
+    findall(I, ( nth1(I, All, X), var(X) ), Is),
+    maplist({All, All1}/[I, X-V]>>( nth1(I, All, X), nth1(I, All1, V) ), Is, Cells).
+
+row_of(Tables, [Table|_]) :-
+    memberchk(Table, Tables).
+
+% At least one cell has another value: a plain sum where the cells are 0 or 1, which a mixed-integer solver likes.
+differs(Cells) :-
+    maplist(other_value, Cells, Terms),
+    sum_of(Terms, Sum),
+    Sum #>= 1.
+
+other_value(X-V, Term) :-
+    (   integer(X) -> ( X =:= V -> Term = 0 ; Term = 1 )
+    ;   fd_inf(X, 0), fd_sup(X, 1), V == 0 -> Term = X
+    ;   fd_inf(X, 0), fd_sup(X, 1), V == 1 -> Term = 1 - X
+    ;   Term #<==> (X #\= V)
+    ).
 
 count_plans(Problem, Count) :-
     aggregate_all(count, plans(Problem, _), Count).
@@ -804,15 +856,17 @@ for_each(Element, List, Goal) :-
     term_variables(Inner, GoalVariables),
     term_variables(Element, Local),
     exclude(occurs_in(Local), GoalVariables, Shared),
-    for_each_shared(List, Shared, Element, Goal).
+    for_each_shared(List, Shared, Shared, Element, Goal).
 
-for_each_shared([], _, _, _).
-for_each_shared([Value|Values], Shared, Element, Goal) :-
-    copy_term_nat(Shared-Element-Goal, Copy-ElementCopy-GoalCopy),
+%   Goal has the variables Names where it uses the values Shared. In a model they are new variables, so
+%   that copying Goal doesn't copy the values, one of which is often the whole table.
+for_each_shared([], _, _, _, _).
+for_each_shared([Value|Values], Shared, Names, Element, Goal) :-
+    copy_term_nat(Names-Element-Goal, Copy-ElementCopy-GoalCopy),
     Copy = Shared,
     ElementCopy = Value,
     call(GoalCopy),
-    for_each_shared(Values, Shared, Element, Goal).
+    for_each_shared(Values, Shared, Names, Element, Goal).
 
 occurs_in(Variables, Variable) :-
     member(V, Variables),
@@ -829,25 +883,97 @@ occurs_in(Variables, Variable) :-
 find_all(Element, Rows, Pattern, Elements) :-
     find_all(Element, Rows, Pattern, true, Elements).
 
-find_all(_, [], _, _, []).
-find_all(Element, [Row|Rows], Pattern, Condition, Elements) :-
+find_all(Element, Rows, Pattern, Condition, Elements) :-
+    candidates(Rows, Pattern, Candidates),
+    find_all_in(Candidates, Element, Pattern, Condition, Elements).
+
+find_all_in([], _, _, _, []).
+find_all_in([Row|Rows], Element, Pattern, Condition, Elements) :-
     copy_term_nat(Element-Pattern-Condition, ElementCopy-PatternCopy-ConditionCopy),
     (   matches(PatternCopy, Row),
         call(ConditionCopy)
     ->  Elements = [ElementCopy|Rest]
     ;   Elements = Rest
     ),
-    find_all(Element, Rows, Pattern, Condition, Rest).
+    find_all_in(Rows, Element, Pattern, Condition, Rest).
+
+% candidates(+Rows, +Pattern, -Candidates): the rows that can match Pattern, in their order, by an index
+% on the places where it has a known value: all of Rows would do, but a model looks up its table thousands
+% of times. The indexes of the last few lists of rows are kept in the global variable tm_indexes, made when
+% first needed, as Rows-Indexes with Indexes a list Places-Index. It is set with b_setval/2, which doesn't copy
+% the rows and is undone on backtracking, as the values of the cells are.
+candidates(Rows, Pattern, Candidates) :-
+    (   Rows = [_, _, _, _, _, _, _, _|_],
+        is_list(Pattern),
+        known_places(Pattern, 1, Places, Key),
+        Places = [_|_],
+        length(Pattern, Width),
+        index_of(Rows, Width-Places, Index),
+        Index = index(Groups)
+    ->  ( get_assoc(Key, Groups, Candidates) -> true ; Candidates = [] )
+    ;   Candidates = Rows
+    ).
+
+known_places([], _, [], []).
+known_places([X|Xs], I, Places, Key) :-
+    (   atomic(X) -> Places = [I|Places1], Key = [X|Key1] ; Places = Places1, Key = Key1 ),
+    I1 is I + 1,
+    known_places(Xs, I1, Places1, Key1).
+
+index_of(Rows, Places, Index) :-
+    ( nb_current(tm_indexes, All) -> true ; All = [] ),
+    (   select(Rows1-Indexes, All, Others), same_term(Rows1, Rows)
+    ->  true
+    ;   Indexes = [], Others = All
+    ),
+    (   memberchk(Places-Index0, Indexes)
+    ->  Index = Index0
+    ;   make_index(Rows, Places, Index),
+        ( Others = [A, B, C|_] -> Kept = [A, B, C] ; Kept = Others ),
+        b_setval(tm_indexes, [Rows-[Places-Index|Indexes]|Kept])
+    ).
+
+% none if a cell in these places is still to be chosen: it can get a value, and then match.
+make_index(Rows, Width-Places, Index) :-
+    (   index_pairs(Rows, Width, Places, Pairs)
+    ->  group_by(Pairs, Groups),
+        list_to_assoc(Groups, Assoc),
+        Index = index(Assoc)
+    ;   Index = none
+    ).
+
+index_pairs([], _, _, []).
+index_pairs([Row|Rows], Width, Places, Pairs) :-
+    (   is_list(Row), length(Row, Width)
+    ->  cells_at(Places, 1, Row, Key),
+        (   ground(Key) -> Pairs = [Key-Row|Rest] ; member(Cell, Key), var(Cell) -> fail ; Pairs = Rest )
+    ;   Pairs = Rest
+    ),
+    index_pairs(Rows, Width, Places, Rest).
+
+cells_at([], _, _, []).
+cells_at([Place|Places], I, [Cell|Cells], Key) :-
+    I1 is I + 1,
+    (   I =:= Place
+    ->  Key = [Cell|Key1], cells_at(Places, I1, Cells, Key1)
+    ;   cells_at([Place|Places], I1, Cells, Key)
+    ).
 
 %!  find_all_pairs(?Element, +Rows, ?First, ?Second, :Condition, -Elements) is det.
 %
 %   As find_all/5, over ordered pairs of rows. Both patterns and the element are copied together.
 find_all_pairs(Element, Rows, First, Second, Condition, Elements) :-
-    find_all_pairs_outer(Rows, Rows, Element, First, Second, Condition, Elements).
+    candidates(Rows, First, Firsts),
+    find_all_pairs_outer(Firsts, Rows, Element, First, Second, Condition, Elements).
 
 find_all_pairs_outer([], _, _, _, _, _, []).
 find_all_pairs_outer([Row|Rows], All, Element, First, Second, Condition, Elements) :-
-    find_all_pairs_inner(All, Row, Element, First, Second, Condition, Elements, Rest),
+    copy_term_nat(First-Second, FirstCopy-SecondCopy),
+    (   matches(FirstCopy, Row)
+    ->  candidates(All, SecondCopy, Seconds),           % SecondCopy has First's values
+        find_all_pairs_inner(Seconds, Row, Element, First, Second, Condition, Elements, Rest)
+    ;   Elements = Rest
+    ),
     find_all_pairs_outer(Rows, All, Element, First, Second, Condition, Rest).
 
 find_all_pairs_inner([], _, _, _, _, _, Tail, Tail).
@@ -939,12 +1065,9 @@ no_single_row_message(find_one(Pattern), _, N, Text) :-
     !,
     format(string(Shown), "~w", [Pattern]),
     (   N =:= 0
-    ->  format(string(Text), "find_one found no row matching ~w; find_one needs exactly one row. \c
-                              If some rows have none, leave them out of the list the loop goes over, \c
-                              with find_all's pattern or condition (the last day has no next day)",
+    ->  format(string(Text), "find_one found no row matching ~w",
                [Shown])
-    ;   format(string(Text), "find_one found ~w rows matching ~w; find_one needs exactly one row: \c
-                              make its pattern more precise, or use find_all for all of them",
+    ;   format(string(Text), "find_one found ~w rows matching ~w, and needs one",
                [N, Shown])
     ).
 no_single_row_message(because(Context, Why), Given, N, Text) :-      % why it finds many (combined_lines/5 in ir.pl)
@@ -952,21 +1075,17 @@ no_single_row_message(because(Context, Why), Given, N, Text) :-      % why it fi
     (   N =:= 0
     ->  no_single_row_message(Context, Given, N, Text)
     ;   atomic_list_concat(Given, ', ', Values),
-        format(string(Text), "~w found ~w rows (for ~w), and a lookup used as one value needs exactly one. ~w",
+        format(string(Text), "~w found ~w rows (for ~w), and needs one. ~w",
                [Context, N, Values, Why])
     ).
 no_single_row_message(Context, Given, N, Text) :-
     atomic_list_concat(Given, ', ', Values),
     (   N =:= 0
     ->  ( Values == '' -> For = '' ; format(atom(For), " for ~w", [Values]) ),
-        format(string(Text), "~w found no row~w: the table has none with these values, and a lookup used as one value \c
-                              needs exactly one. Check the tests in its brackets first. If some rows have none (the last \c
-                              day has no next day), leave them out of the loop, or take the SUM of the lookup, SUM(t[...].Col), \c
-                              which is 0 when there is no row", [Context, For])
-    ;   format(string(Text), "~w found ~w rows (for ~w); a lookup used as one value needs exactly \c
-                              one row: add tests in its brackets, take SUM, COUNT, MAX or MIN of \c
-                              them, or loop over them with FOREACH. For a column IN 0..1, count \c
-                              those at 1: COUNT(t[..., Col = 1])",
+        format(string(Text), "~w found no row~w. If some rows have none, leave them out of the loop, or take \c
+                              the SUM, which is then 0", [Context, For])
+    ;   format(string(Text), "~w found ~w rows (for ~w), and needs one: add tests in its brackets, or take \c
+                              their SUM, COUNT, MAX or MIN",
                [Context, N, Values])
     ).
 
@@ -976,15 +1095,16 @@ user:term_expansion((Head :- Body0), (Head :- Body)) :-
     prolog_load_context(module, Module),
     Module \== tablemate,
     predicate_property(Module:for_each(_, _, _), imported_from(tablemate)),
-    calls_for_each(Body0),
+    expanded(Body0),
     term_variables(Head, Outside),
     expand_goal_for_each(Body0, Outside, Module, Body).
 
-calls_for_each(for_each(_, _, _)) :- !.
-calls_for_each(Goal) :-
+expanded(for_each(_, _, _)) :- !.
+expanded(Goal) :- items_goal(Goal, _, _, _), !.
+expanded(Goal) :-
     control(Goal, Goals),
     member(G, Goals),
-    calls_for_each(G),
+    expanded(G),
     !.
 
 % control(+Goal, -SubGoals): the goals a control construct calls.
@@ -993,6 +1113,22 @@ control((A ; B), [A, B]).
 control((A -> B), [A, B]).
 control((A *-> B), [A, B]).
 control(\+ A, [A]).
+
+% items_goal(+Goal, -Item, -Used, -New): Goal makes the items w(...) of sum_when/3; Used is what it uses itself
+% and New is Item1-Goal1, the goal with Item1 in place of Item. As link_item/2 gives the items the outer
+% values, each can have new variables for them until then: copying an item then doesn't copy the table.
+items_goal(Goal, _, _, _) :- var(Goal), !, fail.
+items_goal(find_all(Item, Rows, Pattern, Items), Item, Pattern, Item1-find_all(Item1, Rows, Pattern, Items)) :- is_item(Item).
+items_goal(find_all(Item, Rows, Pattern, Condition, Items), Item, Pattern-Condition,
+           Item1-find_all(Item1, Rows, Pattern, Condition, Items)) :- is_item(Item).
+items_goal(find_all_pairs(Item, Rows, First, Second, Condition, Items), Item, First-Second-Condition,
+           Item1-find_all_pairs(Item1, Rows, First, Second, Condition, Items)) :- is_item(Item).
+items_goal(map_items(Var, List, Item, Items), Item, Var, Item1-map_items(Var, List, Item1, Items)) :- is_item(Item).
+
+is_item(Item) :- nonvar(Item), Item = w(_, _, _, _, _).
+
+same_unless(Shared, V, V1) :-
+    ( occurs_in(Shared, V) -> true ; V = V1 ).
 
 % expand_goal_for_each(+Goal, +Outside, +Module, -Expanded): Outside are the variables of the
 % clause that occur outside Goal.
@@ -1007,8 +1143,23 @@ expand_goal_for_each(for_each(Element, List, Goal0), Outside, Module, Expanded) 
     include(occurs_in(Around), GoalVariables, Shared0),
     exclude(occurs_in(Local), Shared0, Shared),
     term_variables(Outside-Element-List, GoalOutside),
-    expand_goal_for_each(Goal0, GoalOutside, Module, Goal),
-    Expanded = tablemate:for_each_shared(List, Shared, Element, Module:Goal).
+    expand_goal_for_each(Goal0, GoalOutside, Module, Goal1),
+    copy_term(Shared-Element-Goal1, Names-Element1-Goal),
+    Element1 = Element,
+    Expanded = tablemate:for_each_shared(List, Shared, Names, Element, Module:Goal).
+expand_goal_for_each(Goal, _, _, Expanded) :-
+    items_goal(Goal, Item, Used, Expanded0),
+    !,
+    Item = w(_, _, _, _, Outer),
+    term_variables(Outer, Variables),
+    term_variables(Used, UsedVariables),
+    exclude(occurs_in(UsedVariables), Variables, Shared),
+    copy_term(Shared-Item, Names-Item1),
+    term_variables(Shared-Item, All),
+    term_variables(Names-Item1, All1),
+    maplist(same_unless(Shared), All, All1),
+    arg(1, Expanded0, Item1),
+    arg(2, Expanded0, Expanded).
 expand_goal_for_each(Goal, Outside, Module, Expanded) :-
     control(Goal, SubGoals),
     !,

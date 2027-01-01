@@ -167,20 +167,36 @@ button.on { background: var(--hover); border-color: var(--accent); }
 .check.error { color: var(--danger); white-space: pre-wrap; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .check.error span[title] { cursor: pointer; }
 .check.error button { font-size: 13px; padding: 2px 10px; color: var(--text); }
-.output { max-height: 42vh; overflow-y: auto; padding: 0 18px 14px; }
+.output { display: flex; flex-direction: column; max-height: 42vh; padding: 0 18px 14px; }
+.output > .card { display: flex; flex-direction: column; min-height: 0; padding: 0; }
 .output:empty { display: none; }
 .card { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 14px; box-shadow: var(--shadow); }
-.card > .close { position: absolute; top: 6px; right: 8px; }
-.card h3 { padding-right: 28px; }
+.card-head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 10px 8px 6px 14px; }
+.card-body { min-height: 0; overflow: auto; padding: 0 14px 10px; }
+.card-head h3 { flex: 1; }
+.card-head .close { margin-left: auto; }
+.plan-buttons { display: flex; flex: none; gap: 6px; }
 .card.error { border-color: var(--danger); }
 .card.sat { border-color: var(--ok); }
 .card.unsat, .card.timeout { border-color: var(--warn); }
 .card h3 { margin: 0 0 8px; font-size: 14px; }
+.card .card-head h3 { margin: 2px 0 4px; }
+.card-head h3 .muted { font-weight: 400; }
 .card pre { white-space: pre-wrap; margin: 4px 0; }
 .card table, .proposal table { border-collapse: collapse; margin: 4px 0 10px; font-family: var(--mono); font-size: 13px; }
 .card th, .card td, .proposal th, .proposal td { border: 1px solid var(--border); padding: 2px 8px; text-align: left; }
 .card th, .proposal th { color: var(--muted); font-weight: 600; }
 .card .unknown, .proposal .unknown { background: var(--unknown); }
+.plan-table { margin: 14px 0 22px; }
+.table-buttons { display: flex; gap: 6px; margin: 4px 0 6px; }
+.plan-table .grids, .plan-table.as-grid .rows { display: none; }
+.plan-table.as-grid .grids { display: block; overflow-x: auto; }
+.card .grid caption { caption-side: top; text-align: left; color: var(--muted); font-size: 12px; padding: 2px 0; }
+.card .grid th, .card .grid td { text-align: center; min-width: 1.9em; padding: 2px 5px; }
+.card .grid tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); text-align: left; white-space: nowrap; }
+.card .grid .starts { border-left: 2px solid var(--muted); }
+.card .grid .on, .card .grid .filled { background: var(--unknown); }
+.card .grid .none { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--border) 4px 5px); }
 .buttons { display: flex; gap: 8px; margin-top: 8px; }
 .verdict { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; }
 .verdict h4 { margin: 0 0 6px; font-size: 13px; }

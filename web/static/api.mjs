@@ -5,7 +5,7 @@
 // would be left out (or read precomputed answers).
 
 import { shapeTest, testedLabels, viewedName } from "./testing.mjs";
-import { solveWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
+import { solveWithMiniZinc, anotherWithMiniZinc, loadMiniZinc } from "./minizinc.mjs";
 
 async function json(response) {
     const data = await response.json().catch(() => ({}));
@@ -52,6 +52,12 @@ export const llm = {
     },
 };
 
+// What MiniZinc needs of Prolog (minizinc.mjs).
+const prolog = {
+    model: async (text, keep, goal, signal) => json(await post("/api/minizinc", { model: text, keep, goal }, signal)),
+    answer: async (text, found, signal) => json(await post("/api/minizinc-answer", { model: text, found }, signal)),
+};
+
 // solve and test take an AbortSignal: aborted, they throw an AbortError and the solver stops.
 export const solver = {
     // Resolves when the solver can take a model (the server's is always there).
@@ -68,10 +74,12 @@ export const solver = {
     },
     // The same answer from MiniZinc, in the page (minizinc.mjs), when config.minizinc says it is there.
     async solveMiniZinc(model, signal) {
-        return solveWithMiniZinc(model, {
-            model: async (text, keep, goal, s) => json(await post("/api/minizinc", { model: text, keep, goal }, s)),
-            answer: async (text, found, s) => json(await post("/api/minizinc-answer", { model: text, found }, s)),
-        }, loadMiniZinc, signal);
+        return solveWithMiniZinc(model, prolog, loadMiniZinc, signal);
+    },
+    // Another plan for a model, as good as those found and different: wanted is {best, plans}, their objectives and the
+    // values of each. The answer's status is sat, none (there is no other) or timeout.
+    async another(model, wanted, minizinc, signal) {
+        return minizinc ? anotherWithMiniZinc(model, prolog, wanted, loadMiniZinc, signal) : json(await post("/api/another", { model, wanted }, signal));
     },
     // A model with the blocks being tested ({kind, label}): whether it reads, and what the
     // blocks do to the plans (testing.mjs, on src/service.pl's test_model/3, or view_model/3 for a GLOBAL's name).

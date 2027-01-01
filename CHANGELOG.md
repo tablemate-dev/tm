@@ -2,6 +2,20 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.16.0 (2027-01-01)
+
+- Changed: error messages are shorter. They say what can't be read and where, why if that is certain, and what to write if it can be worked out, and no longer repeat the language's rules or list alternatives: "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...) or UNKNOWN Name IN low..high; this one can't be read at ..." is "this column can't be read at ...".
+- Changed: two error messages that misled. `r.Day`, where `Day` is a `LOCAL` or a loop variable and no column, says to write `Day`. A loop variable or `LOCAL` in a list after `IN`, as in `Shift IN (s, later)`, says that the list holds fixed values and shows the tests: `(Shift = s OR Shift = later)`, or with `<>` and `AND` for `NOT IN`.
+- New, playground: **View as grid**, above a plan's table with two known columns that tell its rows apart, or three and a 0..1 column. Names go down and numbers across; a 0..1 column is filled squares, or the third column's values where it is 1 (who works on which machine in each shift). Columns that belong to another known column, as shifts to a day, are grouped under it. The choice stays for the next runs.
+- New, playground: **Copy as text**, above a plan's table, copies it as it is shown, as rows or as a grid, in lined-up columns (`x` for a filled square, `.` for an empty one, `-` where there is no row), and a block for each group, as a day, one under the other.
+- New, playground: **Another best plan?**, by a plan's title, looks for a different plan that is as good, with the solver of the run, and ‹ and › go through those found. It says when there is no other ("This is the only best plan"). With an `ANSWER`, two plans are different only if its tables are. Without a goal it is **Another plan?**
+- New: `src/service_main.pl another` and `POST /api/another` give such a plan, and a solve's answer has `values`, the chosen cells in order.
+- New, playground: a result says how long the run took: "Best plan · objective 26795 (finished in 31s 598ms)".
+- Changed, playground: the panel below the editor keeps its title, its ✕ and its border in sight: only its content scrolls.
+- Fixed, playground: **Run** clears the last result at once ("Running…"), where it showed it again until the new one came. A stopped run leaves the panel closed. While a model is solved or a block tested the panel has no ✕, which looked like closing it but stopped the run: that is what Stop is for.
+- Faster: models with many loops over a large table, with both solvers. Looking up rows uses an index instead of reading the whole table each time, and a loop no longer copies the table at every turn. A rota of 294 rows is translated for HiGHS in 0.8 s instead of 3.5 s, and its plan checked in 0.3 s instead of 2.5 s; in the playground it takes 5 s instead of 19 s.
+- Faster, HiGHS: a `COUNT` or `SUM` used once is written in the constraint that uses it, with no variable of its own, and only the MiniZinc globals that are used are read. MiniZinc loads while the model is translated.
+
 ## 0.15.0 (2027-01-01)
 
 - New, benchmark: `--tables-first` in `bench.run` has the LLM decide the tables (in MiniZinc, the data and the variables) in a message before the first model, with the messages of the earlier trials. `--rounds` counts the models only, so `--tables-first --rounds 5` is one message for the tables and up to five models.

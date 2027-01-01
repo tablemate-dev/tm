@@ -327,7 +327,7 @@ class JudgeTest(unittest.TestCase):
         score = judged("rostering", "ward", ("roster[Part = night, Day < day_count]", "roster[Part = night]"))
         self.assertFalse(score["usable"])
         self.assertRegex(score["error"], r"line \d+: roster\[Nurse = night.Nurse, Day = night.Day \+ 1, Part = day\] "
-                                         r"found no row for Ann, 4, day: .* a lookup used as one value needs exactly one\. ")
+                                         r"found no row for Ann, 4, day\. ")
 
     def test_an_error_in_the_model(self):
         score = judged("scheduling", "chores", ("MINIMIZE chores[Chore = Cooking]", "MINIMIZE chores[Chore = Cookin]"))

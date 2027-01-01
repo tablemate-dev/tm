@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { merge, splitBlocks, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, corrections, lineChanges } from "./static/draft.mjs";
 import { render } from "./static/markdown.mjs";
 import { shapeTest, viewedName, viewTable } from "./static/testing.mjs";
+import { durationText, gridsOf, gridText, linedUp, rowsText } from "./static/grid.mjs";
 import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
@@ -14,7 +15,7 @@ import { TALKING, UNDERSTAND, understanding, understandingMessages } from "./sta
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
 import { llmLine } from "./static/about.mjs";
 import { answerOf, answerText, asked, attempt, factsOf, tally, verdictOf, vote } from "./static/voting.mjs";
-import { solveWithMiniZinc } from "./static/minizinc.mjs";
+import { anotherWithMiniZinc, solveWithMiniZinc } from "./static/minizinc.mjs";
 
 const TABLE = 'TABLE chores\n  KNOWN Chore IN (a, b)\n  UNKNOWN Day IN 1..3\n';
 
@@ -357,6 +358,28 @@ test("ranked goals are solved in turn by MiniZinc, and all must be proven", asyn
     assert.match((await minizincWith({ ...first, "012 goal 5": ["UNSATISFIABLE"] }, undefined, true, goals).solve()).error, /no plan has the best values/);
 });
 
+test("another plan as good from MiniZinc, none, out of time, or a worse one, which is an error", async () => {
+    const another = (status, plan, objectives = [5]) => {
+        class Model {
+            addFile() {}
+            solve() {
+                const end = Promise.resolve({ status });
+                return { on: (_, f) => plan && f({ output: { json: { plan } } }), then: end.then.bind(end), cancel() {} };
+            }
+        }
+        const prolog = {
+            model: async (text, keep, goal) => ({ status: "ok", minizinc: status && JSON.stringify(goal) }),
+            answer: async (text, { values }) => ({ status: "ok", answer: { status: "sat", objectives, values } }),
+        };
+        return anotherWithMiniZinc("m", prolog, { best: [5], plans: [[1, 2]] }, async () => ({ Model }));
+    };
+    assert.deepEqual((await another("SATISFIED", [2, 1])).answer.values, [2, 1]);
+    assert.deepEqual((await another("UNSATISFIABLE")).answer, { status: "none" });
+    assert.deepEqual((await another(null)).answer, { status: "none" });            // clear without solving
+    assert.deepEqual((await another("UNKNOWN")).answer, { status: "timeout" });
+    assert.match((await another("SATISFIED", [2, 1], [4])).error, /isn't as good/);
+});
+
 test("MiniZinc stops on request", async () => {
     const stopper = new AbortController();
     const solving = minizincWith({ "012 goal": ["never"] }).solve(stopper.signal);
@@ -615,4 +638,49 @@ test("a vote ends when three agree, or after five; stopped, it keeps the attempt
 test("the assistant doesn't see a vote, and sees the model used as its own", () => {
     const messages = [{ role: "vote", attempts: tried(6, 6, 6) }, { role: "user", content: "Write it.", shown: "Use the model with cost 6." }, { role: "assistant", content: fence("TABLE t") }];
     assert.deepEqual(llmMessages({ messages }, "L").slice(1).map((m) => m.content), ["Write it.", fence("TABLE t")]);
+});
+
+test("a plan's table as a grid", () => {
+    const pairs = (as, bs) => as.flatMap((a) => bs.map((b) => [a, b]));
+    // 0..1: names down, numbers across, whatever their order in the table; a missing row is null
+    const works = { columns: ["Shift", "Guard", "Works"], unknown: ["Works"], rows: [[10, "gil", 1], [10, "hal", 0], [2, "gil", 0]] };
+    assert.deepEqual(gridsOf(works), [{ title: "Works", corner: "Guard \\ Shift", across: [2, 10], groupedBy: null, groups: [],
+        lines: [{ head: "gil", cells: [false, true] }, { head: "hal", cells: [null, false] }] }]);
+    // other values are written; a cost that the pair decides is no key; each chosen column has its grid
+    const start = { columns: ["Job", "Machine", "Cost", "Start", "Late"], unknown: ["Start", "Late"], rows: pairs(["a", "b"], ["x", "y"]).map(([j, m], i) => [j, m, 5, i * 3, i % 2]) };
+    assert.deepEqual(gridsOf(start).map((g) => g.title), ["Start", "Late"]);
+    assert.deepEqual(gridsOf(start)[0].lines, [{ head: "a", cells: [[0], [3]] }, { head: "b", cells: [[6], [9]] }]);
+    // three known columns with a 0..1: the one that is alone in each cell goes inside, here the machine
+    const rota = { columns: ["Shift", "Operator", "Machine", "Works"], unknown: ["Works"],
+        rows: [0, 1].flatMap((s) => pairs(["u1", "u2"], ["m1", "m2"]).map(([o, m]) => [s, o, m, Number(o === "u1" && m === (s ? "m2" : "m1"))])) };
+    const [g] = gridsOf(rota);
+    assert.equal(g.title, "Machine where Works is 1");
+    assert.deepEqual([g.across, g.lines], [[0, 1], [{ head: "u1", cells: [["m1"], ["m2"]] }, { head: "u2", cells: [[], []] }]]);
+    // no grid: one known column, nothing chosen, copied rows, three known columns and a number, no rows
+    for (const t of [{ columns: ["A", "X"], unknown: ["X"], rows: [[1, 1], [2, 0]] }, { columns: ["A", "B"], unknown: [], rows: [[1, 1], [1, 2]] },
+                     { ...works, rows: [...works.rows, works.rows[0]] }, { ...rota, rows: rota.rows.map((r) => [...r.slice(0, 3), 7]) }, { ...works, rows: [] }])
+        assert.deepEqual(gridsOf(t), []);
+});
+
+test("a table as text, and how long a run took", () => {
+    assert.equal(linedUp([["Guard", "1", "10"], ["Zoë", "x", "."], ["gil", ".", ""]]), "Guard  1  10\nZoë    x  .\ngil    .");
+    assert.deepEqual([0, 598, 31598, 60000, 65020].map(durationText), ["0ms", "598ms", "31s 598ms", "1m 0s 0ms", "1m 5s 20ms"]);
+});
+
+test("a grid's columns grouped by a column that goes with them", () => {
+    const shifts = [[0, 1, 0], [1, 1, 8], [2, 2, 0], [3, 2, 8]];
+    const t = { columns: ["Shift", "Day", "Hour", "Operator", "Machine", "Works"], unknown: ["Works"],
+        rows: shifts.flatMap((s) => [["u1", "m1"], ["u1", "m2"], ["u2", "m2"]].map(([o, m]) => [...s, o, m, Number(o === "u1" ? m === (s[0] % 2 ? "m2" : "m1") : s[0] === 2)])) };
+    const [g] = gridsOf(t);
+    assert.deepEqual([g.corner, g.groupedBy, g.groups, g.across], ["Operator \\ Hour", "Day", [{ head: 1, span: 2 }, { head: 2, span: 2 }], [0, 8, 0, 8]]);
+    assert.equal(gridText(g), "Machine where Works is 1 (Operator \\ Hour)\n\nDay 1  0   8\nu1     m1  m2\nu2     .   .\n\nDay 2  0   8\nu1     m1  m2\nu2     m2  .");
+    assert.match(rowsText(t), /^Shift  Day  Hour  Operator  Machine  Works\n0      1    0     u1        m1       1\n/);
+    // without the hour, the shifts keep their numbers
+    const noHour = { ...t, columns: t.columns.filter((c) => c !== "Hour"), rows: t.rows.map((r) => r.filter((_, i) => i !== 2)) };
+    assert.deepEqual([gridsOf(noHour)[0].corner, gridsOf(noHour)[0].across], ["Operator \\ Shift", [0, 1, 2, 3]]);
+    // no groups: days that aren't side by side, or a day with one shift only
+    for (const days of [[1, 2, 1, 2], [1, 1, 1, 2], [1, 1, 1, 1]])
+        assert.deepEqual(gridsOf({ ...noHour, rows: noHour.rows.map((r) => [r[0], days[r[0]], ...r.slice(2)]) })[0].groups, []);
+    const plain = { columns: ["A", "B", "X"], unknown: ["X"], rows: [["p", 1, 1], ["p", 2, 0], ["q", 1, 0]] };
+    assert.equal(gridText(gridsOf(plain)[0]), "X\nA \\ B  1  2\np      x  .\nq      .  -");
 });

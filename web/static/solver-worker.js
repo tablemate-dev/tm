@@ -1,5 +1,5 @@
 // The solver of the static build, in a Web Worker: src/service.pl in swipl-wasm, as the server runs
-// it with swipl. A message {id, action: "check" | "solve" | "test" | "view" | "minizinc" | "minizinc-answer",
+// it with swipl. A message {id, action: "check" | "solve" | "test" | "view" | "another" | "minizinc" | "minizinc-answer",
 // model, data} (data as service_main.pl's last argument) gets the reply
 // {id, result}, result being service.pl's dict; {id, action: "version"} gets {version: "10.1.21"}. The page stops a solve that takes too long by
 // terminating the worker (api-wasm.mjs).
@@ -22,7 +22,7 @@ ready.then(() => postMessage({ id: 0, result: { ok: true } }),
            (e) => postMessage({ id: 0, result: { ok: false, error: String(e.message || e) } }));
 
 const GOALS = { check: "check_model(F, D)", solve: "solve_model(F, D)", test: "test_model(F, Data, D)",
-                view: "view_model(F, Data, D)",
+                view: "view_model(F, Data, D)", another: "another_model(F, Data, D)",
                 minizinc: "minizinc_model(F, Data, D)", "minizinc-answer": "minizinc_answer(F, Data, D)" };
 
 onmessage = async ({ data: { id, action, model, data } }) => {

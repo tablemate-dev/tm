@@ -5,7 +5,8 @@
 //     model(text, keep, goal, signal)   the model as checked, with minizinc: its MiniZinc text, or
 //                                       null if it already has no plan. keep: the places of the
 //                                       constraints to include, or null for all; goal: with the objective,
-//                                       or, of ranked goals, the best values of the first, for the next
+//                                       or, of ranked goals, the best values of the first, for the next,
+//                                       or {best, plans}, for another plan
 //     answer(text, found, signal)       the answer, from {values} or {conflict: places}
 //
 // The package (6 MB compressed) is fetched the first time it is used.
@@ -58,17 +59,41 @@ async function run(MiniZinc, text, goal, milliseconds, signal) {
     }
 }
 
+// Another plan, as good as those of wanted ({best, plans}: their goals' values, and each one's chosen cells) and
+// different from them, as solver.another gives it: an answer, or one with the status none or timeout.
+export async function anotherWithMiniZinc(text, prolog, wanted, load = loadMiniZinc, signal, seconds = SECONDS) {
+    signal?.throwIfAborted();
+    const loaded = load();
+    loaded.catch(() => {});
+    const checked = await prolog.model(text, null, wanted, signal);
+    if (checked.status !== "ok" || checked.answer) return checked;
+    const { minizinc, ...rest } = checked;
+    try {
+        const found = await run(await loaded, minizinc, false, seconds * 1000, signal);
+        if (!found.values) return { ...rest, answer: { status: found.none ? "none" : "timeout" } };
+        const result = await prolog.answer(text, { values: found.values }, signal);
+        if (result.answer?.status === "sat" && String(result.answer.objectives) !== String(wanted.best))
+            throw new Error("the plan it found isn't as good");
+        return result;
+    } catch (e) {
+        signal?.throwIfAborted();
+        return { status: "error", error: `MiniZinc failed: ${e.message || e}`, line: null };
+    }
+}
+
 // The answer to a model, as solver.solve gives it. With no plan, the conflict is found as in
 // tablemate.pl: each constraint is left out if the others still can't hold together; if time runs
 // out, the ones left are still a conflict, not the smallest. Ranked goals are solved one after the
 // other, each with the best values of those before it, within the same time.
 export async function solveWithMiniZinc(text, prolog, load = loadMiniZinc, signal, seconds = SECONDS) {
     signal?.throwIfAborted();
+    const loaded = load();                  // meanwhile: it takes about a second the first time
+    loaded.catch(() => {});                 // reported below, if the model gets there
     const checked = await prolog.model(text, null, true, signal);
     if (checked.status !== "ok" || checked.answer) return checked;
     let MiniZinc;
     try {
-        MiniZinc = await load();
+        MiniZinc = await loaded;
     } catch (e) {
         return { status: "error", error: `MiniZinc did not load: ${e.message}`, line: null };
     }

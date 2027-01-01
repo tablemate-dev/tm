@@ -17,6 +17,7 @@ It serves web/static/, and an API that the page reaches only through web/static/
                                         labels rule plans out (src/service.pl's test_model/3); with
                                         view, a GLOBAL's name, what it is instead (view_model/3)
                                         (a page that drops one of these requests stops its swipl)
+    POST /api/another {model, wanted}   another plan as good as those of wanted, {best, plans} (another_model/3)
     POST /api/minizinc {model, keep, goal}  the model written in MiniZinc, for the page to solve (static/minizinc.mjs)
     POST /api/minizinc-answer {model, found}  the answer from what MiniZinc found: its plan is checked in Prolog
     GET  /minizinc/FILE                 the MiniZinc package, from web/node_modules, if it is installed
@@ -266,13 +267,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/api/check", "/api/solve"):
             return self.send_result(run_service(path.rsplit("/", 1)[1], self.read_json().get("model", ""), gone=self.gone))
+        if path == "/api/another":
+            request = self.read_json()
+            return self.send_result(run_service("another", request.get("model", ""), gone=self.gone, data=request.get("wanted") or {}))
         if path == "/api/judge":
             return self.send_json(judge(self.read_json()))
         if path == "/api/minizinc":
             request = self.read_json()
-            goal = request.get("goal", True)            # or the best values of the first of ranked goals
+            goal = request.get("goal", True)            # or the best values of the first of ranked goals, or what another plan is wanted for
             return self.send_result(run_service("minizinc", request.get("model", ""), gone=self.gone,
-                                                data={"keep": request.get("keep"), "goal": goal if isinstance(goal, list) else bool(goal)}))
+                                                data={"keep": request.get("keep"), "goal": goal if isinstance(goal, (list, dict)) else bool(goal)}))
         if path == "/api/minizinc-answer":
             request = self.read_json()
             return self.send_result(run_service("minizinc-answer", request.get("model", ""), gone=self.gone,

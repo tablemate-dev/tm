@@ -6,6 +6,7 @@
 import { llm, solver, judge, store, loadConfig } from "./api.mjs";
 import { merge, isModel, changes, describeChanges, proposalOf, compare, applied, blockAt, blockInfoAt, reviewChanges, splitRequest, hasCode, corrections } from "./draft.mjs";
 import { render, escape } from "./markdown.mjs";
+import { durationText, gridsOf, gridText, rowsText } from "./grid.mjs";
 import { createEditor } from "./editor.mjs";
 import { placed, saysRight, secondLook } from "./second-look.mjs";
 import { STEPS, deciding, tablesOf, tablesOnly, unreadTables } from "./tables-first.mjs";
@@ -31,6 +32,7 @@ let assistant = false;            // whether a local LLM is reachable
 let llmModels = [];               // the local LLMs it can run on
 let controller = null;            // the reply being streamed, to stop it
 let solving = false;
+let looking = false;               // whether it is for another plan, with the last one in sight
 let solverRun = null;             // the run or block test under way, to stop it (an AbortController)
 let checkTimer, saveTimer, searchTimer, lastCheck = null;
 let checked = null;               // the last check: {draft, status, error}
@@ -38,7 +40,7 @@ let blockTest = null;             // the last "Test block": {draft, key, test, t
 let voting = null;                // the vote under way: its message
 let compared = null;              // the models of a vote side by side: {vote: its message, places: [attempt]}, two at most
 let editor = null;                // the model's editor (editor.mjs)
-let shown = null;                 // what is below the editor: "test" (blockTest), "run" (the last solve), "vote" (compared) or null
+let shown = null;                 // what is below the editor: "test" (blockTest), "running" (a solve under way), "run" (the last solve), "vote" (compared) or null
 let sidebar = null, assistantPanel = null;     // the side panels (panels.mjs)
 const testButton = document.createElement("button");     // "Test block", in the editor (editor.mjs)
 
@@ -349,26 +351,40 @@ function notice(text) {
 
 // --- the output: the last solve --------------------------------------------------------------
 
-// One thing at a time below the editor: the last block test or the last solve, closed with its ✕.
+// One thing at a time below the editor: the last block test or the last solve, closed with its ✕. While
+// one is under way there is no ✕: Stop (or Stop test) stops it, and closing shouldn't.
+let outputOf = null;               // what the card was last made for: made again, it stays scrolled where it was
 function renderOutput() {
     if (compared && shown !== "vote") {         // something else took its place
         compared = null;
         renderMessages();
     }
     const run = file.runs.at(-1);
-    const card = shown === "test" && blockTest ? blockTestCard(blockTest) : shown === "run" && run ? resultCard(run)
+    const card = shown === "test" && blockTest ? blockTestCard(blockTest) : shown === "running" ? runningCard() : shown === "run" && run ? resultCard(run)
         : shown === "vote" && compared ? comparisonCard() : null;
     if (card) {
-        const close = iconButton(CLOSE, "Close", () => {
-            if (blockTest?.testing) stopSolver();
-            shown = null;
-            blockTest = null;
-            renderOutput();
-        });
-        close.classList.add("close");
-        card.prepend(close);
+        const head = document.createElement("div"), body = document.createElement("div");   // only the body scrolls
+        head.className = "card-head";
+        head.append(...card.querySelectorAll(":scope > h3, :scope > .plan-buttons"));
+        if (!blockTest?.testing && shown !== "running" && !looking) {
+            const close = iconButton(CLOSE, "Close", () => {
+                shown = null;
+                blockTest = null;
+                renderOutput();
+            });
+            close.classList.add("close");
+            head.append(close);
+        }
+        body.className = "card-body";
+        body.classList.toggle("comparison", shown === "vote");
+        body.append(...card.childNodes);
+        card.replaceChildren(head, ...(body.hasChildNodes() ? [body] : []));
     }
+    const made = card && (shown === "run" ? run.first ?? run.time : shown === "test" ? blockTest : shown === "vote" ? compared : null);
+    const scrolled = made && made === outputOf ? $("output").querySelector(".card-body")?.scrollTop : 0;
+    outputOf = made;
     $("output").replaceChildren(...(card ? [card] : []));
+    if (scrolled) $("output").querySelector(".card-body").scrollTop = scrolled;
     updateControls();
 }
 
@@ -441,6 +457,82 @@ function viewHtml(view) {
         t.notes.map((n) => `<div class="muted">${escape(n)}</div>`).join("");
 }
 
+// While a model is solved: the last result goes at once, so that it isn't taken for the new one.
+function runningCard() {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = "<h3>Running…</h3>";
+    return card;
+}
+
+// Under the title of a plan, once others as good were looked for: what is known of them.
+function otherPlans(run) {
+    const n = run.found?.length ?? 1, best = run.result.objective ? "best plan" : "plan";
+    const text = run.all ? (n === 1 ? `This is the only ${best}.` : `There are no others: these are all the ${best}s.`)
+        : run.noOther === "timeout" ? "No other was found in time; there may be one." : run.noOther ?? "";
+    return text && `<div class="note">${escape(text)}</div>`;
+}
+
+// By the title: the plans found so far, one at a time, and the search for another as good.
+function planButtons(run) {
+    const node = document.createElement("div"), at = run.at ?? 0, last = (run.found?.length ?? 1) - 1;
+    node.className = "plan-buttons";
+    const add = (text, title, action, disabled) => {
+        const b = button(text, action);
+        b.className = "small";
+        b.title = title;
+        b.disabled = disabled;
+        node.append(b);
+    };
+    if (last > 0) {
+        add("‹", "The plan before", () => showPlan(run, at - 1), !at || solving);
+        add("›", "The next plan", () => showPlan(run, at + 1), at === last || solving);
+    }
+    if (looking) add("Looking for another…", "Stop stops it", () => {}, true);
+    else if (!run.all) add(run.result.objective ? "Another best plan?" : "Another plan?", "Look for a different plan that is as good", () => anotherPlan(run), busy());
+    return node;
+}
+
+// Its last run with another plan shown, of those found. It is a new object, as the assistant may have been sent the old
+// one, with a new time, so that it is sent this one.
+function showPlan(run, at, more = {}) {
+    const found = more.found ?? run.found, { answer, ms, verdict } = found[at];
+    const { judging, verdict: _, noOther, ...rest } = run;
+    const next = { ...rest, first: run.first ?? run.time, time: now(), at, ms, result: { ...run.result, answer }, ...(verdict && { verdict }), ...more };
+    file.runs = [...file.runs.slice(0, -1), next];
+    renderOutput();
+    scheduleSave();
+    return next;
+}
+
+// Another plan as good as those found, for the model as it was run and by the same solver.
+async function anotherPlan(run) {
+    if (busy() || blockTest?.testing || run !== file.runs.at(-1)) return;
+    const f = file, stopper = solverRun = new AbortController(), start = performance.now();
+    const found = run.found ?? [{ answer: run.result.answer, ms: run.ms, verdict: run.verdict }];
+    solving = looking = true;
+    notice("");
+    renderOutput();
+    let result;
+    try {
+        result = await solver.another(run.draft, { best: found[0].answer.objectives, plans: found.map((p) => p.answer.values) },
+                                      run.solver === "minizinc", stopper.signal);
+    } catch (e) {
+        result = stopper.signal.aborted ? null : { status: "error", error: `The solver is not reachable: ${e.message}` };
+    }
+    solverRun = null;
+    solving = looking = false;
+    if (f !== file) return renderOutput();
+    if (!result) {
+        notice("Search stopped.");
+        return renderOutput();
+    }
+    const status = result.status === "ok" ? result.answer.status : "error";
+    log("another-plan", { solver: run.solver ?? "clpfd", status, found: found.length });
+    if (status === "sat") await judged(showPlan(run, found.length, { found: [...found, { answer: result.answer, ms: Math.round(performance.now() - start) }] }));
+    else showPlan(run, run.at ?? 0, { found, ...(status === "none" ? { all: true } : { noOther: status === "timeout" ? "timeout" : result.error }) });
+}
+
 function resultCard(run) {
     const r = run.result, a = r.answer;
     const card = document.createElement("div");
@@ -449,6 +541,7 @@ function resultCard(run) {
     const note = copies && `<div class="note">${escape(copies)}</div>`;
     const kind = r.status !== "ok" ? "error" : a?.status || "ok";
     card.className = `card ${kind}`;
+    const took = run.ms === undefined ? "" : ` <span class="muted">(${a?.status === "timeout" ? "stopped after" : "finished in"} ${durationText(run.ms)})</span>`;
     const stale = run.draft !== file.draft ? '<span class="muted"> · the model has changed since</span>' : "";
     const buttons = document.createElement("div");
     buttons.className = "buttons";
@@ -465,20 +558,22 @@ function resultCard(run) {
         const scope = `<div class="muted">with ${n} constraint${n === 1 ? "" : "s"}${goals.length > 1 ? ` and ${goals.length} ranked objectives` : r.objective ? " and the objective" : ", no objective"}</div>`;
         const { answer, others } = answerTables(a);
         const more = others.length
-            ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(tableHtml).join("")}</details>`
+            ? `<details><summary class="muted">Other tables (${others.map((t) => escape(t.name)).join(", ")})</summary>${others.map(planHtml).join("")}</details>`
             : "";
-        card.innerHTML = `<h3>Best plan${objective}${stale}</h3>${goal}${leftOut}${note}${scope}` + answer.map(tableHtml).join("") + more;
+        const place = run.found?.length > 1 ? ` ${run.at + 1} ${run.all ? `of ${run.found.length}` : `(${run.found.length} found so far)`}` : "";
+        card.innerHTML = `<h3>${n || r.objective ? "Best plan" : "Plan"}${place}${objective}${took}${stale}</h3>${otherPlans(run)}${goal}${leftOut}${note}${scope}` + answer.map(planHtml).join("") + more;
     } else if (a.status === "unsat") {
         card.innerHTML = (a.conflict.length
-            ? `<h3>No plan: these requirements can't hold together${stale}</h3><ul>${a.conflict.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>` +
+            ? `<h3>No plan: these requirements can't hold together${took}${stale}</h3><ul>${a.conflict.map((c) => `<li>${escape(c)}</li>`).join("")}</ul>` +
               '<div class="muted">That is right if the request has no plan; otherwise one of them forbids too much.</div>'
-            : `<h3>No plan, even with no constraint: check the tables${stale}</h3>`) + leftOut + note;
+            : `<h3>No plan, even with no constraint: check the tables${took}${stale}</h3>`) + leftOut + note;
         if (assistant) buttons.append(button("Ask the assistant to fix it", () => ask(FIX)));
     } else {
         const settled = settledText(r);
-        card.innerHTML = `<h3>The solver found no answer in time${stale}</h3>${settled && `<div>${escape(settled)}</div>`}` +
+        card.innerHTML = `<h3>The solver found no answer in time${took}${stale}</h3>${settled && `<div>${escape(settled)}</div>`}` +
             `<div class="muted">${settled ? "There are plans, but the best one isn't known" : "This says nothing about whether there is a plan"}: the model may be too large for the solver, or written in a way that is slow to solve.${!config.minizinc ? "" : run.solver ? " CLP(FD), the other solver above, may do better." : " If it is mostly sums and costs, try HiGHS, the other solver above."}</div>${leftOut}${note}`;
     }
+    if (a?.values) card.querySelector("h3").after(planButtons(run));
     if (buttons.children.length) card.append(buttons);
     if (run.judging) card.insertAdjacentHTML("beforeend", '<div class="verdict muted">Checking against the correct answer…</div>');
     if (run.verdict) card.append(verdictNode(run.verdict));
@@ -504,6 +599,61 @@ function tableHtml(t) {
     const head = t.columns.map((c) => `<th${cls(c)}>${escape(c)}</th>`).join("");
     const rows = t.rows.map((r) => `<tr>${r.map((v, i) => `<td${cls(t.columns[i])}>${escape(cellText(v))}</td>`).join("")}</tr>`).join("");
     return `${t.name ? `<div class="muted">${escape(t.name)}</div>` : ""}<table><tr>${head}</tr>${rows}</table>`;
+}
+
+// A plan's table, with a button to see it as grids if it can be laid out so (grid.mjs). The choice is kept by the
+// table's name, for the next runs.
+const asGrid = new Set();
+const planTables = new Map();      // the tables of the plan that is shown, by name ("" for the only one)
+const gridLabel = (on) => (on ? "View as table" : "View as grid");
+
+function planHtml(t) {
+    planTables.set(t.name ?? "", t);
+    const grids = gridsOf(t), on = grids.length > 0 && asGrid.has(t.name);
+    const buttons = (grids.length ? `<button type="button" class="small view-grid">${gridLabel(on)}</button>` : "") +
+        (t.unknown.length ? '<button type="button" class="small copy-text" title="Copy it as shown, in lined-up columns">Copy as text</button>' : "");
+    return `<div class="plan-table${on ? " as-grid" : ""}" data-table="${escape(t.name ?? "")}">` +
+        (t.name ? `<div class="muted">${escape(t.name)}</div>` : "") + (buttons && `<div class="table-buttons">${buttons}</div>`) +
+        `<div class="rows">${tableHtml({ ...t, name: null })}</div><div class="grids">${grids.map(gridHtml).join("")}</div></div>`;
+}
+
+function gridHtml(g) {
+    const starts = new Set();                   // the first column of each group but the first has a thicker line
+    g.groups.reduce((at, { span }) => { starts.add(at); return at + span; }, 0);
+    starts.delete(0);
+    const cell = (v, i) => {
+        const [kind, text, title] = v === null ? ["none", "", "no such row"] : v === true ? ["on", "", "1"] : v === false ? ["off", "", "0"]
+            : [v.length ? "filled" : "off", v.map(cellText).join(", "), ""];
+        return `<td class="${kind}${starts.has(i) ? " starts" : ""}"${title && ` title="${title}" aria-label="${title}"`}>${escape(text)}</td>`;
+    };
+    const groups = g.groups.length ? `<tr><th>${escape(g.groupedBy)}</th>${g.groups.map((x, i) => `<th scope="colgroup" colspan="${x.span}"${i ? ' class="starts"' : ""}>${escape(cellText(x.head))}</th>`).join("")}</tr>` : "";
+    return `<table class="grid"><caption>${escape(g.title)}</caption>` +
+        `<thead>${groups}<tr><th>${escape(g.corner)}</th>${g.across.map((v, i) => `<th scope="col"${starts.has(i) ? ' class="starts"' : ""}>${escape(cellText(v))}</th>`).join("")}</tr></thead>` +
+        `<tbody>${g.lines.map((l) => `<tr><th scope="row">${escape(cellText(l.head))}</th>${l.cells.map(cell).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+// The buttons above a plan's table.
+function tableButton(event) {
+    const at = event.target.closest(".plan-table");
+    if (event.target.matches(".copy-text")) return copyTable(at, event.target);
+    if (!event.target.matches(".view-grid")) return;
+    const name = at.dataset.table || null, on = at.classList.toggle("as-grid");
+    if (on) asGrid.add(name); else asGrid.delete(name);
+    event.target.textContent = gridLabel(on);
+}
+
+// Copies a table as it is shown, as rows or as grids.
+async function copyTable(at, button) {
+    const t = planTables.get(at.dataset.table);
+    const shown = at.classList.contains("as-grid") ? gridsOf(t).map((g) => gridText(g, cellText)).join("\n\n") : rowsText(t, cellText);
+    const text = [t.name, shown].filter(Boolean).join("\n");
+    try {
+        await navigator.clipboard.writeText(`${text}\n`);
+        button.textContent = "Copied";
+    } catch (e) {
+        button.textContent = "Could not copy";
+    }
+    setTimeout(() => { button.textContent = "Copy as text"; }, 1500);
 }
 
 function button(text, onclick) {
@@ -931,7 +1081,7 @@ function toggleCompared(m, place) {
 // Two models of a vote side by side: the answer, what is certain of it, the plan, and what each requires.
 function comparisonCard() {
     const { vote: m, places } = compared, card = document.createElement("div");
-    card.className = "card comparison";
+    card.className = "card";
     for (const place of places) {
         const a = m.attempts[place], r = a.result, side = document.createElement("div");
         const same = tally(m.attempts).find((g) => g.attempts.includes(place)).attempts.length;
@@ -1202,12 +1352,13 @@ function goToLine(line) {
 async function solve() {
     if (!canSolve()) return;
     solving = true;
-    shown = "run";
+    shown = "running";
     blockTest = null;
     notice("");
     const f = file, stopper = solverRun = new AbortController();
     renderOutput();
     const draft = file.draft, minizinc = withMiniZinc();
+    const start = performance.now();
     let result;
     try {
         result = await (minizinc ? solver.solveMiniZinc(draft, stopper.signal) : solver.solve(draft, stopper.signal));
@@ -1216,17 +1367,25 @@ async function solve() {
             solving = false;
             solverRun = null;
             if (f === file) notice("Run stopped.");
+            if (shown === "running") shown = null;
             renderOutput();
             return;
         }
         result = { status: "error", error: `The solver is not reachable: ${e.message}`, line: null };
     }
     solverRun = null;
-    const run = { draft, result, time: now(), ...(minizinc && { solver: "minizinc" }) };
+    const run = { draft, result, time: now(), ms: Math.round(performance.now() - start), ...(minizinc && { solver: "minizinc" }) };
     file.runs = [...file.runs.slice(-19), run];
+    if (shown === "running") shown = "run";
     log("solve", { solver: minizinc ? "minizinc" : "clpfd", status: result.status, answer: result.answer?.status || null, error: result.error || null });
+    await judged(run);
+}
+
+// The plan of the last run against the example's correct answer, if it has one; then it is saved.
+async function judged(run) {
+    const { result } = run;
     if (file.source && judge.available !== false && result.status === "ok" && result.answer?.status !== "timeout") {
-        run.judging = true;
+        solving = run.judging = true;
         renderOutput();
         try {
             run.verdict = await judge.verdict(result.answer, file.source.domain, file.source.id);
@@ -1234,6 +1393,7 @@ async function solve() {
             run.verdict = { status: "error", error: `the judge is not reachable: ${e.message}` };
         }
         delete run.judging;
+        if (run.found) run.found[run.at].verdict = run.verdict;
         log("judge", { status: run.verdict.status, right: run.verdict.right ?? null, optimal: run.verdict.optimal ?? null });
     }
     solving = false;
@@ -1332,6 +1492,7 @@ async function main() {
     });
     $("new-file").onclick = newFile;
     $("solve").onclick = () => (solving ? stopSolver() : solve());
+    $("output").addEventListener("click", tableButton);
     $("log").checked = localStorage.getItem(LOG_KEY) === "on";
     $("log").onchange = () => localStorage.setItem(LOG_KEY, $("log").checked ? "on" : "off");
     $("several").onclick = askSeveral;

@@ -35,6 +35,30 @@ test(find_all_never_binds_unknowns) :-
     Ks == [],
     fd_size(X, 4).
 
+% A table of 8 rows or more is looked up by an index: with the same rows, in the same order.
+test(find_all_by_index) :-
+    findall([t, I, K, _], ( between(1, 20, I), K is I mod 3 ), Rows),
+    find_all(I, Rows, [t, I, 2, _], Is),
+    Is == [2, 5, 8, 11, 14, 17, 20],
+    find_all(I, Rows, [t, I, 7, _], []),
+    find_all(I, Rows, [u, I, 2, _], []),
+    find_all(I, Rows, [t, I, 2.0, _], []).
+
+test(find_all_by_index_sees_cells_chosen_later) :-
+    findall([t, I, X], ( between(1, 9, I), X in 0..1 ), Rows),
+    find_all(I, Rows, [t, I, 1], []),
+    nth1(4, Rows, [_, _, X4]), X4 = 1,
+    find_all(I, Rows, [t, I, 1], Is),
+    Is == [4],
+    \+ \+ ( maplist([[_, _, X]]>>( X = 1 ; true ), Rows), find_all(I, Rows, [t, I, 1], All), length(All, 9) ),
+    find_all(I, Rows, [t, I, 1], Is1),
+    Is1 == [4].
+
+test(find_all_pairs_by_index) :-
+    findall([t, I, K], ( between(1, 9, I), K is I mod 3 ), Rows),
+    find_all_pairs(I-J, Rows, [t, I, K], [t, J, K], I < J, Pairs),
+    Pairs == [1-4, 1-7, 2-5, 2-8, 3-6, 3-9, 4-7, 5-8, 6-9].
+
 test(find_all_with_condition) :-
     find_all(K, [[a, 1], [b, 2], [c, 3]], [K, N], N >= 2, Ks),
     Ks == [b, c].
@@ -325,7 +349,7 @@ test(an_aggregate_combines_the_columns_of_one_lookup_row_by_row) :-
     ir_plans(Max, 8),
     ir_model("CONSTRAINT r\n  MUSTBE SUM(chores[Chore = cooking].Day * chores[Chore <> cooking].Day) <= 9\n", Two),
     ir_error(Two, Message),
-    contains(Message, "have no row in common: name the rows with FOR").
+    contains(Message, "are two lookups: name their rows, SUM(x.A * y.B FOR x IN chores[...], y IN chores[...])").
 
 % A LOCAL used only inside aggregates names the rows of its lookup; used as one value, one row.
 test(a_let_used_only_in_aggregates_names_rows) :-
@@ -375,7 +399,7 @@ test(a_lookup_used_as_a_value_needs_one_row) :-
 test(foreach_brackets_on_a_chosen_column_are_explained) :-
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores[Chore <> cooking, Day > 1]\n  MUSTBE c.Day >= 3\n", Text),
     ir_error(Text, Message),
-    contains(Message, "write MUSTBE requirement WHENEVER c.Day = ...").
+    contains(Message, "test c.Day after WHENEVER instead").
 
 test(foreach_over_a_range) :-
     ir_model("CONSTRAINT r1\n  FOREACH d IN 1..4\n  MUSTBE SUM(c.Day FOR c IN chores[Chore = cooking]) <= d\n", Text),
@@ -386,7 +410,7 @@ test(errors_of_all_blocks_at_once) :-
               CONSTRAINT r2\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
     ir_error(Text, Message),
     contains(Message, "has no column Date"),
-    contains(Message, "tests given values only").
+    contains(Message, "tests only KNOWN values").
 
 test(a_name_reused_inside_sum) :-
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE SUM(1 FOR c IN chores[Day = 1]) <= 2\n", Text),
@@ -458,7 +482,7 @@ test(one_foreach_a_block) :-
 
 test(foreach_mistakes) :-
     forall(member(Rest-Hint,
-                  ["FOREACH c IN chores\n  FOREACH d IN chores\n  MUSTBE c.Day <= d.Day"-"a block has one FOREACH: put its loops together with a comma between them, FOREACH c IN ..., d IN ...",
+                  ["FOREACH c IN chores\n  FOREACH d IN chores\n  MUSTBE c.Day <= d.Day"-"a block has one FOREACH, with a comma between its loops: FOREACH c IN ..., d IN ...",
                    "FOREACH c IN chores\n  LOCAL e = c.Day\n  FOREACH d IN chores\n  MUSTBE e <= d.Day"-"FOREACH c IN ..., d IN ...",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2\n  FOREACH d IN chores\n  MUSTBE d.Day >= 2"-"put this one in another CONSTRAINT",
                    "FOREACH c, d IN chores\n  MUSTBE c.Day <= d.Day"-"each loop has its own IN: FOREACH c IN ..., d IN ...",
@@ -485,24 +509,24 @@ test(errors_say_what_is_wrong) :-
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day"-"c.Day is a number, not a condition",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= 2 WHENEVER c.Day = 1 AND NOT c.Day"-"c.Day is a number, not a condition",
                    "FOREACH c IN chores\n  MUSTBE c.Day OR c.Day = 1"-"c.Day is a number, not a condition",
-                   "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"or, to count the rows, write only which: COUNT(chores)",
-                   "FOREACH c IN chores[COUNT(chores[Day = 1]) > 0]\n  MUSTBE c.Day = 1"-"can't hold a COUNT",
+                   "MUSTBE COUNT(c.Day FOR c IN chores) = 1"-"or, to count the rows, COUNT(chores)",
+                   "FOREACH c IN chores[COUNT(chores[Day = 1]) > 0]\n  MUSTBE c.Day = 1"-"can't pick rows by a COUNT",
                    "MUSTBE COUNT(chores[(Chore, Day) = 1]) = 1"-"at `,`, after",
                    "MUSTBE COUNT(c.Day = 1 FOR c IN chores WHERE c.Day = 1) = 1"-"there is no WHERE",
-                   "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"not rows of chores",
-                   "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"not rows of chores",
+                   "MUSTBE COUNT(chores[Chore IN chores[Day = 1]]) = 1"-"can't take rows of chores",
+                   "MUSTBE COUNT(chores[Chore IN (chores[Day = 1].Chore)]) = 1"-"can't take rows of chores",
                    "MUSTBE chores[chores[Chore = cooking].Day].Day = 1"-"write chores[Chore = chores[Chore = cooking].Day]",
-                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number here: write the number, name it with GLOBAL n = 10",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..n"-"n is not a number here",
                    "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN (c.Day - 1..c.Day + 1)]) = 1"-"c.Day",
                    % a range that is right is not blamed for another mistake (still-life, December 24)
                    "FOREACH c IN chores\n  MUSTBE COUNT(chores[Day IN c.Day - 1..c.Day + 1, (Chore, Day) <> (c.Chore, c.Day)]) = 1"-"Chore <> c.Chore OR Day <> c.Day, not (Chore, Day)",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN 1..c.Day + 1 2"-"unexpected `2`",
-                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"a range goes from one number to another",
+                   "FOREACH c IN chores\n  MUSTBE c.Day IN 1..(1, 2)"-"so it can't end a range",
                    "FOREACH c IN chores\n  MUSTBE c.Day IN (1..2)"-"1..2, not (1..2)",
                    "MUSTBE SUM(c.Day = 1 FOR c IN chores) = 1"-"COUNT(c.Day = 1 FOR ...)",
                    "MUSTBE SUM(c.Day * d.Day FOR c IN chores FOR d IN chores) = 1"-"an aggregate has one FOR: put a comma between its loops, FOR c IN ..., d IN ...",
                    "MUSTBE COUNT(c.Day = d.Day FOR c IN chores[Day = 1] FOR d IN chores) = 1"-"FOR c IN ..., d IN ...",
-                   "MUSTBE SUM(1 FOR c IN chores, d IN c.Day) = 1"-"a loop goes over rows",
+                   "MUSTBE SUM(1 FOR c IN chores, d IN c.Day) = 1"-"c.Day is one cell",
                    "MUSTBE SUM(1 FOR c IN chores, d IN chores, e IN chores) = 1"-"at most two sources: F(e FOR x IN a[...], y IN b[...])",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 ENDIF)"-"an IF has no ENDIF: it ends with its closing parenthesis",
                    "FOREACH c IN chores\n  MUSTBE c.Day <= (IF c.Chore = cooking THEN 2 ELSE 3 endif) + 1"-"Leave the endif out",
@@ -520,12 +544,12 @@ test(errors_say_what_is_wrong) :-
                contains(Message, Hint)
            )),
     forall(member(Column-Hint,
-                  ["KNOWN I IN 1..m"-"m is not a number here: write the number, name it with GLOBAL m = 10",
-                   "UNKNOWN X IN Low..High"-"MUSTBE r.X >= r.Low",
+                  ["KNOWN I IN 1..m"-"m is not a number here",
+                   "UNKNOWN X IN Low..High"-"use the widest range and a MUSTBE",
                    "KNOWN I IN u.K"-"write KNOWN I IN DOMAIN(u.K)",
                    "UNKNOWN X IN DOMAIN(u[(a, b)])"-"DOMAIN takes one KNOWN column",
-                   "KNOWN (I, J) IN ROWS (a, b), (c, d)"-"need no ROWS",
-                   "KNOWN (I, J) IN ROWS (p, V) OF u"-"u has no column p; its columns are K, V",
+                   "KNOWN (I, J) IN ROWS (a, b), (c, d)"-"ROWS is for the rows of another table",
+                   "KNOWN (I, J) IN ROWS (p, V) OF u"-"u has no column p (it has K, V)",
                    "KNOWN (I, J) IN ROWS (K, V) OF u[K = 7]"-"no row of u passes"]),
            (   format(string(Text), "TABLE u\n  KNOWN (K, V) IN ((1, 2), (3, 4))\nTABLE t\n  ~w\n", [Column]),
                ir_error(Text, Message),
@@ -561,7 +585,7 @@ test(any_condition_in_brackets) :-
                    "FOREACH d IN DOMAIN(c[X = 1 OR On = 1].X)\n  MUSTBE SUM(c[X = d].On) = 1"-"On is chosen by the solver",
                    "FOREACH X IN 1..2\n  MUSTBE COUNT(c[X + 1 = 2, On = 1]) >= 1"-"X may be the column of c or a loop",
                    "LOCAL X = 1 + 1\n  MUSTBE COUNT(c[X = 1 OR On = 1]) >= 1"-"X may be the column of c or a GLOBAL or LOCAL",
-                   "FOREACH q IN c[k[Name = q.Kind].Lim <= 1]\n  MUSTBE q.On = 1"-"that works in an aggregate only",
+                   "FOREACH q IN c[k[Name = q.Kind].Lim <= 1]\n  MUSTBE q.On = 1"-"test it after WHENEVER instead",
                    "MUSTBE COUNT(c[On = 1 OR Kindd = B]) = 3"-"Kindd",
                    "MUSTBE COUNT(c[On = 1 OR Kind = Bb]) = 3"-"did you mean B?"]),
            (   format(string(Text), "~wCONSTRAINT r1\n  ~w\n", [Tables, Lines]),
@@ -595,10 +619,10 @@ test(remainders) :-
                   [ "MUSTBE t[I = 1].A % 0 = 1"-"must be positive, and this is 0",
                     "MUSTBE t[I = 1].A % (n - 5) = 1"-"must be positive, and this is -3",
                     "FOREACH k IN 0..2\n  MUSTBE t[I = 1].A % k = 1"-"must be positive, and this is 0",
-                    "FOREACH r IN t\n  MUSTBE r.A % (r.I - 1) = 1"-"after %, write a number",
-                    "FOREACH r IN t\n  MUSTBE 5 % r.A = 1"-"after %, write a number",
-                    "FOREACH r IN t\n  MUSTBE r.A % m = 1"-"m is not a number",
-                    "FOREACH r IN t[I % (K - 2) = 0]\n  MUSTBE r.A = 1"-"after %, write a number"
+                    "FOREACH r IN t\n  MUSTBE r.A % (r.I - 1) = 1"-"after %, what to divide by must be known",
+                    "FOREACH r IN t\n  MUSTBE 5 % r.A = 1"-"after %, what to divide by must be known",
+                    "FOREACH r IN t\n  MUSTBE r.A % m = 1"-"nothing is called m here",
+                    "FOREACH r IN t[I % (K - 2) = 0]\n  MUSTBE r.A = 1"-"after %, what to divide by must be known"
                   ]),
            ( remainder_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
 
@@ -625,12 +649,12 @@ test(quotients_and_powers) :-
            ( remainder_model(Line, Text), ir_plans(Text, Plans), assertion(Line-Plans == Line-Count) )),
     forall(member(Line-Part,
                   [ "MUSTBE t[I = 1].A // 0 = 1"-"after //, the number to divide by must be positive, and this is 0",
-                    "MUSTBE 6 // t[I = 1].A = 1"-"after //, write a number",
+                    "MUSTBE 6 // t[I = 1].A = 1"-"after //, what to divide by must be known",
                     "MUSTBE t[I = 1].A ^ 0 = 1"-"after ^, the power must be 1 or more, and this is 0",
                     "MUSTBE t[I = 1].A ^ -1 = 1"-"after ^, the power must be 1 or more, and this is -1",
-                    "MUSTBE 2 ^ t[I = 1].A = 4"-"after ^, write a number, a GLOBAL, a loop variable or a KNOWN column of a row (r.Col): the power must be known",
+                    "MUSTBE 2 ^ t[I = 1].A = 4"-"after ^, the power must be known",
                     "MUSTBE t[I = 1].A ** 2 = 4"-"a power is written ^, as in x ^ 2",
-                    "MUSTBE t[I = 1].A / 2 = 1"-"For a division rounded down, write x // 2",
+                    "MUSTBE t[I = 1].A / 2 = 1"-"write // for a division rounded down",
                     "// the first one\n  MUSTBE t[I = 1].A = 1"-"comments start with #, not //"
                   ]),
            ( remainder_model(Line, Text), ir_error(Text, Message), assertion(contains(Message, Part)) )).
@@ -668,23 +692,23 @@ names_model(Line, Text) :-
 % A bare name is a value: where a value can't be meant, it is a mistake, not a test that always or never holds.
 test(a_name_that_is_nothing_here) :-
     forall(member(Line-Part,
-                  [ "MUSTBE total >= 5 WHENEVER totl <> 0"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= 5 WHENEVER NOT (totl = 0)"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= 5 OR totl <> 0"-"totl is not a number, a LOCAL",
-                    "MUSTBE totl <> 0"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= 5 WHENEVER totl IN (1, 2)"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= 5 WHENEVER totl IN 1..2"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= 5 WHENEVER extra <> totl"-"totl is not a number, a LOCAL",
-                    "MUSTBE total >= (IF totl = 0 THEN 1 ELSE 2)"-"totl is not a number, a LOCAL",
+                  [ "MUSTBE total >= 5 WHENEVER totl <> 0"-"nothing is called totl here",
+                    "MUSTBE total >= 5 WHENEVER NOT (totl = 0)"-"nothing is called totl here",
+                    "MUSTBE total >= 5 OR totl <> 0"-"nothing is called totl here",
+                    "MUSTBE totl <> 0"-"nothing is called totl here",
+                    "MUSTBE total >= 5 WHENEVER totl IN (1, 2)"-"nothing is called totl here",
+                    "MUSTBE total >= 5 WHENEVER totl IN 1..2"-"nothing is called totl here",
+                    "MUSTBE total >= 5 WHENEVER extra <> totl"-"nothing is called totl here",
+                    "MUSTBE total >= (IF totl = 0 THEN 1 ELSE 2)"-"nothing is called totl here",
                     "MUSTBE total >= 5 WHENEVER Team = Red"-"Team is a column of jobs",
-                    "MUSTBE total >= 5 WHENEVER Red = Blue"-"Red and Blue are two values",
+                    "MUSTBE total >= 5 WHENEVER Red = Blue"-"Red and Blue are two fixed values",
                     "MUSTBE total >= 5 WHENEVER rest = 0"-"rest is a GLOBAL list",
-                    "MUSTBE total >= 5 WHENEVER Satt IN rest"-"Satt is not a number",
+                    "MUSTBE total >= 5 WHENEVER Satt IN rest"-"nothing is called Satt here",
                     "FOREACH t IN (Red, Blue)\n  MUSTBE total >= 5 WHENEVER t <> Redd"-"did you mean Red?",
                     "FOREACH t IN (Red, Blue)\n  MUSTBE total >= 5 WHENEVER t IN (Redd, Blue)"-"did you mean Red?",
                     "FOREACH d IN 1..3\n  MUSTBE total >= 5 WHENEVER d <> totl"-"totl is not a value of d",
-                    "FOREACH d IN 1..3\n  MUSTBE total >= 5 WHENEVER d + 1 <> totl"-"totl is not a number, a LOCAL",
-                    "FOREACH j IN jobs\n  LOCAL team = j.Team\n  MUSTBE total >= 5 WHENEVER team <> Redd"-"Redd is not a number",
+                    "FOREACH d IN 1..3\n  MUSTBE total >= 5 WHENEVER d + 1 <> totl"-"nothing is called totl here",
+                    "FOREACH j IN jobs\n  LOCAL team = j.Team\n  MUSTBE total >= 5 WHENEVER team <> Redd"-"nothing is called Redd here",
                     "FOREACH j IN jobs\n  MUSTBE total >= 5 WHENEVER Redd IN j.Skills"-"did you mean Red?",
                     "FOREACH t IN DOMAIN(jobs[Team <> Redd].Team)\n  MUSTBE total >= 5"-"did you mean Red?"
                   ]),
@@ -712,14 +736,14 @@ jobs_model(Line, Text) :-
 test(common_mistakes_are_explained) :-
     ir_model("CONSTRAINT r1\n  MUSTBE COUNT(x IN chores) <= 2\n", T4),
     ir_error(T4, M4),
-    contains(M4, "COUNT counts the rows of a lookup"),
+    contains(M4, "COUNT takes the rows of a lookup"),
     ir_model("CONSTRAINT r1\n  MUSTBE SUM(c IN chores) <= 1\n", T5),
     ir_error(T5, M5),
-    contains(M5, "SUM takes what to add up").
+    contains(M5, "SUM needs a column of the rows").
 
 test(a_constraint_line_missing_after_the_table) :-
     ir_error("TABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\n\n# 1. Early.\n  FOREACH c IN chores\n  MUSTBE c.Day <= 2\n", Message),
-    contains(Message, "CONSTRAINT (or OBJECTIVE) line is missing").
+    contains(Message, "CONSTRAINT or OBJECTIVE line is missing").
 
 test(define_names_a_list) :-
     ir_error("TABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\nGLOBAL early = (laundry)\nCONSTRAINT r1\n  FOREACH c IN chores[Chore IN early]\n  MUSTBE c.Day <= 2\n", none).
@@ -746,7 +770,7 @@ test(choose_without_domain_has_a_specific_error) :-
 
 test(a_value_of_two_words_is_explained) :-
     ir_error("TABLE f\n  KNOWN (Facility, Cost) IN ((Facility 1, 2), (Facility 2, 6))\n  UNKNOWN Open IN 0..1\n", Message),
-    contains(Message, "write Facility1 or Facility_1, not Facility 1").
+    contains(Message, "write Facility_1 or, if they are two, Facility, 1").
 
 test(one_value_without_parentheses_is_explained) :-
     ir_error("TABLE bins\n  KNOWN Bin IN (B1, B2)\n  KNOWN Capacity IN 100\n  UNKNOWN Used IN 0..1\n", Message),
@@ -756,7 +780,7 @@ test(legacy_column_and_constraint_syntax_is_rejected) :-
     ir_error("TABLE t\n GIVEN Item IN (a)\n UNKNOWN X IN 0..1\n", GivenError),
     contains(GivenError, "columns of a TABLE start with KNOWN or UNKNOWN"),
     ir_error("TABLE t\n KNOWN Item IN (a)\n CHOOSE X IN 0..1\n", ChooseError),
-    contains(ChooseError, "a column is KNOWN"),
+    contains(ChooseError, "this column can't be read at `CHOOSE`"),
     ir_error("TABLE t\n KNOWN Item IN (a)\n UNKNOWN X IN 0..1\n CONSTRAINT 1\n", LabelError),
     contains(LabelError, "a CONSTRAINT needs a name").
 
@@ -818,7 +842,7 @@ test(a_count_of_known_rows_is_no_requirement) :-
 
 test(a_goal_of_known_values_is_an_error) :-
     ir_error("TABLE t\n  KNOWN Day IN 1..3\n  UNKNOWN X IN 0..1\nOBJECTIVE g\n  MINIMIZE SUM(t.Day)\n", Message),
-    contains(Message, "goes over known values only").
+    contains(Message, "goes over KNOWN values only").
 
 % Aggregates that do depend on the solver, in every way they can.
 test(aggregates_that_depend_on_the_solver) :-
@@ -962,7 +986,7 @@ test(lists_in_cells_errors) :-
                    "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.K, X = 1]) = 1"-"K holds one value",
                    "FOREACH r IN l\n  MUSTBE COUNT(f[ID IN r.Optz, X = 1]) = 1"-"no column Optz",
                    "MUSTBE COUNT(f[ID IN l.Opts, X = 1]) = 1"-"DOMAIN(l.Opts)",
-                   "FOREACH r IN l, o IN r.Opts\n  MUSTBE f[ID = o].X = 1"-"a loop goes over rows",
+                   "FOREACH r IN l, o IN r.Opts\n  MUSTBE f[ID = o].X = 1"-"r.Opts is one cell",
                    "FOREACH q IN z\n  MUSTBE q.By IN l[K = q.Num].Opts"-"a row that the solver chooses",
                    "FOREACH q IN z\n  MUSTBE q.Num IN l[K = 1].Opts"-"the list holds names",
                    "MUSTBE COUNT(f[ID = a, X = 1) = 1"-"a ] is missing"]),
@@ -1062,7 +1086,7 @@ test(alldifferent_errors) :-
                         "ALLDIFFERENT(t[X = 1].X)"-"known columns only",
                         "ALLDIFFERENT(t.Y)"-"no column Y",
                         "ALLDIFFERENT(t)"-"takes one column",
-                        "ALLDIFFERENT(1, 2)"-"ALLDIFFERENT is a condition on one column"]),
+                        "ALLDIFFERENT(1, 2)"-"ALLDIFFERENT takes one column"]),
            (   format(string(Text), "TABLE t\n  KNOWN A IN (a, b, c)\n  UNKNOWN X IN 1..3\n\c
                                      CONSTRAINT r\n  MUSTBE ~w\n", [S]),
                ir_error(Text, Message),
@@ -1080,10 +1104,10 @@ test(constraints_and_objectives_have_names) :-
     contains(Prolog, "constraint('Low_ones'"),
     contains(Prolog, "objective_text(lowest)"),
     forall(member(Block-Hint,
-                  ["CONSTRAINT low"-"the CONSTRAINT low has no statements",
+                  ["CONSTRAINT low"-"the CONSTRAINT low is empty",
                    "CONSTRAINT two low ones\n  MUSTBE t[A = a].X <= 2"-"is one word: write CONSTRAINT two_low_ones,",
                    "CONSTRAINT two-low\n  MUSTBE t[A = a].X <= 2"-"is one word: write CONSTRAINT two_low,",
-                   "CONSTRAINT low \"Low.\"\n  MUSTBE t[A = a].X <= 2"-"come its statements, not a text in quotes",
+                   "CONSTRAINT low \"Low.\"\n  MUSTBE t[A = a].X <= 2"-"come its statements, not a text",
                    "CONSTRAINT\n  MUSTBE t[A = a].X <= 2"-"a CONSTRAINT needs a name",
                    "CONSTRAINT low\n  MUSTBE t[A = a].X <= 2\nCONSTRAINT low\n  MUSTBE t[A = b].X <= 2"
                        -"there is already a CONSTRAINT low, at line 4",
@@ -1157,15 +1181,15 @@ test(solve_is_optional_with_one_goal_or_none) :-
 test(solve_mistakes) :-
     solve_example(Model),
     forall(member(Solve-Hint,
-                  [""-"line 12: there are 2 OBJECTIVEs, and a model is solved for one: choose it, SOLVE low_y; rank them, SOLVE low_y THEN high_y; or put them together",
+                  [""-"line 12: there are 2 OBJECTIVEs: choose one, SOLVE low_y, or rank them, SOLVE low_y THEN high_y",
                    "SOLVE WITHOUT x_two\n"-"line 14: there are 2 OBJECTIVEs",
                    "SOLVE low_y, high_y\n"-"goals are ranked with THEN, not a comma: SOLVE low_y THEN high_y",
-                   "SOLVE low_y THEN\n"-"SOLVE goal1 THEN goal2",
+                   "SOLVE low_y THEN\n"-"this SOLVE can't be read",
                    "SOLVE low_y then high_y\n"-"write THEN, not then",
                    "SOLVE low_y THEN low_y\n"-"names each goal once",
                    "SOLVE low_y THEN differ\n"-"differ is a CONSTRAINT, not an OBJECTIVE",
                    "SOLVE low_y THEN high\n"-"there is no OBJECTIVE high:",
-                   "SOLVE low_y WITHOUT\n"-"SOLVE goal WITHOUT c1, c2",
+                   "SOLVE low_y WITHOUT\n"-"this SOLVE can't be read",
                    "SOLVE low_y without x_two\n"-"write WITHOUT, not without",
                    "SOLVE lowy WITHOUT x_two\n"-"there is no OBJECTIVE lowy: the model has low_y, high_y",
                    "SOLVE low_y WITHOUT two\n"-"there is no CONSTRAINT two: the model has differ, x_two, x_three",
@@ -1266,8 +1290,8 @@ test(ends_of_a_range_that_are_not_numbers) :-
              CONSTRAINT c\n  ~w\n",
     C = "MUSTBE SUM(t.X) >= 3",
     forall(member([X, S]-E,
-                  [ ["0..M", C]-"require MUSTBE r.X >= r.Low",
-                    ["0..d.V", C]-"d.V is a whole column, and an end of a range is one number: MAX(d.V)",
+                  [ ["0..M", C]-"use the widest range and a MUSTBE",
+                    ["0..d.V", C]-"d.V is a whole column, and an end of a range is one number: take one row's, or MAX(d.V)",
                     ["0..MAX(d.W)", C]-"d.W is UNKNOWN",
                     ["0..MAX(d.Z)", C]-"no column Z; its columns are K, V, W",
                     ["0..MAX(d.K)", C]-"a is a name",
@@ -1279,11 +1303,11 @@ test(ends_of_a_range_that_are_not_numbers) :-
                     ["0..MAX(h)", C]-"p is a name",
                     ["3..MIN(d.V) - 3", C]-"the range is empty: it goes from 3 to 2",
                     ["0..(IF 1 = 1 THEN 2 ELSE 3)", C]-"MAX, MIN, SUM or COUNT",
-                    ["0..9", "FOREACH r IN t, j IN 1..r.X\n  MUSTBE SUM(t.X) <> j"]-"this one is chosen by it: take the widest range, and test j",
-                    ["0..9", "FOREACH i IN 1..2, j IN 1..COUNT(t[A = i])\n  MUSTBE SUM(t.X) <> j"]-"in a loop's range can't depend on a loop or a row",
+                    ["0..9", "FOREACH r IN t, j IN 1..r.X\n  MUSTBE SUM(t.X) <> j"]-"chosen by the solver: take the widest range, and write MUSTBE ... WHENEVER j",
+                    ["0..9", "FOREACH i IN 1..2, j IN 1..COUNT(t[A = i])\n  MUSTBE SUM(t.X) <> j"]-"a loop's range can't depend on a loop, a row",
                     ["0..9", "FOREACH i IN j..2, j IN 1..3\n  MUSTBE SUM(t.X) <> i + j"]-"the range of i can't use j: it may use the names before it",
                     ["0..9", "FOREACH i IN (p, q), j IN i..3\n  MUSTBE SUM(t.X) <> j"]-"i holds names (such as p), not numbers",
-                    ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"in a loop's range can't depend on"
+                    ["0..9", "MUSTBE SUM(t[A = j].X FOR j IN 1..MAX(t.X)) = 1"]-"a loop's range can't depend on"
                   ]),
            (   format(string(Text), Model, [X, S]),
                ir_error(Text, Message),
@@ -1328,10 +1352,10 @@ test(mistakes_in_a_vector_are_named) :-
                         "(A, C) IN MAP(1..3, ((1, 2, 3)))"-"A has 3 values, and there are 1 values of C",
                         "(A, C) IN MAP(1..3, d)"-"A has 3 values, and there are 2 values of C",
                         "(A, C) IN (1, 2, 3)"-"nothing says which A each value of C is for",
-                        "(A, C) IN g"-"nothing says which A each is for: make it tuples, GLOBAL g = ((value, value)",
+                        "(A, C) IN g"-"nothing says which A each is for: make it tuples, ((value, value)",
                         "(A, B, C) IN MAP(1..3, 1..3, g)"-"g is not a GLOBAL with the lines of a matrix",
-                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list of values",
-                        "(A, C) IN MAP(1..3, h)"-"h is not a GLOBAL list of values",
+                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list with the values of C",
+                        "(A, C) IN MAP(1..3, h)"-"h is not a GLOBAL list with the values of C",
                         "(A, C) IN MAP((p, p), (1, 2))"-"p is twice among the values of A",
                         "(A, C) IN MAP(1..2, (_, _))"-"the table has no rows",
                         "(A, A) IN MAP(1..2, (1, 2))"-"A is declared twice",
@@ -1369,7 +1393,7 @@ test(mistakes_in_numbered_tuples_are_named) :-
     forall(member(S-E, ["(A, C) IN MAP(1..5, (Gil, Hal, Ivy, Jo, Kai, Lou))"-"A has 5 values, and there are 6 values of C",
                         "(A IN 1..3, C) IN MAP(1..3, (5, 7, 4))"-"the columns have only their names",
                         "(A, C, D) IN MAP(1..3, (5, 7, 4), (1, 2, 3))"-"KNOWN (A, C) IN MAP(1..3, (...)) and KNOWN (A, D) IN MAP(1..3, (...))",
-                        "(A, C) IN MAP(1..3, (5, 7, 4), (1, 2, 3))"-"For several values of each thing, write the tuples",
+                        "(A, C) IN MAP(1..3, (5, 7, 4), (1, 2, 3))"-"this is neither",
                         "(A, C) IN MAP(1..10, 1..20)"-"KNOWN A IN 1..10 and KNOWN C IN 1..20",
                         "(A, C) IN MAP((x, y), DOMAIN(u.Q))"-"KNOWN A IN (x, y) and KNOWN C IN DOMAIN(u.Q)",
                         "(A, C) IN MAP(1..2, 1..2, ((5, 7), (1, 2)))"-"for 3 columns",
@@ -1379,10 +1403,10 @@ test(mistakes_in_numbered_tuples_are_named) :-
                         "(A, B, C) IN MAP(1..3, 1..1, g)"-"g is not a GLOBAL with the lines of a matrix",
                         "A IN MAP(1..3, (5, 7, 4))"-"KNOWN (A, Name) IN MAP",
                         "(A, C) IN MAP(3, (5, 7, 4))"-"1..3 or (x, y, z), not 3",
-                        "(A, C) IN MAP((5, 7, 4))"-"MAP is written KNOWN",
-                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list of values",
-                        "(A, C) IN MAP(1..2, (5, 7)), MAP(3..4, (5, 7))"-"MAP is written KNOWN",
-                        "(A, C) IN d"-"d is not a GLOBAL list of values",
+                        "(A, C) IN MAP((5, 7, 4))"-"this is neither",
+                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list with the values of C",
+                        "(A, C) IN MAP(1..2, (5, 7)), MAP(3..4, (5, 7))"-"this is neither",
+                        "(A, C) IN d"-"d is not a GLOBAL list with the values of C",
                         "(A, C) IN map(1..3, (5, 7, 4))"-"write MAP(...), not map(...)",
                         "(A, C) IN MAP(1..3, (5 7, 4))"-"a comma is missing between 5 and 7",
                         "A IN 1..2\n  UNKNOWN Y IN MAP(1..3, (5, 7, 4))"-"MAP is for KNOWN columns"]),
@@ -1391,7 +1415,7 @@ test(mistakes_in_numbered_tuples_are_named) :-
                assertion(contains(Message, E))
            )),
     ir_error("GLOBAL d = MAP(1..3)\nTABLE t\n  KNOWN (A, C) IN d\n  UNKNOWN X IN 0..1\n", Global),
-    assertion(contains(Global, "MAP is written KNOWN")),
+    assertion(contains(Global, "this is neither")),
     % the number written again beside each value makes lists: fine as such, named when used as a number
     Twice = "TABLE t\n  KNOWN (A, C) IN MAP(1..2, ((1, 5), (2, 7)))\n  UNKNOWN X IN 0..9\nCONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.X ~w r.C\n",
     format(string(Lists), Twice, ["IN"]), ir_plans(Lists, 4),
@@ -1404,7 +1428,7 @@ after_module(Prolog, Rest) :-
     sub_string(Prolog, B, _, 0, Rest).
 
 test(mistakes_in_a_matrix_are_named) :-
-    forall(member(S-E, ["(A, B, C) IN MAP(1..2, 1..3, (1, 2, 3, 4, 5, 6))"-"for a matrix, the keys of its lines",
+    forall(member(S-E, ["(A, B, C) IN MAP(1..2, 1..3, (1, 2, 3, 4, 5, 6))"-"this is neither",
                         "(A, B, C) IN MAP(1..2, 1..3, ((1, 2, 3), (4, 5)))"-"the row for A = 2 has 2 values, and B has 3",
                         "(A, B, C) IN MAP((p, q), 1..3, ((1, 2, 3, 4), (4, 5)))"-"the row for A = p has 4 values",
                         "(A, B, C) IN MAP(1..3, 1..3, ((1, 2, 3), (4, 5, 6)))"-"A has 3 values, and there are 2 rows",
@@ -1471,7 +1495,7 @@ test(mistakes_in_a_file_are_named) :-
     T = "(A, B) IN FILE(\"~w\")",
     M = "(A, B, C) IN MAP(1..2, (x, y, z), FILE(\"~w\"))",
     forall(member([Name, Content, Columns, E],
-                  [ ['t.csv', "A,C\np,5\n", T, "t.csv, line 1: the first line has the names of the columns, and there is no B in it: A, C"],
+                  [ ['t.csv', "A,C\np,5\n", T, "t.csv, line 1: there is no B in the first line, which has the names of the columns: A, C"],
                     ['t.csv', "A,B,A\np,5,q\n", T, "two columns A"],
                     ['t.csv', "", T, "the file is empty"],
                     ['t.csv', "A,B\n", T, "no lines after the columns' names"],
@@ -1488,7 +1512,7 @@ test(mistakes_in_a_file_are_named) :-
                     ['t.csv', "A,B\np,5\np,6\n", "A IN FILE(\"~w\")", "use DOMAIN(t.Col)"],
                     ['m.csv', "1,2,3\n4,5\n", M, "m.csv, line 2: there are 2 values, and 3 in line 1"],
                     ['m.csv', "1,2\n3,4\n5,6\n", M, "KNOWN (B, A, C) IN MAP(...), with the keys of B first"],
-                    ['m.csv', "1,2,3\n", M, "that takes 2 lines of 3 values, or 3 of 4"],
+                    ['m.csv', "1,2,3\n", M, "take 2 lines of 3, or 3 of 4 with labels"],
                     ['m.csv', ",x,z,y\n1,1,2,3\n2,4,5,6\n", M, "m.csv, line 1: the label z is where B is y"],
                     ['m.csv', ",x,y,z\n1,1,2,3\n3,4,5,6\n", M, "m.csv, line 3: the label 3 is where A is 2"],
                     ['m.csv', "1,2,3\n4,5,x y\n", M, "m.csv, line 2: a name is one word"],
@@ -1497,8 +1521,8 @@ test(mistakes_in_a_file_are_named) :-
                     ['t.xlsx', "", T, "Save a spreadsheet's sheet as CSV"],
                     ['t.csv', "", "(A, B) IN FILE(\"no.csv\")", "there is no such file"],
                     ['t.csv', "", "(A, B) IN FILE(t.csv)", "with the file's name in quotes"],
-                    ['t.csv', "", "(A, B) FROM FILE(\"~w\")", "values from a file are IN FILE"],
-                    ['t.csv', "", "(A, B) IN \"~w\"", "values from a file are IN FILE"],
+                    ['t.csv', "", "(A, B) FROM FILE(\"~w\")", "after IN goes FILE"],
+                    ['t.csv', "", "(A, B) IN \"~w\"", "after IN goes FILE"],
                     ['t.csv', "", "(A IN 1..2, B, C) IN FILE(\"~w\")", "the parentheses have only the columns' names"],
                     ['t.csv', "", "A IN (p)\n  UNKNOWN Y IN FILE(\"~w\")", "FILE is for KNOWN columns"]
                   ]),
@@ -1510,7 +1534,7 @@ test(mistakes_in_a_file_are_named) :-
     setup_call_cleanup(create_prolog_flag(tablemate_files, false, []),
                        with_file('t.csv', "A,B\np,5\n", T, _, Forbidden),
                        set_prolog_flag(tablemate_files, true)),
-    contains(Forbidden, "the playground can't read files yet").
+    contains(Forbidden, "the playground can't read files").
 
 % Data with a name means the same as written in the table, wherever its GLOBAL is.
 test(data_with_a_name) :-
@@ -1557,7 +1581,7 @@ test(mistakes_with_named_data) :-
                     ["GLOBAL Data = ((p, 5) (q, 7))\n", T]-"line 1: a comma is missing between (p, 5) and (q, 7)",
                     ["GLOBAL Data = ((p, 5), (q 7))\n", T]-"line 1: a value is one word",
                     ["GLOBAL Data = ((p, 5), (q, 7)\n", T]-"line 1: a ( is never closed",
-                    ["GLOBAL Data = FILE(t.csv)\n", T]-"line 1: values from a file are GLOBAL name = FILE"
+                    ["GLOBAL Data = FILE(t.csv)\n", T]-"line 1: after = goes FILE(\"name.csv\") alone"
                   ]),
            (   atomics_to_string(Parts, Text),
                ir_error(Text, Message),
@@ -1570,7 +1594,7 @@ test(tuple_join_reports_missing_and_duplicate_keys) :-
     contains(Missing, "same values in both tuple lists"),
     ir_error("TABLE t\n  KNOWN (Key, A) IN ((a, 1), (a, 2))\n\c
               KNOWN (Key, B) IN ((a, 1), (b, 2))\n  UNKNOWN C IN 0..1\n", Duplicate),
-    contains(Duplicate, "each of its values is once in each list"),
+    contains(Duplicate, "some of its values repeat"),
     ir_error("TABLE t\n  KNOWN Key IN (a)\n  KNOWN Key IN (a)\n  UNKNOWN C IN 0..1\n", Repeated),
     contains(Repeated, "declared twice").
 
@@ -1849,7 +1873,7 @@ test(rows_with_short_names) :-
     forall(member(Column-Expected,
                   [ "(F, C) IN ROWS (x.ID, y.ID) OF f x, c y"-"KNOWN F IN DOMAIN(f.ID) and KNOWN C IN DOMAIN(c.ID)",
                     "(F, C) IN ROWS (f.ID, c.ID) OF f, c"-"KNOWN F IN DOMAIN(f.ID) and KNOWN C IN DOMAIN(c.ID)",
-                    "(F, K, C) IN ROWS (x.ID, x.Cap, y.ID) OF f x, c y"-"not the pairs of two, and its table has no short name",
+                    "(F, K, C) IN ROWS (x.ID, x.Cap, y.ID) OF f x, c y"-"ROWS takes one table, without a short name",
                     "(F, K) IN ROWS (x.ID, x.Cap) OF f x"-"write KNOWN (F, K) IN ROWS (ID, Cap) OF f",
                     "F IN (Facility A, B)"-"a value is one word"]),
            (   atomic_list_concat(["TABLE f\n  KNOWN (ID, Cap) IN ((1, 5), (2, 7))\nTABLE c\n  KNOWN ID IN 1..3\nTABLE s\n  KNOWN ",
@@ -1867,7 +1891,7 @@ test(define_leniency) :-
 
 test(define_with_in_is_explained) :-
     ir_error("GLOBAL early IN (laundry)\nTABLE chores\n  KNOWN Chore IN (laundry, dishes)\n  UNKNOWN Day IN 1..3\n", Message),
-    contains(Message, "GLOBAL early = (value, value, ...)").
+    contains(Message, "write GLOBAL early = ...").
 
 test(lookup_in_several_tables_names_no_table) :-
     vans(Boxes),
@@ -1887,9 +1911,9 @@ test(lookup_in_several_tables_names_no_table) :-
 % Lists on KNOWN lines of their own, meant to go together: the error shows the tuples to write.
 test(a_lookup_of_combined_lines_says_so) :-
     forall(member(Known-E, [ "KNOWN Bin IN 0..4\n  KNOWN Size IN (9, 9, 9, 9, 9)"-"KNOWN (Bin, Size) IN ((0, 9), (1, 9), (2, 9), ...)",
-                             "KNOWN Size IN (5, 6)\n  KNOWN Bin IN 0..1"-"KNOWN (Bin, Size) IN ((0, 5), (1, 6)). If the pairs",
+                             "KNOWN Size IN (5, 6)\n  KNOWN Bin IN 0..1"-"KNOWN (Bin, Size) IN ((0, 5), (1, 6)); if not",
                              "KNOWN Bin IN 0..1\n  KNOWN Size IN (5, 5)\n  KNOWN Fee IN (1, 2)"-"KNOWN (Bin, Size, Fee) IN ((value, value, value), ...)",
-                             "KNOWN Bin IN 0..1\n  KNOWN Size IN (5, 6, 7)"-"found 3 rows (for 0), and a lookup used as one value needs exactly one. The rows differ in Size" ]),
+                             "KNOWN Bin IN 0..1\n  KNOWN Size IN (5, 6, 7)"-"found 3 rows (for 0), and needs one. The rows differ in Size" ]),
            (   format(string(Text), "TABLE bins\n  ~w\n  UNKNOWN Used IN 0..1\nCONSTRAINT c\n  FOREACH b IN DOMAIN(bins.Bin)\n  MUSTBE bins[Bin = b].Used = 1\n", [Known]),
                translation(Text, Prolog),
                tmp_file_stream(text, File, Stream),
@@ -1951,25 +1975,25 @@ test(keywords_in_another_case_are_errors_where_they_belong) :-
 test(a_bare_value_in_brackets_is_explained) :-
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE chores[c.Chore].Day <= 2\n", Text),
     ir_error(Text, Message),
-    contains(Message, "write chores[Chore = c.Chore], not chores[c.Chore...] (the KNOWN columns of chores: Chore)").
+    contains(Message, "write chores[Chore = c.Chore], not chores[c.Chore...]").
 
 % Slips that gemma didn't mend in the five trials of December 24, until the errors showed what to write.
 test(errors_show_what_to_write) :-
     Tables = "GLOBAL sizes = (4, 5)\nTABLE pairs\n  KNOWN (P, Q, Km) IN ((a, b, 3), (b, a, 4))\nTABLE t\n  KNOWN A IN (a, b)\n  UNKNOWN X IN 0..5\n",
     forall(member(Statement-Hint,
-                  ["FOREACH r IN t\n  MUSTBE pairs[r.A, b].Km <= r.X"-"write pairs[P = r.A, Q = b], not pairs[r.A...] (the KNOWN columns of pairs: P, Q, Km)",
+                  ["FOREACH r IN t\n  MUSTBE pairs[r.A, b].Km <= r.X"-"write pairs[P = r.A, Q = b], not pairs[r.A...]",
                    "MUSTBE t[A = a, X] = 1"-"write t[A = a].X",
                    "FOREACH r IN t\n  MUSTBE r.X <= pairs[r.A, b, Km]"-"write pairs[P = r.A, Q = b].Km",
-                   "FOREACH r IN t\n  MUSTBE r.Km <= r.X"-"pairs has one: look it up there, pairs[P = ...].Km",
+                   "FOREACH r IN t\n  MUSTBE r.Km <= r.X"-"pairs has: write pairs[P = ...].Km",
                    "FOREACH r IN t\n  MUSTBE t[r.A].X = 1"-"write t[A = r.A]",
-                   "FOREACH r IN t\n  MUSTBE r.X = sizes[1]"-"sizes is a GLOBAL list, and a list has no positions",
+                   "FOREACH r IN t\n  MUSTBE r.X = sizes[1]"-"sizes is a GLOBAL list, and can't be looked up",
                    "FOREACH r IN t\n  MUSTBE r.X[A = a] = 1"-"r.X is one value, so it can't be looked into with [...]",
                    "FOREACH r IN t, s IN t\n  MUSTBE (r.A, s.A) IN pairs OR r.X = 1"-"COUNT(pairs[P = r.A, Q = s.A]) >= 1, not (r.A, s.A) IN pairs",
                    "MUSTBE SUM(t[X IN 1].X) = 1"-"for one value, write X = 1",
                    "FOREACH r IN t\n  MUSTBE COUNT(pairs[P = r]) = r.X"-"r is a row: write one of its values, r.A or r.X",
-                   "MUSTBE SUM(X FOR r IN t) = 1"-"X is a column of t, and needs the row it is taken from: name the row and write x.X",
+                   "MUSTBE SUM(X FOR r IN t) = 1"-"X is a column of t, and needs its row: write x.X",
                    "MUSTBE a + b <= 4"-"a is a value of t.A, not a number: what the solver chooses for it is t[A = a].X",
-                   "MUSTBE COUNT(t[A = a]) = 1"-"If the tables already make the requirement hold, leave the statement out"]),
+                   "MUSTBE COUNT(t[A = a]) = 1"-"this COUNT of rows of t is fixed"]),
            (   atomic_list_concat([Tables, "CONSTRAINT r\n  ", Statement, "\n"], Text),
                ir_error(Text, Message),
                contains(Message, Hint)
@@ -1984,7 +2008,7 @@ test(errors_show_what_to_write) :-
                contains(Message, Hint)
            )),
     ir_error("GLOBAL days = 1..7\nTABLE t\n  KNOWN D IN days\n  UNKNOWN X IN 0..1\n", Range),
-    contains(Range, "KNOWN Col IN 1..7"),
+    contains(Range, "write 1..7 where it is used"),
     \+ contains(Range, "line 3").
 
 % Advice has to work: each mistake, what its message says to write, and the model that follows it, which must have no
@@ -2032,7 +2056,7 @@ test(advice_works) :-
             -"COUNT(packages[Truck = 1, (Id > 1 OR Weight > 4)])"
             -"MINIMIZE COUNT(packages[Truck = 1, (Id > 1 OR Weight > 4)])",
         "MINIMIZE COUNT(packages[x.Truck = 1])"
-            -"so write Truck, not x.Truck"
+            -"write Truck, not x.Truck"
             -"MINIMIZE COUNT(packages[Truck = 1])",
         "MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t]) > 0) FOR t IN trucks)"
             -"write one of its values, t.Id or t.Fee"
@@ -2041,10 +2065,10 @@ test(advice_works) :-
             -"write Id = t.Id, not Id = t"
             -"MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = 1, Id = t.Id]) > 0) FOR t IN trucks)",
         "MINIMIZE SUM(t.Id * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN DOMAIN(trucks.Id))"
-            -"If t is the Id itself, write just t"
+            -"write t for the value"
             -"MINIMIZE SUM(t * (COUNT(packages[Truck = t]) > 0) FOR t IN DOMAIN(trucks.Id))",
         "MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN DOMAIN(trucks.Id))"
-            -"make the loop go over its rows, t IN trucks"
+            -"loop over the rows, t IN trucks"
             -"MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN trucks)",
         "MINIMIZE SUM(cells[Row = p.Row].Type FOR p IN path)"
             -"(IF cells[Row = p.Row].Type = 1 THEN 1 ELSE 0) + (IF cells[Row = p.Row].Type = 2 THEN 2 ELSE 0)"
@@ -2053,16 +2077,16 @@ test(advice_works) :-
             -"SUM(SUM(... FOR j IN ...) FOR i IN ...)"
             -"MINIMIZE SUM(SUM(packages[Id = i].Truck * j FOR j IN 1..2) FOR i IN 1..3)",
         "MINIMIZE SUM(x.Truck FOR x IN packages, FOR y IN trucks[Id = x.Id])"
-            -"leave out the FOR after the comma"
+            -"leave out the one after the comma"
             -"MINIMIZE SUM(x.Truck FOR x IN packages, y IN trucks[Id = x.Id])",
         "MINIMIZE MAX(packages[Truck = 1].Weight)"
             -"MAX((IF x.Col = value THEN x.Value ELSE 0) FOR x IN t)"
             -"MINIMIZE MAX((IF x.Truck = 1 THEN x.Weight ELSE 0) FOR x IN packages)",
         "MINIMIZE SUM(x.Weight * x.Truck FOR x IN packages[Id = x.Id])"
-            -"leave the test out"
+            -"leave it out"
             -"MINIMIZE SUM(x.Weight * x.Truck FOR x IN packages)",
         "MINIMIZE SUM(x.Fee * x.Truck FOR x IN packages)"
-            -"trucks has one: look it up there, trucks[Id = x.Id].Fee"
+            -"trucks has: write trucks[Id = x.Id].Fee"
             -"MINIMIZE SUM(trucks[Id = x.Id].Fee * x.Truck FOR x IN packages)",
         "MINIMIZE SUM(trucks[Id = x.Id, Fee = x.Fee].Fee * x.Truck FOR x IN packages)"
             -"leave Fee = x.Fee out of its brackets"
@@ -2074,7 +2098,7 @@ test(advice_works) :-
             -"trucks[Id = p.Id].Fee"
             -"MINIMIZE SUM(trucks[Id = p.Id].Fee * p.Truck FOR p IN packages)",
         "MINIMIZE SUM((COUNT(packages[Truck = i]) > 0) FOR b IN 1..3)"
-            -"give it a loop, FOR i IN ..."
+            -"nothing is called i here"
             -"MINIMIZE SUM((COUNT(packages[Truck = b]) > 0) FOR b IN 1..3)",
         "LOCAL h IN stops[Pos = 1]\n  LOCAL n = stops[Pos = 2]\n  MINIMIZE legs[From = h.City, To = n.City].Cost"
             -"LOCAL h = stops[Pos = 1]"
@@ -2086,11 +2110,32 @@ test(advice_works) :-
                assertion(Right-None == Right-none)
            )),
     forall(member(Wrong-Advice-Right,
-      [ "MUSTBE packages[Id = 1].Truck = 1 WHENEVER (A, B) NOT IN legs"
+      [ "FOREACH p IN packages\n  LOCAL Half = p.Weight // 2\n  MUSTBE p.Truck <= p.Half"
+            -"write Half, not p.Half"
+            -"FOREACH p IN packages\n  LOCAL Half = p.Weight // 2\n  MUSTBE p.Truck <= Half",
+        "FOREACH p IN packages\n  LOCAL Nr = p.Id\n  MUSTBE trucks[Id = p.Nr].Fee > p.Truck"
+            -"write Nr, not p.Nr"
+            -"FOREACH p IN packages\n  LOCAL Nr = p.Id\n  MUSTBE trucks[Id = Nr].Fee > p.Truck",
+        "FOREACH s IN 1..2\n  LOCAL later = s + 1\n  MUSTBE COUNT(packages[Id IN (s, later), Truck = 1]) <= 1"
+            -"write (Id = s OR Id = later)"
+            -"FOREACH s IN 1..2\n  LOCAL later = s + 1\n  MUSTBE COUNT(packages[(Id = s OR Id = later), Truck = 1]) <= 1",
+        "FOREACH s IN 1..2\n  MUSTBE COUNT(packages[Id NOT IN (s, 3), Truck = 1]) <= 1"
+            -"write (Id <> s AND Id <> 3)"
+            -"FOREACH s IN 1..2\n  MUSTBE COUNT(packages[(Id <> s AND Id <> 3), Truck = 1]) <= 1",
+        "FOREACH s IN 1..2, p IN packages\n  MUSTBE p.Truck IN (s, 3)"
+            -"write (p.Truck = s OR p.Truck = 3)"
+            -"FOREACH s IN 1..2, p IN packages\n  MUSTBE (p.Truck = s OR p.Truck = 3)",
+        "FOREACH s IN 1..2, p IN packages\n  MUSTBE p.Truck NOT IN (s, 3)"
+            -"write (p.Truck <> s AND p.Truck <> 3)"
+            -"FOREACH s IN 1..2, p IN packages\n  MUSTBE (p.Truck <> s AND p.Truck <> 3)",
+        "FOREACH s IN 1..2\n  MUSTBE COUNT(p.Truck = 1 AND p.Id IN (s, 3) FOR p IN packages) <= 1"
+            -"write (p.Id = s OR p.Id = 3)"
+            -"FOREACH s IN 1..2\n  MUSTBE COUNT(p.Truck = 1 AND (p.Id = s OR p.Id = 3) FOR p IN packages) <= 1",
+        "MUSTBE packages[Id = 1].Truck = 1 WHENEVER (A, B) NOT IN legs"
             -"COUNT(legs[From = A, To = B]) = 0"
             -"MUSTBE packages[Id = 1].Truck = 1 WHENEVER COUNT(legs[From = A, To = B]) = 0",
         "FOREACH i IN 1..2\n  LOCAL h = stops[Pos = i].City\n  LOCAL n = stops[Pos = i + 1].City\n  MUSTBE legs[From = h, To = n].Cost < 3"
-            -"LOCAL h = stops[Pos = i], and write h.City"
+            -"LOCAL h = stops[Pos = i], and then h.City"
             -"FOREACH i IN 1..2\n  LOCAL h = stops[Pos = i]\n  LOCAL n = stops[Pos = i + 1]\n  MUSTBE legs[From = h.City, To = n.City].Cost < 3",
         "MUSTBE packages[Id = (IF 1 = 1 THEN 1 ELSE 2)].Truck] = 1"
             -"the ] after `Truck` closes nothing"
@@ -2125,7 +2170,7 @@ test(advice_on_columns_works) :-
 
 % A lookup that finds many rows names the columns that its brackets leave out.
 test(many_rows_name_the_untested_columns) :-
-    forall(member(Lookup-Hint, ["plan[Day = 1].On"-"The rows differ in Who, which the brackets don't test: add a test, such as Who = ...",
+    forall(member(Lookup-Hint, ["plan[Day = 1].On"-"The rows differ in Who: test it too, as in Who = ...",
                                 "plan[Day = 1].On"-"COUNT(plan[..., On = 1]) > 0",
                                 "pay[Who = 1].Fee"-"The rows differ in Kind, Fee"]),
            (   format(string(Text), "TABLE plan\n  KNOWN Day IN 1..3\n  KNOWN Who IN 1..2\n  UNKNOWN On IN 0..1\n\c
@@ -2216,8 +2261,8 @@ test(arithmetic_on_names_in_a_lookup) :-
 test(mustbe_on_given_values_only) :-
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Chore = cooking\n", Text),
     ir_error(Text, Message),
-    contains(Message, "tests given values only"),
-    contains(Message, "put the test in brackets").
+    contains(Message, "tests only KNOWN values"),
+    contains(Message, "put the test in the brackets").
 
 test(mustbe_on_given_values_of_a_0_1_row_points_to_whenever) :-
     ir_error("TABLE t\n  KNOWN Task IN (a, b)\n  KNOWN Day IN 1..3\n  UNKNOWN Done IN 0..1\n\c
@@ -2290,8 +2335,8 @@ test(if_is_what_its_cases_say) :-
 test(mistakes_in_an_if_are_named) :-
     if_table(Table),
     forall(member(S-E, ["r.A <= IF r.G = x THEN 1 ELSE 2"-"in parentheses, so that it is clear where it ends: (IF r.G = x THEN ...)",
-                        "r.A <= (IF r.G = x THEN 1)"-"it needs its ELSE",
-                        "r.A <= (IF r.G = x THEN 1 ELSE IF r.K = 1 THEN 2)"-"it needs its ELSE",
+                        "r.A <= (IF r.G = x THEN 1)"-"this IF has no ELSE",
+                        "r.A <= (IF r.G = x THEN 1 ELSE IF r.K = 1 THEN 2)"-"this IF has no ELSE",
                         "(IF r.G = x THEN r.A = 1 ELSE r.A = 2)"-"r.A = 1 is a condition",
                         "r.A <= (if r.G = x THEN 1 ELSE 2)"-"write IF, not if",
                         "r.V = (IF r.G = x THEN Small ELSE Big)"-"an IF gives a number, not a name such as Small",
@@ -2331,6 +2376,7 @@ service(Action, Text, Dict) :-
 
 to_minizinc(Keep, Goal, File, Dict) :- minizinc_model(File, _{keep: Keep, goal: Goal}, Dict).
 from_minizinc(Found, File, Dict) :- minizinc_answer(File, Found, Dict).
+another_step(Wanted, File, Dict) :- another_model(File, Wanted, Dict).
 look_at(Name, File, Dict) :- view_model(File, Name, Dict).
 
 :- begin_tests(correct).
@@ -2616,6 +2662,54 @@ test(minizinc_text_and_answer) :-
     service(from_minizinc(_{conflict: [1]}), Model, D5),
     D5.answer.conflict == [one_each].
 
+% Each plan as good as the best, once, and then none; in MiniZinc too, as its text.
+another_steps(Model, Best, Plans, All) :-
+    service(another_step(_{best: Best, plans: Plans}), Model, D),
+    (   D.answer.status == sat
+    ->  D.answer.objectives == Best,
+        append(Plans, [D.answer.values], Plans1),
+        another_steps(Model, Best, Plans1, All)
+    ;   D.answer.status == none, All = Plans
+    ).
+
+test(another_plan) :-
+    Table = "TABLE t\n  KNOWN A IN (x, y, z)\n  UNKNOWN B IN 1..3\nCONSTRAINT sum\n  MUSTBE SUM(t.B) = 6\n",
+    string_concat(Table, "OBJECTIVE low\n  MINIMIZE t[A = x].B\n", Model),
+    service(solve_model, Model, Solved),
+    Solved.answer.objectives == [1],
+    another_steps(Model, [1], [Solved.answer.values], All),
+    msort(All, [[1, 2, 3], [1, 3, 2]]),
+    another_steps(Table, [], [[2, 2, 2]], Plans),               % no goal: every plan
+    sort(Plans, Sorted), length(Sorted, 7), length(Plans, 7),
+    service(to_minizinc(null, _{best: [1], plans: [[1, 2, 3]]}), Model, D1),
+    contains(D1.minizinc, "solve satisfy;"),
+    service(to_minizinc(null, _{best: [1], plans: All}), Model, D2),
+    ( D2.minizinc == null -> true ; contains(D2.minizinc, "!=") ).
+
+% Plans that differ only in a table that the ANSWER leaves out are the same.
+test(another_plan_by_its_answer) :-
+    Model = "TABLE t\n  KNOWN A IN (x, y)\n  UNKNOWN B IN 0..1\nTABLE other\n  KNOWN C IN (p, q)\n  UNKNOWN D IN 0..1\n\c
+             CONSTRAINT one\n  MUSTBE SUM(t.B) = 1\nANSWER t\n",
+    another_steps(Model, [], [[0, 1, 0, 0]], Plans),
+    length(Plans, 2).
+
+% A sum used once is written where it is used; one in a condition keeps its variable, whose domain bounds it.
+test(minizinc_sums) :-
+    Table = "TABLE t
+  KNOWN Name IN (a, b, c)
+  UNKNOWN X IN 0..1
+CONSTRAINT some
+  MUSTBE ",
+    string_concat(Table, "SUM(r.X FOR r IN t) >= 2\n", Plain),
+    service(to_minizinc(null, true), Plain, D1),
+    aggregate_all(count, sub_string(D1.minizinc, _, _, _, "var 0..1: v"), 3),
+    \+ sub_string(D1.minizinc, _, _, _, "var 2..3"),
+    contains(D1.minizinc, ">= 2);"),
+    \+ sub_string(D1.minizinc, _, _, _, "include"),
+    string_concat(Table, "SUM(r.X FOR r IN t) >= 2 WHENEVER t[Name = a].X = 1\n", Condition),
+    service(to_minizinc(null, true), Condition, D2),
+    contains(D2.minizinc, "var 0..3: v").
+
 % A look at a GLOBAL: what the constraints above it leave.
 view_example("TABLE roster
   KNOWN Name IN (Ann, Bob)
@@ -2647,7 +2741,7 @@ test(a_global_is_looked_at) :-
     looked_at("pairs", V2), V2.kind == data,
     looked_at("before", V3), V3.possible == "0..2", V3.above == [],
     looked_at("after", V4), V4.possible == "1", V4.above == [one_on_sunday, ann_on_sunday],
-    looked_at("wrong", V5), V5.kind == error, contains(V5.error, "COUNT counts the rows").
+    looked_at("wrong", V5), V5.kind == error, contains(V5.error, "COUNT takes the rows").
 
 test(the_rows_of_a_global_are_looked_at) :-
     looked_at("sunday", V1),

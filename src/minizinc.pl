@@ -4,7 +4,8 @@
         minizinc_text(+Problem, +Numbers, +Goal, -Text)   the MiniZinc model of Problem with the
                                     constraints Numbers. Goal: false for no objective, true for the first,
                                     or the best values of the first ones, for the next, with those
-                                    settled; fails if
+                                    settled; or another(Best, Plans), for a plan as good as
+                                    Plans and different (tablemate:another_plan/4). It fails if
                                     posting them already shows that there is no plan
         minizinc_plan(+Problem, +Values, -Rows)   the plan that gives the chosen cells Values, in
                                     the order of plan, the text's array; fails if a constraint of
@@ -22,6 +23,9 @@
 :- use_module(library(clpfd)).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
+:- use_module(library(assoc)).
+:- use_module(library(pairs)).
+:- use_module(library(terms)).    % mapargs/3
 :- use_module(library(occurs)).   % sub_term/2
 
 minizinc_plan(Problem, Values, Rows) :-
@@ -33,7 +37,10 @@ minizinc_plan(Problem, Values, Rows) :-
 minizinc_text(Problem, Numbers, Goal, Text) :-
     rows(Problem, Rows),
     term_variables(Rows, Cells0),
-    tablemate:post(Numbers, Problem, Rows),
+    (   Goal = another(Best, Plans)
+    ->  another(Problem, Numbers, Best, Plans, Rows)
+    ;   tablemate:post(Numbers, Problem, Rows)
+    ),
     ( Goal == true -> Settled = [] ; Settled = Goal ),
     (   is_list(Settled),
         tablemate:objective_options(Problem, Rows, Options),
@@ -48,7 +55,11 @@ minizinc_text(Problem, Numbers, Goal, Text) :-
     partition(is_domain, Goals1, Domains, Goals),
     term_variables(Cells-E-Goals1, Vars),
     foldl(name_variable, Vars, 1, _),
-    with_output_to(string(Text), write_model(Vars, Domains, Goals, Cells, Sense0, E)).
+    maplist([X in D, I-D]>>( X = '$v'(I) ), Domains, Pairs),
+    list_to_assoc(Pairs, DomainOf),
+    written_in(Goals, Cells-E, DomainOf, Goals2, Bounds, Sums),
+    exclude(written_sum(Sums), Vars, Vars2),
+    with_output_to(string(Text), write_model(Vars2, DomainOf, Goals2, Bounds, Cells, Sense0, E)).
 
 unqualified(G0, G) :-
     ( G0 = _:G1 -> G = G1 ; G = G0 ).
@@ -59,11 +70,76 @@ is_domain(X in _) :- var(X).
 name_variable('$v'(I), I, I1) :-
     I1 is I + 1.
 
-write_model(Vars, Domains, Goals, Cells, Sense, E) :-
-    format("include \"globals.mzn\";~n"),
+written_sum(Sums, '$v'(I)) :-
+    get_assoc(I, Sums, _).
+
+% written_in(+Goals, +Kept, +DomainOf, -Goals1, -Bounds, -Sums): a COUNT or SUM has a variable of its own
+% in CLP(FD); here one that is used once, in a linear comparison, or only bounded, is written where it is used,
+% and its domain becomes Bounds. HiGHS is quicker with fewer variables (a five-operator rota: 13 s for 22 s), and
+% as no sum is written twice the model doesn't grow. Not for the variables of Kept, nor for one used in a
+% condition, whose domain bounds it there. Sums has the sum of each variable left out.
+written_in(Goals, Kept, DomainOf, Goals1, Bounds, Sums) :-
+    findall(I, sub_term_variable(Kept, I), KeptIs),
+    findall(I-used, sub_term_variable(Goals, I), Uses0),
+    keysort(Uses0, Uses),
+    group_pairs_by_key(Uses, Groups),
+    findall(I-true, ( member(I-[_, _, _|_], Groups) ; member(I, KeptIs)
+                    ; member(G, Goals), \+ linear_comparison(G, _, _), sub_term_variable(G, I) ), Apart0),
+    sort(Apart0, Apart1),
+    list_to_assoc(Apart1, Apart),
+    empty_assoc(Sums0),
+    foldl(sum_apart(Apart, DomainOf), Goals, Goals2-Sums0, []-Sums),
+    maplist(with_sums(Sums), Goals2, Goals1),
+    assoc_to_list(Sums, Pairs),
+    findall(C, ( member(I-Sum0, Pairs), get_assoc(I, DomainOf, L..H), with_sums(Sums, Sum0, Sum),
+                 ( integer(L), C = (Sum #>= L) ; integer(H), C = (Sum #=< H) ) ), Bounds).
+
+sum_apart(Apart, DomainOf, G, Goals-Sums0, Goals1-Sums) :-
+    (   linear_comparison(G, A, B),
+        G = (_ #= _),
+        ( A = '$v'(I), Sum = B ; B = '$v'(I), Sum = A ),
+        \+ get_assoc(I, Apart, _),
+        \+ get_assoc(I, Sums0, _),
+        ( get_assoc(I, DomainOf, D) -> D = _.._ ; true ),
+        \+ ( with_sums(Sums0, Sum, Sum1), sub_term_variable(Sum1, I) )       % never in terms of itself
+    ->  put_assoc(I, Sums0, Sum, Sums), Goals = Goals1
+    ;   Sums = Sums0, Goals = [G|Goals1]
+    ).
+
+sub_term_variable(Term, I) :-
+    sub_term(V, Term),
+    nonvar(V),
+    V = '$v'(I).
+
+linear_comparison(G, A, B) :-
+    G =.. [Op, A, B],
+    memberchk(Op, [#=, #=<, #>=, #<, #>]),
+    linear(A),
+    linear(B).
+
+linear('$v'(_)) :- !.
+linear(I) :- integer(I), !.
+linear(-A) :- linear(A).
+linear(A + B) :- linear(A), linear(B).
+linear(A - B) :- linear(A), linear(B).
+linear(A * B) :- ( integer(A) -> linear(B) ; integer(B), linear(A) ).
+
+with_sums(Sums, Term, Term1) :-
+    (   Term = '$v'(I)
+    ->  ( get_assoc(I, Sums, Sum) -> with_sums(Sums, Sum, Term1) ; Term1 = Term )
+    ;   compound(Term)
+    ->  mapargs(with_sums(Sums), Term, Term1)
+    ;   Term1 = Term
+    ).
+
+write_model(Vars, Domains, Goals, Bounds, Cells, Sense, E) :-
+    forall(( member(Global-File, [all_distinct(_)-all_different, all_different(_)-all_different, tuples_in(_, _)-table,
+                                  global_cardinality(_, _)-global_cardinality_closed]),
+             once(( sub_term(M, Goals), nonvar(M), M = Global )) ),
+           format("include \"~w.mzn\";~n", [File])),            % not globals.mzn, all of them: 0.5 s to read
     ( sub_term(M, Goals-E), nonvar(M), ( M = _ mod _ ; M = _ div _ ) -> division_functions ; true ),
     forall(member(V, Vars), write_variable(V, Domains)),
-    forall(member(G, Goals), ( constraint_text(G, T), format("constraint ~s;~n", [T]) )),
+    forall(( member(G, Goals) ; member(G, Bounds) ), ( constraint_text(G, T), format("constraint ~s;~n", [T]) )),
     maplist(int_text, Cells, Ts),
     length(Ts, N),
     atomic_list_concat(Ts, ', ', Plan),
@@ -86,7 +162,7 @@ division_function(F, Result) :-
 
 write_variable(V, Domains) :-
     int_text(V, T),
-    (   member(X in D, Domains), X == V
+    (   V = '$v'(I), get_assoc(I, Domains, D)
     ->  (   finite(D)
         ->  set_text(D, DT), format("var ~s: ~s;~n", [DT, T])
         ;   in_text(T, D, C), format("var int: ~s;~nconstraint ~s;~n", [T, C])

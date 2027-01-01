@@ -2,7 +2,8 @@
     swipl src/service_main.pl solve MODEL.tm [SECONDS]
     swipl src/service_main.pl test MODEL.tm SECONDS LABELS   (LABELS a JSON list of strings)
     swipl src/service_main.pl view MODEL.tm SECONDS NAME     (NAME, a GLOBAL's, as a JSON string)
-    swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true, false or [Value...]})
+    swipl src/service_main.pl another MODEL.tm SECONDS WANTED    ({"best": [Value...], "plans": [[Value...]...]})
+    swipl src/service_main.pl minizinc MODEL.tm SECONDS WANTED   ({"keep": [Place...] or null, "goal": true, false, [Value...] or another's WANTED})
     swipl src/service_main.pl minizinc-answer MODEL.tm SECONDS FOUND   ({"values": [...]} or {"conflict": [Place...]})
 
     service.pl's dict for MODEL, printed as JSON on one line. Solving stops after SECONDS
@@ -40,6 +41,9 @@ run(solve, File, Seconds, _, Dict) :-
     catch(within(Seconds, solve_model(File, Dict)), out_of_time,
           ( settled(Answer), timed_out(File, _{answer: Answer}, Dict) )).
 
+run(another, File, Seconds, Wanted, Dict) :-
+    catch(within(Seconds, another_model(File, Wanted, Dict)), out_of_time,
+          timed_out(File, _{answer: _{status: timeout}}, Dict)).
 run(minizinc, File, Seconds, Wanted, Dict) :-
     catch(within(Seconds, minizinc_model(File, Wanted, Dict)), out_of_time,
           timed_out(File, _{answer: _{status: timeout}}, Dict)).

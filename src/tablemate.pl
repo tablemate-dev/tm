@@ -947,12 +947,22 @@ no_single_row_message(find_one(Pattern), _, N, Text) :-
                               make its pattern more precise, or use find_all for all of them",
                [N, Shown])
     ).
+no_single_row_message(because(Context, Why), Given, N, Text) :-      % why it finds many (combined_lines/5 in ir.pl)
+    !,
+    (   N =:= 0
+    ->  no_single_row_message(Context, Given, N, Text)
+    ;   atomic_list_concat(Given, ', ', Values),
+        format(string(Text), "~w found ~w rows (for ~w), and a lookup used as one value needs exactly one. ~w",
+               [Context, N, Values, Why])
+    ).
 no_single_row_message(Context, Given, N, Text) :-
     atomic_list_concat(Given, ', ', Values),
     (   N =:= 0
-    ->  format(string(Text), "~w found no row (for ~w); a lookup used as one value needs exactly \c
-                              one row. If some rows have none, leave them out of the loop they come \c
-                              from (the last day has no next day)", [Context, Values])
+    ->  ( Values == '' -> For = '' ; format(atom(For), " for ~w", [Values]) ),
+        format(string(Text), "~w found no row~w: the table has none with these values, and a lookup used as one value \c
+                              needs exactly one. Check the tests in its brackets first. If some rows have none (the last \c
+                              day has no next day), leave them out of the loop, or take the SUM of the lookup, SUM(t[...].Col), \c
+                              which is 0 when there is no row", [Context, For])
     ;   format(string(Text), "~w found ~w rows (for ~w); a lookup used as one value needs exactly \c
                               one row: add tests in its brackets, take SUM, COUNT, MAX or MIN of \c
                               them, or loop over them with FOREACH. For a column IN 0..1, count \c

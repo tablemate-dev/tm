@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from . import judge as J
 from . import gold as G
+from . import llm as LLM
 from . import meaning as M
 from . import run as RN
 
@@ -198,6 +199,36 @@ class JudgeTest(unittest.TestCase):
             self.assertEqual(kept.name, f"reference-scheduling-{dev}-1.md")
             self.assertIn("## Reply\n\n```\n", kept.read_text())
 
+    def test_tables_first_is_a_message_before_the_models(self):
+        problem = G.load("scheduling", "release-tight")
+        good, asked = RN.reference_reply(problem, "full"), []
+
+        def attempt(replies, rounds):
+            def reply(messages):
+                asked.append([m["content"] for m in messages if m["role"] == "user"])
+                return replies.pop(0)
+            return RN.attempt(LLM.Scripted(reply), problem, "full", rounds, tables_first=True)
+
+        broken = "```\nTABLE\n```"
+        record = attempt(["the tables", *[broken] * 4, good], 5)
+        self.assertTrue(RN.correct(record), record)
+        self.assertEqual((record["rounds"], record["first_answer_ok"]), (6, False))
+        tables, model = RN.TABLES_FIRST["tablemate"]
+        self.assertTrue(asked[0][0].endswith("\n\n" + tables))
+        self.assertNotIn(RN.TASKS["full"], asked[0][0])
+        self.assertEqual(asked[1][1:], [model])
+        self.assertTrue(asked[2][2].startswith("Reading your model failed"))
+        # the tables' reply isn't one of the rounds: the fifth model is the last
+        self.assertFalse(attempt(["the tables", *[broken] * 5, good], 5)["usable"])
+
+    def test_only_the_collections_problems_and_the_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            RN.run(["reference"], "full", ["scheduling"], ["release-tight", "optmath-31786"], 1, 3, Path(tmp),
+                   log=lambda *a, **k: None, solver="minizinc", collections=True, first_trial=21)
+            [record] = RN.read_results(Path(tmp))
+            self.assertEqual((record["problem"], record["trial"]), ("optmath-31786", 21))
+            self.assertTrue(RN.correct(record), record)
+
     def test_quoted_unsatisfiable_model_reports_gold_conflict(self):
         problem = G.load("scheduling", "release-tight")
         code = RN.code_block(RN.reference_reply(problem, "full"))
@@ -296,7 +327,7 @@ class JudgeTest(unittest.TestCase):
         score = judged("rostering", "ward", ("roster[Part = night, Day < day_count]", "roster[Part = night]"))
         self.assertFalse(score["usable"])
         self.assertRegex(score["error"], r"line \d+: roster\[Nurse = night.Nurse, Day = night.Day \+ 1, Part = day\] "
-                                         r"found no row \(for .*\); a lookup used as one value needs exactly one row")
+                                         r"found no row for Ann, 4, day: .* a lookup used as one value needs exactly one\. ")
 
     def test_an_error_in_the_model(self):
         score = judged("scheduling", "chores", ("MINIMIZE chores[Chore = Cooking]", "MINIMIZE chores[Chore = Cookin]"))

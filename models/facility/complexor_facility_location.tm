@@ -37,15 +37,15 @@ GLOBAL facility_count = 10
 GLOBAL zone_count = 20
 
 TABLE facilities
-    KNOWN   (ID IN 1..facility_count, FixedCost) IN FixedCosts
-    KNOWN   (ID IN 1..facility_count, Capacity) IN Capacities
+    KNOWN   (ID, FixedCost) IN MAP(1..facility_count, FixedCosts)
+    KNOWN   (ID, Capacity) IN MAP(1..facility_count, Capacities)
     UNKNOWN Established IN 0..1
 
 TABLE zones
-    KNOWN   (ID IN 1..zone_count, Demand) IN Demands
+    KNOWN   (ID, Demand) IN MAP(1..zone_count, Demands)
 
 TABLE transport
-    KNOWN   (Facility IN 1..facility_count, Zone IN 1..zone_count, Cost) IN TransportCosts
+    KNOWN   (Facility, Zone, Cost) IN MAP(1..facility_count, 1..zone_count, TransportCosts)
     UNKNOWN Amount IN 0..MAX(zones.Demand)
 
 ANSWER facilities, transport

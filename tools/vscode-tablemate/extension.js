@@ -48,7 +48,7 @@ function scan(text) {
         if (t.text === 'TABLE') declare(i + 1, 'table', global);
         else if (t.text === 'GLOBAL') declare(i + 1, 'define', global);
         else if ((t.text === 'KNOWN' || t.text === 'UNKNOWN') && is(i + 1, '(')) {
-            // names only, not the values in a matrix's header: KNOWN (A IN (x, y), B IN 1..2, C)
+            // the names in the parentheses, not what follows them: KNOWN (A, B) IN MAP(1..2, (x, y))
             for (let j = i + 1, depth = 0; tokens[j]; j++) {
                 if (is(j, '(')) depth++;
                 else if (is(j, ')') && --depth === 0) break;

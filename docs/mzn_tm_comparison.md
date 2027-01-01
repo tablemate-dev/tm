@@ -311,7 +311,7 @@ TABLE trucks
 
 # A matrix: one row in parentheses for each parcel, with one value for each truck.
 TABLE costs
-    KNOWN (Parcel IN (Desk, Chair, Shelf), Truck IN (Small, Big), Cost) IN ((9, 6), (3, 4), (5, 5))
+    KNOWN (Parcel, Truck, Cost) IN MAP((Desk, Chair, Shelf), (Small, Big), ((9, 6), (3, 4), (5, 5)))
 
 ANSWER parcels
 
@@ -442,7 +442,7 @@ TABLE machines
     KNOWN (Machine, Hours) IN ((Saw, 40), (Kiln, 60))
 
 TABLE uses
-    KNOWN (Product IN (Lamp, Vase), Machine IN (Saw, Kiln), Hours) IN ((2, 1), (1, 3))
+    KNOWN (Product, Machine, Hours) IN MAP((Lamp, Vase), (Saw, Kiln), ((2, 1), (1, 3)))
 
 ANSWER products
 
@@ -486,7 +486,7 @@ TABLE shops
     KNOWN (Shop, Need) IN ((Inn, 30), (Cafe, 45))
 
 TABLE roads
-    KNOWN   (Farm IN (North, South), Shop IN (Inn, Cafe), Cost) IN ((2, 5), (4, 3))
+    KNOWN   (Farm, Shop, Cost) IN MAP((North, South), (Inn, Cafe), ((2, 5), (4, 3)))
     UNKNOWN Sent IN 0..50
 
 ANSWER roads
@@ -689,11 +689,11 @@ TABLE stops
     UNKNOWN Shop IN (Baker, Smith, Cook)
 
 TABLE legs
-    KNOWN (From IN (Yard, Baker, Smith, Cook), To IN (Yard, Baker, Smith, Cook), Km) IN (
+    KNOWN (From, To, Km) IN MAP((Yard, Baker, Smith, Cook), (Yard, Baker, Smith, Cook), (
         (0, 5, 1, 3),
         (5, 0, 2, 4),
         (1, 2, 0, 3),
-        (3, 4, 3, 0))
+        (3, 4, 3, 0)))
 
 ANSWER stops
 

@@ -13,11 +13,11 @@ GLOBAL ski_count = 6
 GLOBAL skier_count = 5
 
 TABLE ski
-    KNOWN   (Ski IN 1..ski_count, Height) IN SkiHeights
+    KNOWN   (Ski, Height) IN MAP(1..ski_count, SkiHeights)
 
 # Ski: the ski the skier gets.
 TABLE skier
-    KNOWN   (Skier IN 1..skier_count, Height) IN SkierHeights
+    KNOWN   (Skier, Height) IN MAP(1..skier_count, SkierHeights)
     UNKNOWN Ski IN 1..ski_count
 
 CONSTRAINT one_skier_per_ski

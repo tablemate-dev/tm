@@ -4,7 +4,7 @@
 
 ## What is measured
 
-The LLM gets a guide to the language and the text of a problem, and writes the whole model. If the model can't be used, the error goes back to the LLM, for up to 3 replies in all. The last usable model is solved, and its answer is compared with the known one. Both languages get the same problems, the same number of replies, the same solver and time, and the same judge.
+The LLM gets a guide to the language and the text of a problem, and writes the whole model. In the comparison it decides the tables first (in MiniZinc, the data and the variables), in a message of its own. If the model can't be used, the error goes back to the LLM, for up to 5 models in all. The last usable model is solved, and its answer is compared with the known one. Both languages get the same problems, the same number of replies, the same solver and time, and the same judge.
 
 A model is **correct** when it runs and gives the right answer. A run also reports how many models are usable (they run), how many are correct before any feedback, the rounds, the output tokens and the time.
 
@@ -42,9 +42,11 @@ The reference models in [`models/`](../models) for our own problems are judged m
 - **full**: the LLM writes the whole model;
 - **constraints**: the reference's `TABLE` is given, and the LLM writes the rest. For our own problems only.
 
-A run writes `config.txt` (its settings), `results.csv` (one row per attempt) and `summary.md` in `bench/results/`, which is not versioned. With `--keep` it also keeps the replies, the errors sent back and the judgement of each dev problem, never of a held-out one. The seed is the trial's number.
+A run writes `config.txt` (its settings), `results.csv` (one row per attempt) and `summary.md` in `bench/results/`, which is not versioned. With `--keep` it also keeps the replies, the errors sent back and the judgement of each dev problem, never of a held-out one. The seed is the trial's number (`--first-trial` for the first one).
 
 Use several trials: with gemma4:12b, the same setup can differ by 6 of the 41 dev problems from one trial to the next.
+
+`--tables-first` asks for the tables in a message before the first model. `--rounds` is the most models the LLM may send, 3 by default; the reply with the tables isn't one of them, but the `rounds` in the results count it.
 
 `--grammar` makes the LLM write under a grammar of tablemate ([`bench/grammar.py`](../bench/grammar.py), in llama.cpp's GBNF), which rules out most syntax errors. It is off by default.
 
@@ -54,11 +56,12 @@ With `--language minizinc` the LLM writes MiniZinc instead. To compare:
 
 ```
 D="assignment facility inventory jobshop packing production puzzles rostering routing scheduling"
-python -m bench.run --task full --solver minizinc --split dev --trials 5 --domains $D
-python -m bench.run --language minizinc           --split dev --trials 5 --domains $D
+O="--task full --solver minizinc --collections --tables-first --rounds 5 --split dev --trials 5"
+python -m bench.run --language tablemate $O --domains $D
+python -m bench.run --language minizinc  $O --domains $D
 ```
 
-- **The collections' problems only**: compare MiniZinc's run with the "answer" rows of tablemate's.
+- **The collections' problems only** (`--collections`), as MiniZinc's models can be judged on these alone.
 - **The solver is HiGHS for both**, so only the language differs.
 - **A guide for each**: [bench/guide_tablemate.md](../bench/guide_tablemate.md) and [bench/guide_minizinc.md](../bench/guide_minizinc.md), with the same steps, idioms and invented examples. When one changes, change the other. The first is also what the playground gives its assistant.
 

@@ -39,8 +39,8 @@ def random_goal(seed):
     w = [[rng.randint(-9, 9) for _ in SHIFTS] for _ in PEOPLE]
     mzn = (f"array[PERSON, SHIFT] of int: weight = [| {' | '.join(', '.join(map(str, r)) for r in w)} |];\n"
            "solve maximize sum(p in PERSON, s in SHIFT)(weight[p, s] * works[p, s]);\n")
-    tm = (f"TABLE weights\n    KNOWN (Person IN ({', '.join(PEOPLE)}), Shift IN ({', '.join(SHIFTS)}), Weight) IN "
-          f"({', '.join('(' + ', '.join(map(str, r)) + ')' for r in w)})\n",
+    tm = (f"TABLE weights\n    KNOWN (Person, Shift, Weight) IN MAP(({', '.join(PEOPLE)}), ({', '.join(SHIFTS)}), "
+          f"({', '.join('(' + ', '.join(map(str, r)) + ')' for r in w)}))\n",
           'OBJECTIVE random\n    MAXIMIZE SUM(weights[Person = r.Person, Shift = r.Shift].Weight * r.Works FOR r IN rota)\n')
     return mzn, tm
 

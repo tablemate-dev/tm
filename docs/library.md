@@ -39,14 +39,14 @@ Because a model says which columns are known and which unknown, the translator d
 
 ```
 line 5: Cookin is not a value of Chore (did you mean Cooking?); its values are Laundry, Dishes, Shopping, Cooking
-line 6: the table has no column Date; its columns are Chore, Day
+line 6: the table chores has no column Date; its columns are Chore, Day
 line 4: MINIMIZE and MAXIMIZE go in the OBJECTIVE, not in a CONSTRAINT
 line 9: cannot read `IF c.Chore = Cooking THEN ...`: there is no IF or THEN. ...; for a condition on chosen
         values, write MUSTBE requirement WHENEVER condition
 line 6: this MUSTBE tests given values only, which are fixed: there is nothing for the solver to choose. ...
 line 5: r1.Shift is a name, not a number: + - * // % ^ need numbers ...
-line 13: roster[Nurse = r.Nurse, Day = r.Day + 1, Part = day] found no row (for Ann, 4, day); a lookup used
-        as one value needs exactly one row. ...
+line 13: roster[Nurse = r.Nurse, Day = r.Day + 1, Part = day] found no row for Ann, 4, day: the table has
+        none with these values, and a lookup used as one value needs exactly one. ...
 ```
 
 The last one is found while the model runs: a lookup used as one value raises it, with its line (the label in `find_one/5` above), when it finds no row or several. Old forms (`FIND`, `WHERE`, `BY`, `IMPLIES`) and lower-case keywords are errors that say what to write.

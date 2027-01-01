@@ -46,7 +46,7 @@ Choosing the variables right is the hard part: the constraints follow from them.
 |---|---|
 | for each thing, the one place, day or amount it gets | one per thing: `array[PARCEL] of var TRUCK: truck`, or `array[TASK] of var 1..7: day`, or `array[PRODUCT] of var 0..60: amount` |
 | for each pair, whether it happens (a person works several shifts, a guest may get no room) | one per pair: `array[PERSON, SHIFT] of var 0..1: works` |
-| for each position, what comes there (a route, a queue) | one per position: `array[1..3] of var SHOP: stop` |
+| for each position, what comes there (a route, a queue) | one per position: `array[0..4] of var PLACE: stop` |
 | for each named number to find ("a < b < c"), its value | one per name, in order: `enum NAME = {A, B, C};`, `array[NAME] of var {2, 5, 9}: value`; not one per value, that chooses a name |
 | for each period, how much is made and how much is left | two per period: `array[MONTH] of var 0..60: made`, `array[MONTH] of var 0..40: left` |
 | a few numbers of different kinds, each with limits of its own | `var 0..40: tables`, `var -10..30: heat` |
@@ -65,7 +65,7 @@ If you do declare such a variable, tie it with an `=`, for every element:
 constraint forall(t in TRUCK)(used[t] = bool2int(exists(p in PARCEL)(truck[p] = t)));
 ```
 
-**4. What must hold?** Each requirement becomes a `constraint`. Leave one out, with a comment that says why, only when **no choice of values could break the requirement** (each parcel has one variable `truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `constraint`. Write also what the request takes for granted: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
+**4. What must hold?** Each requirement becomes a `constraint`. Leave one out, with a comment that says why, only when **no choice of values could break the requirement** (each parcel has one variable `truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `constraint`. Write also what the request takes for granted: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used. An amount that you calculate, such as what is missing or what is left, is never below 0 either, and nothing says so unless you write it: `constraint need[s] - sum(...)(...) >= 0`, or `max(0, ...)` in the goal. Otherwise the solver goes below 0 and earns from it.
 
 **5. Check it as the solver would.** The solver looks for the cheapest plan that breaks no constraint, however absurd. What is it? If nothing done at all, or everything at the same time, or a cost of 0 passes, a requirement or a tie of step 3 is missing. If two requirements can't both hold (the demand must be met, and a missing person costs 100), the softer one is a cost, not a `constraint`.
 
@@ -429,7 +429,7 @@ solve minimize sum(p in PARCEL)(cost[p, truck[p]])
              + sum(t in TRUCK)(fee[t] * (exists(p in PARCEL)(truck[p] = t)));
 ```
 
-**A route: stops in order.** One variable per stop, in order: the place visited there. The distances are a table indexed by two places. The length is the sum of the legs between consecutive stops.
+**A route: stops in order.** One variable per stop, in order: the place visited there. A route that comes back has its start twice, as the first stop and as the last: a start and 3 more places are stops 0 to 4. The distances are a table indexed by two places. The length is the sum of the legs between consecutive stops.
 
 > A van leaves the Yard, visits three shops, Baker, Smith and Cook, and comes back to the Yard. Distances in km: Yard-Baker 5, Yard-Smith 1, Yard-Cook 3, Baker-Smith 2, Baker-Cook 4, Smith-Cook 3, the same both ways.
 > 1. The van visits each shop once.

@@ -9,7 +9,7 @@ GLOBAL Values = (-7, -5, -3, -2, 2, 4, 6, 13)
 TABLE places
     #KNOWN   (Name, Subset, Place) IN ((A, 1, 1), (B, 1, 2), (C, 1, 3), (D, 1, 4),
     #                                  (E, 2, 1), (F, 2, 2), (G, 2, 3), (H, 2, 4))
-    KNOWN   (Subset IN 1..2, Place IN 1..4, Name) IN Letters # same as above   
+    KNOWN   (Subset, Place, Name) IN MAP(1..2, 1..4, Letters) # same as above   
     UNKNOWN Value IN Values
 
 ANSWER places

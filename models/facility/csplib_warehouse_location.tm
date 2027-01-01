@@ -35,7 +35,7 @@ GLOBAL warehouse_count = 5
 GLOBAL maintenance_cost = 30
 
 TABLE warehouse
-    KNOWN   (ID IN 1..warehouse_count, Capacity) IN Capacities
+    KNOWN   (ID, Capacity) IN MAP(1..warehouse_count, Capacities)
     UNKNOWN Open IN 0..1
 
 TABLE store
@@ -45,7 +45,7 @@ TABLE store
 # Cost matrix for store i supplied by warehouse j
 # Rows represent stores 1-10, columns represent warehouses 1-5
 TABLE supply_costs
-    KNOWN   (Store IN 1..store_count, Warehouse IN 1..warehouse_count, Cost) IN SupplyCosts
+    KNOWN   (Store, Warehouse, Cost) IN MAP(1..store_count, 1..warehouse_count, SupplyCosts)
 
 ANSWER warehouse, store
 

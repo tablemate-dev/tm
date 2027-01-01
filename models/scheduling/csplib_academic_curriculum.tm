@@ -18,7 +18,7 @@ GLOBAL min_courses = 2
 GLOBAL max_courses = 4
 
 TABLE courses
-    KNOWN   (Course IN 1..course_count, Load) IN CourseLoads
+    KNOWN   (Course, Load) IN MAP(1..course_count, CourseLoads)
     KNOWN   Period   IN 1..period_count
     UNKNOWN Assigned IN 0..1
 
@@ -42,4 +42,6 @@ CONSTRAINT every_course_once
     MUSTBE COUNT(courses[Course = c, Assigned = 1]) = 1
 
 OBJECTIVE lowest_maximum_load
-    MINIMIZE MAX(SUM(x.Load * x.Assigned FOR x IN courses[Period = p]) FOR p IN Periods)
+    MINIMIZE MAX(SUM(x.Load * x.Assigned 
+                     FOR x IN courses[Period = p]) 
+                 FOR p IN Periods)

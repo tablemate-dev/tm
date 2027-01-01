@@ -8,7 +8,7 @@ import { StreamLanguage, ViewPlugin, Decoration, RangeSetBuilder } from "./vendo
 const BLOCKS = new Set(["GLOBAL", "TABLE", "ANSWER", "CONSTRAINT", "OBJECTIVE", "SOLVE"]);
 const STATEMENTS = new Set(["FOREACH", "LOCAL", "MUSTBE", "MINIMIZE", "MAXIMIZE", "KNOWN", "UNKNOWN"]);
 const CONNECTIVES = new Set(["IN", "FOR", "AND", "OR", "NOT", "WHENEVER", "OF", "ROWS", "IF", "THEN", "ELSE", "WITHOUT"]);
-const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT", "FILE"]);
+const FUNCTIONS = new Set(["SUM", "COUNT", "MAX", "MIN", "ABS", "DOMAIN", "ALLDIFFERENT", "FILE", "MAP"]);
 
 // A keyword in another case where the keyword belongs, as the translator reads it (src/ir.pl's
 // mistyped_keyword): connectives anywhere, block and statement keywords first on their line,
@@ -98,7 +98,7 @@ export function scan(text) {
         if (t.text === "TABLE") declare(i + 1, "table", global);
         else if (t.text === "GLOBAL") declare(i + 1, "define", global);
         else if ((t.text === "KNOWN" || t.text === "UNKNOWN") && is(i + 1, "(")) {
-            // names only, not the values in a matrix's header: KNOWN (A IN (x, y), B IN 1..2, C)
+            // the names in the parentheses, not what follows them: KNOWN (A, B) IN MAP(1..2, (x, y))
             for (let j = i + 1, depth = 0; tokens[j]; j++) {
                 if (is(j, "(")) depth++;
                 else if (is(j, ")") && --depth === 0) break;

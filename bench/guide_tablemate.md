@@ -47,7 +47,7 @@ Writing the tables right is the hard part: the statements follow from them. Go t
 |---|---|
 | for each thing, the one place, day or amount it gets | a row per thing, with what is known about it: `KNOWN (Parcel, Kg) IN ((Desk, 30), (Chair, 8))`, `UNKNOWN Truck IN (Small, Big)`, or `UNKNOWN Day IN 1..7`, or `UNKNOWN Amount IN 0..60` |
 | for each pair, whether it happens (a person works several shifts, a guest may get no room) | a row per pair: `KNOWN (Person, Pay) IN ((Vera, 12), (Wyn, 15))`, `KNOWN Shift IN (MonAM, MonPM)`, `UNKNOWN Works IN 0..1`; when each has a table of its own, `KNOWN Person IN DOMAIN(people.Person)`, `KNOWN Shift IN DOMAIN(shifts.Shift)` |
-| for each position, what comes there (a route, a queue) | a row per position: `KNOWN Stop IN 1..3`, `UNKNOWN Shop IN (...)` |
+| for each position, what comes there (a route, a queue) | a row per position: `KNOWN Stop IN 0..4`, `UNKNOWN Place IN (...)` |
 | for each named number to find ("a < b < c"), its value | a row per name, with what the request says about it, its place in the order and its group: `KNOWN (Name, Place) IN ((A, 1), (B, 2), (C, 3))`, `UNKNOWN Value IN (2, 5, 9)`; not a row per value that chooses a name |
 | for each period, how much is made and how much is left | a row per period: `KNOWN (Month, Need) IN ((1, 30), (2, 50), (3, 20))`, `UNKNOWN Made IN 0..60`, `UNKNOWN Left IN 0..40` |
 | a few numbers of different kinds, each with limits of its own | one row, with no `KNOWN` column: `TABLE plan`, `UNKNOWN Tables IN 0..40`, `UNKNOWN Heat IN -10..30`; use them as `plan.Tables`, `plan.Heat` |
@@ -60,9 +60,11 @@ TABLE jobs
     KNOWN   (Task, Hours, Pay) IN ((Paint, 3, 40), (Sand, 2, 25), (Varnish, 1, 30))
     UNKNOWN Day                IN 1..2
 ```
-**Lists are never matched by position.** The first value of one `KNOWN` line has nothing to do with the first value of another: every value of one is combined with every value of the other, as for people and shifts. Values go together only when they are in the same tuple, `(Paint, 3, 40)`. Nothing has a position to look up either: a row is found by its values, `jobs[Task = Paint]`, and if order matters, it needs a numbered column.
+**Lists are never matched by position.** The first value of one `KNOWN` line has nothing to do with the first value of another: every value of one is combined with every value of the other. That is how every pair is written, as for people and shifts: `KNOWN Judge IN 1..4` and, on the next line, `KNOWN Dish IN 1..6`. Values go together only when they are in the same tuple, `(Paint, 3, 40)`. So `KNOWN Room IN 1..3` with `KNOWN Seats IN (9, 9, 9)` is 9 rows, not 3 rooms: write `KNOWN (Room, Seats) IN ((1, 9), (2, 9), (3, 9))` or, as they are all equal, `GLOBAL seats = 9` and no column. Nothing has a position to look up either: a row is found by its values, `jobs[Task = Paint]`, and if order matters, it needs a numbered column.
 
-A fact about a pair (a cost for each person and job, a distance) goes in a table of its own, with a row for each pair, and is looked up: `costs[Person = p.Person, Job = p.Job].Cost`.
+When the request gives numbers with no names beside them, number them yourself, from 0 if the request does: "Fees of 3 workers: 40, 65, 30" is `KNOWN (Worker, Fee) IN ((1, 40), (2, 65), (3, 30))`. In a matrix each number gets the number of its line and that of its column: with a line per job and a column per worker, the lines `7, 4, 9` and `3, 6, 2` are `KNOWN (Job, Worker, Cost) IN ((1, 1, 7), (1, 2, 4), (1, 3, 9), (2, 1, 3), (2, 2, 6), (2, 3, 2))`. Write all of them out.
+
+A fact about a pair (a cost for each person and job, a distance) goes in a table of its own, with a row for each pair, and is looked up: `costs[Worker = j.Worker, Job = j.Job].Cost`.
 
 **3. Everything else is calculated.** Whether a truck is used, how many people are missing, the total cost: these follow from what is decided. Write them as expressions, where they are needed, even when the request calls them variables ("a binary variable says whether the truck is used"). **An `UNKNOWN` column is free**: the solver gives it whatever value makes the goal best, unless a `MUSTBE` ties it to the rest. So a column `Used IN 0..1` that no statement ties to the parcels is 0 in every row, and the trucks cost nothing.
 ```
@@ -76,7 +78,7 @@ CONSTRAINT used_if_it_carries
     MUSTBE t.Used = (COUNT(parcels[Truck = t.Truck]) > 0)
 ```
 
-**4. What must hold?** Each requirement becomes a `MUSTBE`. Leave a requirement out only when **no choice of values could break it** (each parcel has one row and one `Truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `MUSTBE`. But don't state what the rows already say: `MUSTBE COUNT(parcels[Parcel = p]) = 1` has nothing to choose, and is an error. A sentence that only gives data, or says what counts in the goal, needs no `MUSTBE` either. Write also what the request takes for granted, in the block it belongs to: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used.
+**4. What must hold?** Each requirement becomes a `MUSTBE`. Leave a requirement out only when **no choice of values could break it** (each parcel has one row and one `Truck`, so it goes in one truck). "Handled in the objective" is no reason for a limit, and neither is "it follows from the order": if you can think of values that break it, write the `MUSTBE`. But don't state what the rows already say: `MUSTBE COUNT(parcels[Parcel = p]) = 1` has nothing to choose, and is an error. A sentence that only gives data, or says what counts in the goal, needs no `MUSTBE` either. Write also what the request takes for granted, in the block it belongs to: every job gets somebody; two talks in one room don't overlap; what is left this month is what was left last month, plus what is made, minus what is used. An amount that you calculate, such as what is missing or what is left, is never below 0 either, and nothing says so unless you write it: `MUSTBE n.Need - COUNT(...) >= 0`, or `MAX(0, ...)` in the goal. Otherwise the solver goes below 0 and earns from it.
 
 **5. Check it as the solver would.** The solver looks for the cheapest plan that breaks no statement, however absurd. What is it? If nothing done at all, or everything at the same time, or a cost of 0 passes, a requirement or a tie of step 3 is missing. If two requirements can't both hold (the demand must be met, and a missing person costs 100), the softer one is a cost, not a `MUSTBE`.
 
@@ -158,12 +160,12 @@ How many rows have a value is a number to compare: `COUNT(t[..., Col = v]) = n`,
 | `SUM(e FOR x IN a[...], y IN b[...])`, `COUNT(cond FOR x IN ..., y IN ...)` | over pairs of rows of two tables (or twice the same); `b`'s lookup may use `x` |
 | `MAX(e1, e2, ...)`, `MIN(e1, e2, ...)` | of a few values |
 
-A lookup inside an aggregate may test unknown columns: the row then counts only when the test holds, as the solver decides (`SUM(boxes[Van = Van1].Kg)`, the load of Van1). An aggregate's expression may look rows up with its own row or value: `SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..4)` adds up the legs between consecutive stops.
+A lookup inside an aggregate may test unknown columns: the row then counts only when the test holds, as the solver decides (`SUM(boxes[Van = Van1].Kg)`, the load of Van1). An aggregate's expression may look rows up with its own row or value: `SUM(legs[From = stops[Stop = i].Place, To = stops[Stop = i + 1].Place].Km FOR i IN 0..3)` adds up the legs between consecutive stops.
 
 ## Known and unknown
 
 - `MUSTBE` must constrain an `UNKNOWN` column. It may also test `KNOWN` ones: `r.Day = 1 OR r.Works = 0`.
-- A lookup used as one value (`t[...].Col`, `LOCAL r = t[...]`) picks one row. Its brackets test **KNOWN** columns (`rota[Person = Zed, Shift = MonAM]`); or a known column against an unknown value, to find the row that value points to (`trucks[Truck = p.Truck]`); or the row's own **UNKNOWN** column against known values (`stops[Shop = Baker].Stop`, the stop at which Baker is): then exactly one row must pass, as the solver decides. A row found through an unknown value has all its columns depending on the solver. Inside `SUM`, `COUNT`, `MAX` and `MIN`, a lookup may test unknown columns.
+- A lookup used as one value (`t[...].Col`, `LOCAL r = t[...]`) picks one row. Its brackets test **KNOWN** columns (`rota[Person = Zed, Shift = MonAM]`); or a known column against an unknown value, to find the row that value points to (`trucks[Truck = p.Truck]`); or the row's own **UNKNOWN** column against known values (`stops[Place = Baker].Stop`, the stop at which Baker is): then exactly one row must pass, as the solver decides. A row found through an unknown value has all its columns depending on the solver. Inside `SUM`, `COUNT`, `MAX` and `MIN`, a lookup may test unknown columns.
 - The lookup of a `FOREACH` picks rows by **KNOWN** columns. For a requirement that holds only when an unknown value is something, write the requirement, then the condition after `WHENEVER`: `MUSTBE zed.Day <> 1 WHENEVER zed.Works = 1`.
 - In a lookup, a bare word after the test is a value (`Person = Wyn`), unless it is a loop variable or a column of the table (`legs[From <> To]`).
 
@@ -391,7 +393,7 @@ OBJECTIVE lowest_cost_of_making_and_keeping
     MINIMIZE SUM(x.Price * x.Made + 2 * x.Left FOR x IN months)
 ```
 
-**A route: stops in order.** One row per stop, in order, with the place chosen for it; data that goes with pairs of places (distances) in a table of its own, with no `UNKNOWN` column, and a second one with both directions, built from it with `ROWS`. The length is the sum of the legs between consecutive stops; "before" compares the stops at which two places are.
+**A route: stops in order.** One row per stop, in order, with the place chosen for it. A route that comes back has its start twice, as the first stop and as the last: a start and 3 more places are stops 0 to 4. The data that goes with pairs of places (distances) is in a table of its own, with no `UNKNOWN` column, and a second one with both directions, built from it with `ROWS`. The length is the sum of the legs between consecutive stops; "before" compares the stops at which two places are.
 
 > A van leaves the Yard, visits three shops, Baker, Smith and Cook, and comes back to the Yard. Distances in km: Yard-Baker 5, Yard-Smith 1, Yard-Cook 3, Baker-Smith 2, Baker-Cook 4, Smith-Cook 3, the same both ways.
 > 1. The van visits each shop once.
@@ -401,10 +403,10 @@ OBJECTIVE lowest_cost_of_making_and_keeping
 > Goal: the shortest route.
 
 ```
-# Three shops: three stops. The Yard is not a stop: the route goes from it to stop 1 and back from stop 3.
+# Three shops: stops 1 to 3. The Yard comes before them and after them, as stops 0 and 4.
 TABLE stops
-    KNOWN   Stop IN 1..3
-    UNKNOWN Shop IN (Baker, Smith, Cook)
+    KNOWN   Stop  IN 0..4
+    UNKNOWN Place IN (Yard, Baker, Smith, Cook)
 
 TABLE distances
     KNOWN (From, To, Km) IN ((Yard, Baker, 5), (Yard, Smith, 1), (Yard, Cook, 3),
@@ -416,16 +418,18 @@ TABLE legs
 
 ANSWER stops
 
-CONSTRAINT each_shop_once
-    MUSTBE ALLDIFFERENT(stops.Shop)
+CONSTRAINT starts_and_ends_at_yard
+    MUSTBE stops[Stop = 0].Place = Yard AND stops[Stop = 4].Place = Yard
+
+# The last stop is left out: it is the Yard again.
+CONSTRAINT each_place_once
+    MUSTBE ALLDIFFERENT(stops[Stop IN 0..3].Place)
 
 CONSTRAINT baker_before_cook
-    MUSTBE stops[Shop = Baker].Stop < stops[Shop = Cook].Stop
+    MUSTBE stops[Place = Baker].Stop < stops[Place = Cook].Stop
 
 OBJECTIVE shortest_route
-    MINIMIZE legs[From = Yard, To = stops[Stop = 1].Shop].Km
-           + SUM(legs[From = stops[Stop = i].Shop, To = stops[Stop = i + 1].Shop].Km FOR i IN 1..2)
-           + legs[From = stops[Stop = 3].Shop, To = Yard].Km
+    MINIMIZE SUM(legs[From = stops[Stop = i].Place, To = stops[Stop = i + 1].Place].Km FOR i IN 0..3)
 ```
 
 ## Common mistakes
@@ -433,6 +437,7 @@ OBJECTIVE shortest_route
 | wrong | right |
 |---|---|
 | `GLOBAL hours = (3, 2, 1)` and then `hours[2]` | a table, `KNOWN (Task, Hours) IN (...)`, and `jobs[Task = Sand].Hours`: nothing is looked up by its position |
+| `KNOWN Room IN 1..3` and `KNOWN Seats IN (9, 9, 9)`, for 3 rooms | `KNOWN (Room, Seats) IN ((1, 9), (2, 9), (3, 9))`: two lines are combined, 9 rows |
 | `rota[p, s]` | `rota[Person = p, Shift = s]` |
 | `FOR x IN jobs WHERE x.Task = Paint` | `FOR x IN jobs[Task = Paint]`: brackets pick the rows |
 | `cells[(X, Y) <> (c.X, c.Y)]` | `cells[X <> c.X OR Y <> c.Y]`: one value at a time |

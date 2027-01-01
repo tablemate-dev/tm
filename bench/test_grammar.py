@@ -35,7 +35,8 @@ class TestGrammar(unittest.TestCase):
 
     def test_data_may_start_on_the_next_line(self):
         for column in ["KNOWN A IN{}1..2", "KNOWN A IN{}(1, 2)", "KNOWN (A, B) IN{}((1, 2), (2, 3))", "KNOWN (A, B) IN{}Data",
-                       "KNOWN (A IN 1..2, B) IN{}(1, 2)", "KNOWN (A IN 1..2, B IN 1..2, C) IN{}((1, 2), (2, 3))",
+                       "KNOWN (A, B) IN{}MAP(1..2, (1, 2))",
+                       "KNOWN (A, B, C) IN{0}MAP(1..2, (x, y),{0}((1, 2), (2, 3)))", "KNOWN (A, B) IN{}MAP(1..2, Data)",
                        "KNOWN A IN 1..2\n    UNKNOWN B IN{}0..1"]:
             for gap in [" ", "\n        ", " \n        ", "  # the data\n        "]:
                 with self.subTest(column=column, gap=gap):
@@ -65,7 +66,7 @@ class TestGrammar(unittest.TestCase):
 
     def test_a_tables_data_may_have_a_name(self):
         for header, data in [("(Shift, Day)", "((MonAM, 1), (TueAM, 2))"), ("(Shift, Day)", 'FILE("shifts.csv")'), ("(Shift, Day)", "((MonAM, (1, 2)))"),
-                             ("(Shift IN (MonAM, TueAM), Day IN 1..2, Pay)", "((5, _), (6, 7))")]:
+                             ("(Shift, Day, Pay)", "MAP((MonAM, TueAM), 1..2, ((5, _), (6, 7)))")]:
             with self.subTest(data):
                 text = f"GLOBAL Shifts = {data}\n\n" + MODEL.replace("(Shift, Day) IN ((MonAM, 1), (TueAM, 2))", f"{header} IN Shifts")
                 self.assertIsNone(READER.accepts(Grammar.reply(text)))

@@ -8,7 +8,7 @@ import { shareLink, readShare } from "./static/share.mjs";
 import { scan, mistyped } from "./static/tablemate-lang.mjs";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
-import { copiesText, factsText, fixedText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
+import { MAPS, copiesText, factsText, fixedText, unlimitedText, llmMessages, verdictText, resultText, testText } from "./static/prompts.mjs";
 import { LOOK, saysRight, secondLook, unread } from "./static/second-look.mjs";
 import { TALKING, UNDERSTAND, understanding, understandingMessages } from "./static/understanding.mjs";
 import { DECIDING, STEPS, deciding, tablesOf, tablesOnly } from "./static/tables-first.mjs";
@@ -242,9 +242,15 @@ test("a keyword in another case is marked where the keyword belongs, and is a na
     assert.equal(mistyped("IN", false, " (a)"), null);
 });
 
-test("a matrix's header declares its columns, not their values", () => {
+test("the LLM is told what a MAP is only when the user's model has one", () => {
+    const told = (model) => llmMessages({ messages: [{ role: "user", content: "go", model }] }, "L")[0].content.includes(MAPS);
+    assert.equal(told("TABLE t\n  KNOWN (A, B) IN MAP(1..2, (5, 6))"), true);
+    assert.equal(told("TABLE t\n  KNOWN (A, B) IN ((1, 5), (2, 6))"), false);
+});
+
+test("a KNOWN line declares its columns, not the values in a MAP", () => {
     const vscode = createRequire(import.meta.url)("../tools/vscode-tablemate/extension.js");
-    const text = "TABLE t\n  KNOWN (A IN (x, y), B IN 1..2, C) IN ((1, 2), (3, _))\n  UNKNOWN D IN 0..1\n";
+    const text = "TABLE t\n  KNOWN (A, B, C) IN MAP((x, y), 1..2, ((1, 2), (3, _)))\n  UNKNOWN D IN 0..1\n";
     for (const names of [scan(text), vscode.scan(text)])
         assert.deepEqual(names.filter((r) => r.type === "column").map((r) => r.token.text), ["A", "B", "C", "D"]);
 });

@@ -357,7 +357,7 @@ test(a_lookup_used_as_a_value_by_its_own_chosen_column) :-
     P2 =:= 4,
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE chores[Day = c.Day].Chore = cooking\n", Chosen),
     ir_error(Chosen, Message),
-    contains(Message, "tests its own chosen column against another chosen value").
+    contains(Message, "looks for the row whose Day is another chosen value").
 
 test(a_lookup_used_as_a_value_needs_one_row) :-
     ir_model("CONSTRAINT r1\n  MUSTBE chores[Chore <> cooking].Day <= 2\n", Text),
@@ -1174,7 +1174,7 @@ test(solve_mistakes) :-
                    "SOLVE low_y\nSOLVE high_y\n"-"line 15: there can be only one SOLVE",
                    "OBJECTIVE low_y\n  MINIMIZE t[A = z].B\nSOLVE low_y\n"-"there is already an OBJECTIVE low_y, at line 10",
                    % a constraint left out is checked all the same
-                   "CONSTRAINT wrong\n  MUSTBE t[A = x].C = 2\nSOLVE low_y WITHOUT wrong\n"-"the table has no column C"]),
+                   "CONSTRAINT wrong\n  MUSTBE t[A = x].C = 2\nSOLVE low_y WITHOUT wrong\n"-"the table t has no column C"]),
            (   string_concat(Model, Solve, Text),
                ir_error(Text, Message),
                assertion(contains(Message, Hint))
@@ -1216,7 +1216,7 @@ test(ends_of_a_range_are_computed) :-
                     [A, "0..SUM(x.V - 1 FOR x IN d[K <> a])", C]-[A, X, C],
                     ["A IN 1..m", X, C]-[A, X, C],
                     ["A IN 1..COUNT(d) + 1", X, C]-[A, X, C],
-                    ["(A IN 1..n - 1, B IN 1..n, W) IN ((1, 2, 3), (4, 5, 6))", X, C]-["(A IN 1..2, B IN 1..3, W) IN ((1, 2, 3), (4, 5, 6))", X, C],
+                    ["(A, B, W) IN MAP(1..n - 1, 1..n, ((1, 2, 3), (4, 5, 6)))", X, C]-["(A, B, W) IN MAP(1..2, 1..3, ((1, 2, 3), (4, 5, 6)))", X, C],
                     [A, X, "FOREACH i IN 1..n - 1\n  MUSTBE t[A = i].X < t[A = i + 1].X"]-[A, X, "FOREACH i IN 1..2\n  MUSTBE t[A = i].X < t[A = i + 1].X"],
                     [A, X, "MUSTBE SUM(t[A = i].X FOR i IN 2..m) IN n..top"]-[A, X, "MUSTBE SUM(t[A = i].X FOR i IN 2..4) IN 3..7"],
                     [A, X, "MUSTBE SUM(t[A IN 2..n].X) = 1"]-[A, X, "MUSTBE SUM(t[A IN 2..3].X) = 1"],
@@ -1298,7 +1298,7 @@ test(a_matrix_is_its_tuples) :-
     translation(Tuples, Prolog0),
     after_module(Prolog0, Expected),
     forall(member(Bs, ["(x, y, z)", "g", "DOMAIN(u.Q)"]),
-           (   format(string(Columns), "(A IN 1..2, B IN ~w, C) IN ((5, -7, 4), (6, 0, _))", [Bs]),
+           (   format(string(Columns), "(A, B, C) IN MAP(1..2, ~w, ((5, -7, 4), (6, 0, _)))", [Bs]),
                format(string(Text), Model, [Columns, Rest]),
                translation(Text, Prolog1),
                after_module(Prolog1, Prolog),
@@ -1311,36 +1311,92 @@ test(a_vector_is_its_tuples) :-
     format(string(Tuples), Model, ["(A, C) IN ((1, 5), (3, 5))"]),
     translation(Tuples, Prolog0),
     after_module(Prolog0, Expected),
-    forall(member(Columns, ["(A IN 1..3, C) IN (5, _, 5)", "(A IN 1..n, C) IN g", "(A IN (1, 2, 3), C) IN\n    (5, _, 5)",
-                            "(A IN DOMAIN(u.Q), C) IN g"]),
+    forall(member(Columns, ["(A, C) IN MAP(1..3, (5, _, 5))", "(A, C) IN MAP(1..n, g)", "(A, C) IN\n    MAP((1, 2, 3), (5, _, 5))",
+                            "(A, C) IN MAP(DOMAIN(u.Q), g)"]),
            (   format(string(Text), Model, [Columns]),
                translation(Text, Prolog1),
                after_module(Prolog1, Prolog),
                assertion(Columns-Prolog == Columns-Expected)
            )),
     % two vectors for the same rows
-    ir_plans("TABLE t\n  KNOWN (A IN (p, q), B) IN (1, 2)\n  KNOWN (A IN (p, q), C) IN (4, 3)\n  UNKNOWN X IN 1..5\nCONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.X >= r.B AND r.X <= r.C\n", Plans),
+    ir_plans("TABLE t\n  KNOWN (A, B) IN MAP((p, q), (1, 2))\n  KNOWN (A, C) IN MAP((p, q), (4, 3))\n  UNKNOWN X IN 1..5\nCONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.X >= r.B AND r.X <= r.C\n", Plans),
     assertion(Plans == 8).
 
 test(mistakes_in_a_vector_are_named) :-
-    forall(member(S-E, ["(A IN 1..2, C) IN (1, 2, 3)"-"A has 2 values, and there are 3 values of C",
-                        "(A IN 1..2, C) IN g"-"A has 2 values, and there are 3 values of C",
-                        "(A IN 1..3, C) IN ((1, 2, 3))"-"in a single list",
-                        "(A IN 1..2, C) IN d"-"in a single list",
+    forall(member(S-E, ["(A, C) IN MAP(1..2, (1, 2, 3))"-"A has 2 values, and there are 3 values of C",
+                        "(A, C) IN MAP(1..2, g)"-"A has 2 values, and there are 3 values of C",
+                        "(A, C) IN MAP(1..3, ((1, 2, 3)))"-"A has 3 values, and there are 1 values of C",
+                        "(A, C) IN MAP(1..3, d)"-"A has 3 values, and there are 2 values of C",
                         "(A, C) IN (1, 2, 3)"-"nothing says which A each value of C is for",
-                        "(A, C) IN g"-"nothing says which A each is for: list the values of A, in the same order, as in KNOWN (A IN 1..3, C) IN g",
-                        "(A IN 1..3, B IN 1..3, C) IN g"-"g is a single list, and the values of C go by rows",
-                        "(A IN 1..3, C) IN k"-"k is not a GLOBAL list of values",
-                        "(A IN 1..3, C) IN h"-"h is not a GLOBAL list of values",
-                        "(A IN (p, p), C) IN (1, 2)"-"p is twice among the values of A",
-                        "(A IN 1..2, C) IN (_, _)"-"the table has no rows",
-                        "(A IN 1..2, A) IN (1, 2)"-"A is declared twice",
-                        "(A IN 1..3, B, C) IN (1, 2, 3)"-"a vector has one column with its values",
-                        "(A IN 1..3, C) IN 5..7"-"a vector has one column with its values"]),
+                        "(A, C) IN g"-"nothing says which A each is for: make it tuples, GLOBAL g = ((value, value)",
+                        "(A, B, C) IN MAP(1..3, 1..3, g)"-"g is not a GLOBAL with the lines of a matrix",
+                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list of values",
+                        "(A, C) IN MAP(1..3, h)"-"h is not a GLOBAL list of values",
+                        "(A, C) IN MAP((p, p), (1, 2))"-"p is twice among the values of A",
+                        "(A, C) IN MAP(1..2, (_, _))"-"the table has no rows",
+                        "(A, A) IN MAP(1..2, (1, 2))"-"A is declared twice",
+                        "(A IN 1..3, B, C) IN (1, 2, 3)"-"KNOWN (A, B, C) IN ((value, ...)",
+                        "(A IN 1..3, C) IN (5, 7, 4)"-"the parentheses have only the columns' names"]),
            (   format(string(Text), "GLOBAL g = (1, 2, 3)\nGLOBAL d = ((1, 2), (3, 4))\nGLOBAL h = 2 + 3\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
            )).
+
+% MAP(...) is the tuples written out, also with a name, or with a part that has one.
+test(numbered_tuples_are_the_tuples) :-
+    Model = "GLOBAL n = 3\nGLOBAL g = (5, _, 7)\nGLOBAL m = ((5, 7), (6, _))\nGLOBAL d = ~w\nTABLE t\n  KNOWN (~w) IN ~w\n  \c
+             UNKNOWN X IN 0..1\nTABLE u\n  KNOWN Q IN 1..3\n",
+    forall(member(Columns-Tuples-Calls,
+                  [ "A, C"-"((1, 5), (3, 7))"-["MAP(1..3, (5, _, 7))", "MAP((1, 2, 3), (5, _, 7))", "MAP(1..n, g)",
+                                              "MAP(DOMAIN(u.Q), g)", "MAP(1..3,\n    (5, _, 7))"],
+                    "A, C"-"((x, (2, 3)), (y, (1)), (z, ()))"-["MAP((x, y, z), ((2, 3), (1), ()))"],
+                    "A, C"-"((1, (5, 7)), (2, (6, 8)))"-["MAP(1..2, ((5, 7), (6, 8)))"],
+                    "A, B, C"-"((1, 5, 7), (2, 6, 8))"-["MAP(1..2, ((5, 7), (6, 8)))"],
+                    "A, B, C"-"((1, x, 5), (1, y, 7), (2, x, 6))"-["MAP(1..2, (x, y), ((5, 7), (6, _)))",
+                                                                 "MAP(1..n - 1, (x, y), m)"] ]),
+           (   format(string(Text), Model, [Tuples, Columns, Tuples]),
+               translation(Text, Prolog0),
+               after_module(Prolog0, Expected),
+               forall(( member(Call, Calls), member(Written, [Call, "d"]) ),
+                      (   format(string(Text1), Model, [Call, Columns, Written]),
+                          translation(Text1, Prolog1),
+                          after_module(Prolog1, Prolog),
+                          assertion(Call-Written-Prolog == Call-Written-Expected)
+                      ))
+           )).
+
+test(mistakes_in_numbered_tuples_are_named) :-
+    forall(member(S-E, ["(A, C) IN MAP(1..5, (Gil, Hal, Ivy, Jo, Kai, Lou))"-"A has 5 values, and there are 6 values of C",
+                        "(A IN 1..3, C) IN MAP(1..3, (5, 7, 4))"-"the columns have only their names",
+                        "(A, C, D) IN MAP(1..3, (5, 7, 4), (1, 2, 3))"-"KNOWN (A, C) IN MAP(1..3, (...)) and KNOWN (A, D) IN MAP(1..3, (...))",
+                        "(A, C) IN MAP(1..3, (5, 7, 4), (1, 2, 3))"-"For several values of each thing, write the tuples",
+                        "(A, C) IN MAP(1..10, 1..20)"-"KNOWN A IN 1..10 and KNOWN C IN 1..20",
+                        "(A, C) IN MAP((x, y), DOMAIN(u.Q))"-"KNOWN A IN (x, y) and KNOWN C IN DOMAIN(u.Q)",
+                        "(A, C) IN MAP(1..2, 1..2, ((5, 7), (1, 2)))"-"for 3 columns",
+                        "(A, B, C) IN MAP(1..3, (5, 7, 4))"-"every tuple must have 3 values",
+                        "(A, B, C) IN MAP(1..3, 1..2, ((5, 7, 1), (1, 2, 3)))"-"B and its values come first, then A",
+                        "(A, B, C) IN MAP(1..2, 1..2, ((5, 7), (1)))"-"the row for A = 2 has 1 values",
+                        "(A, B, C) IN MAP(1..3, 1..1, g)"-"g is not a GLOBAL with the lines of a matrix",
+                        "A IN MAP(1..3, (5, 7, 4))"-"KNOWN (A, Name) IN MAP",
+                        "(A, C) IN MAP(3, (5, 7, 4))"-"1..3 or (x, y, z), not 3",
+                        "(A, C) IN MAP((5, 7, 4))"-"MAP is written KNOWN",
+                        "(A, C) IN MAP(1..3, k)"-"k is not a GLOBAL list of values",
+                        "(A, C) IN MAP(1..2, (5, 7)), MAP(3..4, (5, 7))"-"MAP is written KNOWN",
+                        "(A, C) IN d"-"d is not a GLOBAL list of values",
+                        "(A, C) IN map(1..3, (5, 7, 4))"-"write MAP(...), not map(...)",
+                        "(A, C) IN MAP(1..3, (5 7, 4))"-"a comma is missing between 5 and 7",
+                        "A IN 1..2\n  UNKNOWN Y IN MAP(1..3, (5, 7, 4))"-"MAP is for KNOWN columns"]),
+           (   format(string(Text), "GLOBAL g = (1, 2, 3)\nGLOBAL d = MAP(1..2, d)\nTABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [S]),
+               ir_error(Text, Message),
+               assertion(contains(Message, E))
+           )),
+    ir_error("GLOBAL d = MAP(1..3)\nTABLE t\n  KNOWN (A, C) IN d\n  UNKNOWN X IN 0..1\n", Global),
+    assertion(contains(Global, "MAP is written KNOWN")),
+    % the number written again beside each value makes lists: fine as such, named when used as a number
+    Twice = "TABLE t\n  KNOWN (A, C) IN MAP(1..2, ((1, 5), (2, 7)))\n  UNKNOWN X IN 0..9\nCONSTRAINT c\n  FOREACH r IN t\n  MUSTBE r.X ~w r.C\n",
+    format(string(Lists), Twice, ["IN"]), ir_plans(Lists, 4),
+    format(string(Number), Twice, [">="]), ir_error(Number, Message),
+    assertion(contains(Message, "its values repeat those of A: write them once")).
 
 % A translation without its first directive, which has the file's name.
 after_module(Prolog, Rest) :-
@@ -1348,21 +1404,21 @@ after_module(Prolog, Rest) :-
     sub_string(Prolog, B, _, 0, Rest).
 
 test(mistakes_in_a_matrix_are_named) :-
-    forall(member(S-E, ["(A IN 1..2, B IN 1..3, C) IN (1, 2, 3, 4, 5, 6)"-"one row per value of A",
-                        "(A IN 1..2, B IN 1..3, C) IN ((1, 2, 3), (4, 5))"-"the row for A = 2 has 2 values, and B has 3",
-                        "(A IN (p, q), B IN 1..3, C) IN ((1, 2, 3, 4), (4, 5))"-"the row for A = p has 4 values",
-                        "(A IN 1..3, B IN 1..3, C) IN ((1, 2, 3), (4, 5, 6))"-"A has 3 values, and there are 2 rows",
-                        "(A IN 1..3, B IN 1..2, C) IN ((1, 2, 3), (4, 5, 6))"-"KNOWN (B IN ..., A IN ..., C)",
-                        "(A IN 1..2, B IN 1..2, C) IN ((1, (2, 3)), (4, 5))"-"row 1 of C has parentheses inside it",
-                        "(A IN 1..2, B IN 1..2, C) IN ((1 2), (4, 5))"-"a comma is missing between 1 and 2",
-                        "(A IN 1..2, B IN 1..2, C) IN ((_, _), (_, _))"-"the table has no rows",
-                        "(A IN (p, p), B IN 1..2, C) IN ((1, 2), (4, 5))"-"p is twice among the values of A",
-                        "(A IN 2..1, B IN 1..2, C) IN ((1, 2))"-"A has no values",
-                        "(A IN g, B IN 1..2, C) IN ((1, 2))"-"there is no GLOBAL g",
-                        "(A IN 1..2, B IN 1..2, A) IN ((1, 2), (4, 5))"-"A is declared twice",
+    forall(member(S-E, ["(A, B, C) IN MAP(1..2, 1..3, (1, 2, 3, 4, 5, 6))"-"for a matrix, the keys of its lines",
+                        "(A, B, C) IN MAP(1..2, 1..3, ((1, 2, 3), (4, 5)))"-"the row for A = 2 has 2 values, and B has 3",
+                        "(A, B, C) IN MAP((p, q), 1..3, ((1, 2, 3, 4), (4, 5)))"-"the row for A = p has 4 values",
+                        "(A, B, C) IN MAP(1..3, 1..3, ((1, 2, 3), (4, 5, 6)))"-"A has 3 values, and there are 2 rows",
+                        "(A, B, C) IN MAP(1..3, 1..2, ((1, 2, 3), (4, 5, 6)))"-"B and its values come first, then A",
+                        "(A, B, C) IN MAP(1..2, 1..2, ((1, (2, 3)), (4, 5)))"-"row 1 of C has parentheses inside it",
+                        "(A, B, C) IN MAP(1..2, 1..2, ((1 2), (4, 5)))"-"a comma is missing between 1 and 2",
+                        "(A, B, C) IN MAP(1..2, 1..2, ((_, _), (_, _)))"-"the table has no rows",
+                        "(A, B, C) IN MAP((p, p), 1..2, ((1, 2), (4, 5)))"-"p is twice among the values of A",
+                        "(A, B, C) IN MAP(2..1, 1..2, ((1, 2)))"-"A has no values",
+                        "(A, B, C) IN MAP(g, 1..2, ((1, 2)))"-"there is no GLOBAL g",
+                        "(A, B, A) IN MAP(1..2, 1..2, ((1, 2), (4, 5)))"-"A is declared twice",
                         "(A IN 1..2, B, C) IN ((1, 2), (4, 5))"-"KNOWN (A, B, C) IN",
-                        "(A IN 1..2, B IN 1..2, C, D) IN ((1, 2), (4, 5))"-"a matrix has two columns with their values",
-                        "(A IN 1..2, B IN 1..2, C IN 1..9) IN ((1, 2), (4, 5))"-"a matrix has two columns with their values"]),
+                        "(A IN 1..2, B IN 1..2, C) IN ((1, 2), (4, 5))"-"the parentheses have only the columns' names",
+                        "(A IN 1..2, B IN 1..2, C IN 1..9) IN ((1, 2), (4, 5))"-"the parentheses have only the columns' names"]),
            (   format(string(Text), "TABLE t\n  KNOWN ~w\n  UNKNOWN X IN 0..1\n", [S]),
                ir_error(Text, Message),
                assertion(contains(Message, E))
@@ -1398,11 +1454,11 @@ test(values_from_a_file) :-
                     ['t.csv', "K,B\nq,2\np,1\n", "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN FILE(\"~w\")",
                      "(K, A) IN ((p, 3), (q, 4))\n  KNOWN (K, B) IN ((q, 2), (p, 1))"],
                     % a vector, in a line or a column
-                    ['v.csv', "1,,3\n", "(A IN (x, y, z), C) IN FILE(\"~w\")", "(A IN (x, y, z), C) IN (1, _, 3)"],
-                    ['v.csv', "1\n2\n3\n", "(A IN (x, y, z), C) IN FILE(\"~w\")", "(A IN (x, y, z), C) IN (1, 2, 3)"],
+                    ['v.csv', "1,,3\n", "(A, C) IN MAP((x, y, z), FILE(\"~w\"))", "(A, C) IN MAP((x, y, z), (1, _, 3))"],
+                    ['v.csv', "1\n2\n3\n", "(A, C) IN MAP((x, y, z), FILE(\"~w\"))", "(A, C) IN MAP((x, y, z), (1, 2, 3))"],
                     % a matrix, without labels and with them
-                    ['m.csv', "1,2,3\n4,,_\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"],
-                    ['m.csv', ",x,y,z\n1,1,2,3\n2,4,,\n", "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")", "(A IN 1..2, B IN (x, y, z), C) IN ((1, 2, 3), (4, _, _))"]
+                    ['m.csv', "1,2,3\n4,,_\n", "(A, B, C) IN MAP(1..2, (x, y, z), FILE(\"~w\"))", "(A, B, C) IN MAP(1..2, (x, y, z), ((1, 2, 3), (4, _, _)))"],
+                    ['m.csv', ",x,y,z\n1,1,2,3\n2,4,,\n", "(A, B, C) IN MAP(1..2, (x, y, z), FILE(\"~w\"))", "(A, B, C) IN MAP(1..2, (x, y, z), ((1, 2, 3), (4, _, _)))"]
                   ]),
            (   with_file(Name, Content, FromFile, P1, M1),
                with_file(Name, Content, Written, P2, M2),
@@ -1413,7 +1469,7 @@ test(values_from_a_file) :-
 
 test(mistakes_in_a_file_are_named) :-
     T = "(A, B) IN FILE(\"~w\")",
-    M = "(A IN 1..2, B IN (x, y, z), C) IN FILE(\"~w\")",
+    M = "(A, B, C) IN MAP(1..2, (x, y, z), FILE(\"~w\"))",
     forall(member([Name, Content, Columns, E],
                   [ ['t.csv', "A,C\np,5\n", T, "t.csv, line 1: the first line has the names of the columns, and there is no B in it: A, C"],
                     ['t.csv', "A,B,A\np,5,q\n", T, "two columns A"],
@@ -1431,19 +1487,19 @@ test(mistakes_in_a_file_are_named) :-
                     ['t.csv', "A,B,N\np,5,1\nq,5,2\np,5,3\n", T, "t.csv, line 4: the same A, B as in line 2"],
                     ['t.csv', "A,B\np,5\np,6\n", "A IN FILE(\"~w\")", "use DOMAIN(t.Col)"],
                     ['m.csv', "1,2,3\n4,5\n", M, "m.csv, line 2: there are 2 values, and 3 in line 1"],
-                    ['m.csv', "1,2\n3,4\n5,6\n", M, "KNOWN (B IN ..., A IN ..., C)"],
+                    ['m.csv', "1,2\n3,4\n5,6\n", M, "KNOWN (B, A, C) IN MAP(...), with the keys of B first"],
                     ['m.csv', "1,2,3\n", M, "that takes 2 lines of 3 values, or 3 of 4"],
                     ['m.csv', ",x,z,y\n1,1,2,3\n2,4,5,6\n", M, "m.csv, line 1: the label z is where B is y"],
                     ['m.csv', ",x,y,z\n1,1,2,3\n3,4,5,6\n", M, "m.csv, line 3: the label 3 is where A is 2"],
                     ['m.csv', "1,2,3\n4,5,x y\n", M, "m.csv, line 2: a name is one word"],
-                    ['v.csv', "A,C\nx,1\ny,2\n", "(A IN (x, y), C) IN FILE(\"~w\")", "go in one line, or one per line"],
-                    ['v.csv', "1\n2\n3\n", "(A IN (x, y), C) IN FILE(\"~w\")", "there are 3 values of C"],
+                    ['v.csv', "A,C\nx,1\ny,2\n", "(A, C) IN MAP((x, y), FILE(\"~w\"))", "go in one line, or one per line"],
+                    ['v.csv', "1\n2\n3\n", "(A, C) IN MAP((x, y), FILE(\"~w\"))", "there are 3 values of C"],
                     ['t.xlsx', "", T, "Save a spreadsheet's sheet as CSV"],
                     ['t.csv', "", "(A, B) IN FILE(\"no.csv\")", "there is no such file"],
                     ['t.csv', "", "(A, B) IN FILE(t.csv)", "with the file's name in quotes"],
                     ['t.csv', "", "(A, B) FROM FILE(\"~w\")", "values from a file are IN FILE"],
                     ['t.csv', "", "(A, B) IN \"~w\"", "values from a file are IN FILE"],
-                    ['t.csv', "", "(A IN 1..2, B, C) IN FILE(\"~w\")", "a matrix has two columns with their values"],
+                    ['t.csv', "", "(A IN 1..2, B, C) IN FILE(\"~w\")", "the parentheses have only the columns' names"],
                     ['t.csv', "", "A IN (p)\n  UNKNOWN Y IN FILE(\"~w\")", "FILE is for KNOWN columns"]
                   ]),
            (   with_file(Name, Content, Columns, _, Message),
@@ -1460,7 +1516,7 @@ test(mistakes_in_a_file_are_named) :-
 test(data_with_a_name) :-
     forall(member(Columns-Value,
                   [ "(A, B)"-"((p, 5), (q, -7))", "(A, B)"-"((p, 5))", "(A, B)"-"((p, (x, y)), (q, (x)))",
-                    "(A IN 1..2, B IN (x, y), C)"-"((1, 2), (3, _))", "(A IN 1..2, B IN (x), C)"-"((1), (2))" ]),
+                    "(A, B, C)"-"MAP(1..2, (x, y), ((1, 2), (3, _)))", "(A, B, C)"-"MAP(1..2, (x), ((1), (2)))" ]),
            (   format(string(Named), "GLOBAL Data = ~w\nTABLE t\n  KNOWN ~w IN Data\n  UNKNOWN X IN 0..1\n", [Value, Columns]),
                format(string(After), "TABLE t\n  KNOWN ~w IN Data\n  UNKNOWN X IN 0..1\nGLOBAL Data = ~w\n", [Columns, Value]),
                format(string(Written), "TABLE t\n  KNOWN ~w IN ~w\n  UNKNOWN X IN 0..1\n", [Columns, Value]),
@@ -1468,12 +1524,16 @@ test(data_with_a_name) :-
                assertion(Value-P1 == Value-P3), assertion(Value-P2 == Value-P3)
            )),
     forall(member(Name-Content-Columns, ['t.csv'-"B,A\n5,p\n-7,q\n"-"(A, B)", 't.csv'-"A\np\nq\n"-"A",
-                                         'm.csv'-"1,2\n3,\n"-"(A IN 1..2, B IN (x, y), C)"]),
+                                         't.csv'-"A,B\np,5\n"-"(B, A)"]),
            (   format(string(Named), "~w IN Data\nGLOBAL Data = FILE(\"~~w\")\nTABLE u\n  KNOWN Z IN 1..2", [Columns]),
                format(string(Written), "~w IN FILE(\"~~w\")\nTABLE u\n  KNOWN Z IN 1..2", [Columns]),
                with_file(Name, Content, Named, P1, M1), with_file(Name, Content, Written, P2, M2),
                assertion(M1-M2 == none-none), assertion(P1 == P2)
            )),
+    % the lines of a matrix in a file with a name
+    with_file('m.csv', "1,2\n3,\n", "(A, B, C) IN MAP(1..2, (x, y), Data)\nGLOBAL Data = FILE(\"~w\")\nTABLE u\n  KNOWN Z IN 1..2", F1, E1),
+    with_file('m.csv', "1,2\n3,\n", "(A, B, C) IN MAP(1..2, (x, y), FILE(\"~w\"))\nTABLE u\n  KNOWN Z IN 1..2", F2, E2),
+    assertion(E1-E2 == none-none), assertion(F1 == F2),
     % a table or a column may have the same name, and an expression in parentheses is no tuple
     translation("GLOBAL t = ((p, 5))\nGLOBAL v = ((1 + 2) * 3)\nTABLE t\n  KNOWN (v1, t) IN t\n  UNKNOWN X IN 0..v\n\c
                     CONSTRAINT c\n  MUSTBE t[t = 5].X = v\n", _).
@@ -1510,7 +1570,7 @@ test(tuple_join_reports_missing_and_duplicate_keys) :-
     contains(Missing, "same values in both tuple lists"),
     ir_error("TABLE t\n  KNOWN (Key, A) IN ((a, 1), (a, 2))\n\c
               KNOWN (Key, B) IN ((a, 1), (b, 2))\n  UNKNOWN C IN 0..1\n", Duplicate),
-    contains(Duplicate, "occur only once"),
+    contains(Duplicate, "each of its values is once in each list"),
     ir_error("TABLE t\n  KNOWN Key IN (a)\n  KNOWN Key IN (a)\n  UNKNOWN C IN 0..1\n", Repeated),
     contains(Repeated, "declared twice").
 
@@ -1824,6 +1884,26 @@ test(lookup_in_several_tables_names_no_table) :-
           no_single_row_message(Context, Given, N, Message)),
     contains(Message, "vans[Van = Van1] found 2 rows (for Van1)").
 
+% Lists on KNOWN lines of their own, meant to go together: the error shows the tuples to write.
+test(a_lookup_of_combined_lines_says_so) :-
+    forall(member(Known-E, [ "KNOWN Bin IN 0..4\n  KNOWN Size IN (9, 9, 9, 9, 9)"-"KNOWN (Bin, Size) IN ((0, 9), (1, 9), (2, 9), ...)",
+                             "KNOWN Size IN (5, 6)\n  KNOWN Bin IN 0..1"-"KNOWN (Bin, Size) IN ((0, 5), (1, 6)). If the pairs",
+                             "KNOWN Bin IN 0..1\n  KNOWN Size IN (5, 5)\n  KNOWN Fee IN (1, 2)"-"KNOWN (Bin, Size, Fee) IN ((value, value, value), ...)",
+                             "KNOWN Bin IN 0..1\n  KNOWN Size IN (5, 6, 7)"-"found 3 rows (for 0), and a lookup used as one value needs exactly one. The rows differ in Size" ]),
+           (   format(string(Text), "TABLE bins\n  ~w\n  UNKNOWN Used IN 0..1\nCONSTRAINT c\n  FOREACH b IN DOMAIN(bins.Bin)\n  MUSTBE bins[Bin = b].Used = 1\n", [Known]),
+               translation(Text, Prolog),
+               tmp_file_stream(text, File, Stream),
+               write(Stream, Prolog),
+               close(Stream),
+               gensym(combined_lines, Module),
+               load_files(File, [module(Module)]),
+               delete_file(File),
+               catch(( count_plans(Module, _), Message = none ),
+                     error(no_single_row(Context, Given, N), _),
+                     no_single_row_message(Context, Given, N, Message)),
+               assertion(contains(Message, E))
+           )).
+
 test(unknown_column_lists_the_columns) :-
     ir_model("CONSTRAINT r1\n  FOREACH c IN chores\n  MUSTBE c.Date <= 2\n", Text),
     ir_error(Text, Message),
@@ -1880,7 +1960,7 @@ test(errors_show_what_to_write) :-
                   ["FOREACH r IN t\n  MUSTBE pairs[r.A, b].Km <= r.X"-"write pairs[P = r.A, Q = b], not pairs[r.A...] (the KNOWN columns of pairs: P, Q, Km)",
                    "MUSTBE t[A = a, X] = 1"-"write t[A = a].X",
                    "FOREACH r IN t\n  MUSTBE r.X <= pairs[r.A, b, Km]"-"write pairs[P = r.A, Q = b].Km",
-                   "FOREACH r IN t\n  MUSTBE r.Km <= r.X"-"pairs has one: look it up there, pairs[P = ..., Q = ...].Km",
+                   "FOREACH r IN t\n  MUSTBE r.Km <= r.X"-"pairs has one: look it up there, pairs[P = ...].Km",
                    "FOREACH r IN t\n  MUSTBE t[r.A].X = 1"-"write t[A = r.A]",
                    "FOREACH r IN t\n  MUSTBE r.X = sizes[1]"-"sizes is a GLOBAL list, and a list has no positions",
                    "FOREACH r IN t\n  MUSTBE r.X[A = a] = 1"-"r.X is one value, so it can't be looked into with [...]",
@@ -1906,6 +1986,172 @@ test(errors_show_what_to_write) :-
     ir_error("GLOBAL days = 1..7\nTABLE t\n  KNOWN D IN days\n  UNKNOWN X IN 0..1\n", Range),
     contains(Range, "KNOWN Col IN 1..7"),
     \+ contains(Range, "line 3").
+
+% Advice has to work: each mistake, what its message says to write, and the model that follows it, which must have no
+% error. The mistakes are gemma's, from attempts that no repair saved (January 1, 2027).
+advice_model(Part, Text) :-
+    atomic_list_concat(["TABLE shifts\n  KNOWN (Shift, Works) IN ((1, (1, 2)), (2, (2, 3)), (3, (1, 3)))\n  UNKNOWN Used IN 0..1\n\c
+                         TABLE packages\n  KNOWN (Id, Weight) IN ((1, 5), (2, 7), (3, 4))\n  UNKNOWN Truck IN 1..3\n\c
+                         TABLE trucks\n  KNOWN Id IN 1..3\n  KNOWN Fee IN (9)\n\c
+                         TABLE cells\n  KNOWN (Row, Type) IN ((1, W), (2, 2), (3, 1))\n\c
+                         TABLE path\n  KNOWN Step IN 1..3\n  UNKNOWN Row IN 1..3\n\c
+                         TABLE stops\n  KNOWN Pos IN 1..3\n  UNKNOWN City IN (A, B, C)\n\c
+                         TABLE legs\n  KNOWN (From, To, Cost) IN ((A, B, 1), (B, A, 1), (A, C, 2), (C, A, 2), (B, C, 3), (C, B, 3))\n\c
+                         ANSWER packages\n", Part, "\n"], Text).
+
+test(advice_works) :-
+    forall(member(Wrong-Advice-Right,
+      [ "MINIMIZE COUNT(shifts[Works CONTAINS 2, Used = 1])"
+            -"COUNT(2 IN x.Works AND x.Used = 1 FOR x IN shifts)"
+            -"MINIMIZE COUNT(2 IN x.Works AND x.Used = 1 FOR x IN shifts)",
+        "MINIMIZE COUNT(t.Id FOR t IN trucks[COUNT(p[Truck = t.Id]) > 0])"
+            -"COUNT(COUNT(packages[Truck = t.Id]) > 0 FOR t IN trucks)"
+            -"MINIMIZE COUNT(COUNT(packages[Truck = t.Id]) > 0 FOR t IN trucks)",
+        "MINIMIZE COUNT(t IN trucks[COUNT(packages[Truck = t.Id]) > 0, Id > 1])"
+            -"COUNT(COUNT(packages[Truck = t.Id]) > 0 AND t.Id > 1 FOR t IN trucks)"
+            -"MINIMIZE COUNT(COUNT(packages[Truck = t.Id]) > 0 AND t.Id > 1 FOR t IN trucks)",
+        "MINIMIZE COUNT(trucks[COUNT(packages[Truck = t.Id]) > 0])"
+            -"COUNT(condition FOR t IN trucks)"
+            -"MINIMIZE COUNT(COUNT(packages[Truck = t.Id]) > 0 FOR t IN trucks)",
+        "MINIMIZE COUNT(COUNT(p[Truck = t.Id]) > 0 FOR t IN trucks)"
+            -"write packages[...], not p[...]"
+            -"MINIMIZE COUNT(COUNT(packages[Truck = t.Id]) > 0 FOR t IN trucks)",
+        "MINIMIZE SUM(1 FOR b IN 1..3 IF COUNT(packages[Truck = b]) > 0)"
+            -"COUNT(COUNT(packages[Truck = b]) > 0 FOR b IN 1..3)"
+            -"MINIMIZE COUNT(COUNT(packages[Truck = b]) > 0 FOR b IN 1..3)",
+        "MINIMIZE SUM(b * 2 FOR b IN 1..3 WHERE COUNT(packages[Truck = b]) > 0)"
+            -"SUM((IF COUNT(packages[Truck = b]) > 0 THEN b * 2 ELSE 0) FOR b IN 1..3)"
+            -"MINIMIZE SUM((IF COUNT(packages[Truck = b]) > 0 THEN b * 2 ELSE 0) FOR b IN 1..3)",
+        "MINIMIZE COUNT(packages[Truck = t.Id, Weight > 4] FOR t IN trucks[Id > 1])"
+            -"SUM(COUNT(packages[Truck = t.Id, Weight > 4]) FOR t IN trucks[Id > 1])"
+            -"MINIMIZE SUM(COUNT(packages[Truck = t.Id, Weight > 4]) FOR t IN trucks[Id > 1])",
+        "MINIMIZE COUNT(x[Truck = 1] FOR x IN packages[Weight > 4])"
+            -"COUNT(x.Truck = 1 FOR x IN packages[Weight > 4])"
+            -"MINIMIZE COUNT(x.Truck = 1 FOR x IN packages[Weight > 4])",
+        "MINIMIZE COUNT(packages[Truck = 1] AND (Id > 1 OR Weight > 4))"
+            -"COUNT(packages[Truck = 1, (Id > 1 OR Weight > 4)])"
+            -"MINIMIZE COUNT(packages[Truck = 1, (Id > 1 OR Weight > 4)])",
+        "MINIMIZE COUNT(packages[x.Truck = 1])"
+            -"so write Truck, not x.Truck"
+            -"MINIMIZE COUNT(packages[Truck = 1])",
+        "MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t]) > 0) FOR t IN trucks)"
+            -"write one of its values, t.Id or t.Fee"
+            -"MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN trucks)",
+        "MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = 1, Id = t]) > 0) FOR t IN trucks)"
+            -"write Id = t.Id, not Id = t"
+            -"MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = 1, Id = t.Id]) > 0) FOR t IN trucks)",
+        "MINIMIZE SUM(t.Id * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN DOMAIN(trucks.Id))"
+            -"If t is the Id itself, write just t"
+            -"MINIMIZE SUM(t * (COUNT(packages[Truck = t]) > 0) FOR t IN DOMAIN(trucks.Id))",
+        "MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN DOMAIN(trucks.Id))"
+            -"make the loop go over its rows, t IN trucks"
+            -"MINIMIZE SUM(t.Fee * (COUNT(packages[Truck = t.Id]) > 0) FOR t IN trucks)",
+        "MINIMIZE SUM(cells[Row = p.Row].Type FOR p IN path)"
+            -"(IF cells[Row = p.Row].Type = 1 THEN 1 ELSE 0) + (IF cells[Row = p.Row].Type = 2 THEN 2 ELSE 0)"
+            -"MINIMIZE SUM((IF cells[Row = p.Row].Type = 1 THEN 1 ELSE 0) + (IF cells[Row = p.Row].Type = 2 THEN 2 ELSE 0) FOR p IN path)",
+        "MINIMIZE SUM(packages[Id = i].Truck * j FOR i IN 1..3, j IN 1..2)"
+            -"SUM(SUM(... FOR j IN ...) FOR i IN ...)"
+            -"MINIMIZE SUM(SUM(packages[Id = i].Truck * j FOR j IN 1..2) FOR i IN 1..3)",
+        "MINIMIZE SUM(x.Truck FOR x IN packages, FOR y IN trucks[Id = x.Id])"
+            -"leave out the FOR after the comma"
+            -"MINIMIZE SUM(x.Truck FOR x IN packages, y IN trucks[Id = x.Id])",
+        "MINIMIZE MAX(packages[Truck = 1].Weight)"
+            -"MAX((IF x.Col = value THEN x.Value ELSE 0) FOR x IN t)"
+            -"MINIMIZE MAX((IF x.Truck = 1 THEN x.Weight ELSE 0) FOR x IN packages)",
+        "MINIMIZE SUM(x.Weight * x.Truck FOR x IN packages[Id = x.Id])"
+            -"leave the test out"
+            -"MINIMIZE SUM(x.Weight * x.Truck FOR x IN packages)",
+        "MINIMIZE SUM(x.Fee * x.Truck FOR x IN packages)"
+            -"trucks has one: look it up there, trucks[Id = x.Id].Fee"
+            -"MINIMIZE SUM(trucks[Id = x.Id].Fee * x.Truck FOR x IN packages)",
+        "MINIMIZE SUM(trucks[Id = x.Id, Fee = x.Fee].Fee * x.Truck FOR x IN packages)"
+            -"leave Fee = x.Fee out of its brackets"
+            -"MINIMIZE SUM(trucks[Id = x.Id].Fee * x.Truck FOR x IN packages)",
+        "MINIMIZE SUM(p.Row * path[Step + 1].Row FOR p IN path[Step < 3])"
+            -"write path[Step = p.Step + 1]"
+            -"MINIMIZE SUM(p.Row * path[Step = p.Step + 1].Row FOR p IN path[Step < 3])",
+        "MINIMIZE SUM(p.Id.Fee * p.Truck FOR p IN packages)"
+            -"trucks[Id = p.Id].Fee"
+            -"MINIMIZE SUM(trucks[Id = p.Id].Fee * p.Truck FOR p IN packages)",
+        "MINIMIZE SUM((COUNT(packages[Truck = i]) > 0) FOR b IN 1..3)"
+            -"give it a loop, FOR i IN ..."
+            -"MINIMIZE SUM((COUNT(packages[Truck = b]) > 0) FOR b IN 1..3)",
+        "LOCAL h IN stops[Pos = 1]\n  LOCAL n = stops[Pos = 2]\n  MINIMIZE legs[From = h.City, To = n.City].Cost"
+            -"LOCAL h = stops[Pos = 1]"
+            -"LOCAL h = stops[Pos = 1]\n  LOCAL n = stops[Pos = 2]\n  MINIMIZE legs[From = h.City, To = n.City].Cost"
+      ]),
+           (   atom_concat("OBJECTIVE o\n  ", Wrong, W0), advice_model(W0, WrongText), ir_error(WrongText, Message),
+               assertion(contains(Message, Advice)),
+               atom_concat("OBJECTIVE o\n  ", Right, R0), advice_model(R0, RightText), ir_error(RightText, None),
+               assertion(Right-None == Right-none)
+           )),
+    forall(member(Wrong-Advice-Right,
+      [ "MUSTBE packages[Id = 1].Truck = 1 WHENEVER (A, B) NOT IN legs"
+            -"COUNT(legs[From = A, To = B]) = 0"
+            -"MUSTBE packages[Id = 1].Truck = 1 WHENEVER COUNT(legs[From = A, To = B]) = 0",
+        "FOREACH i IN 1..2\n  LOCAL h = stops[Pos = i].City\n  LOCAL n = stops[Pos = i + 1].City\n  MUSTBE legs[From = h, To = n].Cost < 3"
+            -"LOCAL h = stops[Pos = i], and write h.City"
+            -"FOREACH i IN 1..2\n  LOCAL h = stops[Pos = i]\n  LOCAL n = stops[Pos = i + 1]\n  MUSTBE legs[From = h.City, To = n.City].Cost < 3",
+        "MUSTBE packages[Id = (IF 1 = 1 THEN 1 ELSE 2)].Truck] = 1"
+            -"the ] after `Truck` closes nothing"
+            -"MUSTBE packages[Id = 1].Truck = 1"
+      ]),
+           (   atom_concat("CONSTRAINT r\n  ", Wrong, W0), advice_model(W0, WrongText), ir_error(WrongText, Message),
+               assertion(contains(Message, Advice)),
+               atom_concat("CONSTRAINT r\n  ", Right, R0), advice_model(R0, RightText), ir_error(RightText, None),
+               assertion(Right-None == Right-none)
+           )).
+
+test(advice_on_columns_works) :-
+    forall(member(Wrong-Advice-Right,
+      [ "KNOWN A IN 1..3\n  UNKNOWN In IN 0..1"-"In can't be the name of a column"-"KNOWN A IN 1..3\n  UNKNOWN Used IN 0..1",
+        "KNOWN A IN 1..3\n  UNKNOWN IN 0..1"-"write UNKNOWN Name IN 0..1"-"KNOWN A IN 1..3\n  UNKNOWN Name IN 0..1",
+        "KNOWN A IN 1..3\n  UNKNOWN XIN (0, 1)"-"UNKNOWN X IN (...)"-"KNOWN A IN 1..3\n  UNKNOWN X IN (0, 1)",
+        "KNOWN A IN (1..3)\n  UNKNOWN X IN 0..1"-"KNOWN A IN 1..3"-"KNOWN A IN 1..3\n  UNKNOWN X IN 0..1",
+        "KNOWN A IN 1..3\n  UNKNOWN X IN (None, 0..4)"-"UNKNOWN X IN -1..4"-"KNOWN A IN 1..3\n  UNKNOWN X IN -1..4",
+        "KNOWN A IN 1..3\n  UNKNOWN X IN (None, 1, 2)"-"UNKNOWN X IN 0..2"-"KNOWN A IN 1..3\n  UNKNOWN X IN 0..2",
+        "KNOWN A IN 1..3\n  UNKNOWN X IN (None, 1, 5)"-"UNKNOWN X IN (0, 1, 5)"-"KNOWN A IN 1..3\n  UNKNOWN X IN (0, 1, 5)",
+        "KNOWN (A) IN (1, 2)\n  UNKNOWN X IN 0..1"-"KNOWN A IN (value"-"KNOWN A IN (1, 2)\n  UNKNOWN X IN 0..1",
+        "KNOWN (A, B) IN ((1, 1), (1, 2))\n  KNOWN (A, B, C) IN ((1, 1, 5), (1, 2, 6))\n  UNKNOWN X IN 0..1"
+            -"leave out the line KNOWN (A, B)"-"KNOWN (A, B, C) IN ((1, 1, 5), (1, 2, 6))\n  UNKNOWN X IN 0..1",
+        "KNOWN (A, B) IN ((1, 1), (1, 2))\n  KNOWN (A, C) IN ((1, 5))\n  UNKNOWN X IN 0..1"
+            -"KNOWN (A, B, C) IN"-"KNOWN (A, B, C) IN ((1, 1, 5), (1, 2, 5))\n  UNKNOWN X IN 0..1"
+      ]),
+           (   format(string(WrongText), "TABLE t\n  ~w\n", [Wrong]), ir_error(WrongText, Message),
+               assertion(contains(Message, Advice)),
+               format(string(RightText), "TABLE t\n  ~w\n", [Right]), ir_error(RightText, None),
+               assertion(Right-None == Right-none)
+           )).
+
+% A lookup that finds many rows names the columns that its brackets leave out.
+test(many_rows_name_the_untested_columns) :-
+    forall(member(Lookup-Hint, ["plan[Day = 1].On"-"The rows differ in Who, which the brackets don't test: add a test, such as Who = ...",
+                                "plan[Day = 1].On"-"COUNT(plan[..., On = 1]) > 0",
+                                "pay[Who = 1].Fee"-"The rows differ in Kind, Fee"]),
+           (   format(string(Text), "TABLE plan\n  KNOWN Day IN 1..3\n  KNOWN Who IN 1..2\n  UNKNOWN On IN 0..1\n\c
+                                     TABLE pay\n  KNOWN (Who, Kind, Fee) IN ((1, 1, 5), (1, 2, 6), (2, 1, 7))\n\c
+                                     ANSWER plan\nCONSTRAINT r\n  MUSTBE ~w + plan[Day = 2, Who = 1].On >= 1\n", [Lookup]),
+               gensym(many_rows, Module), translation(Text, Prolog),
+               tmp_file_stream(text, File, Stream), write(Stream, Prolog), close(Stream),
+               load_files(File, [module(Module)]), delete_file(File),
+               catch(( count_plans(Module, _), Message = none ),
+                     error(no_single_row(Context, Given, N), _),
+                     no_single_row_message(Context, Given, N, Message)),
+               assertion(contains(Message, Hint))
+           )).
+
+% A GLOBAL given again inside the OBJECTIVE: one error, with the line of the first.
+test(a_global_given_twice_in_a_block) :-
+    ir_error("TABLE t\n  KNOWN A IN 1..3\n  UNKNOWN X IN 0..4\nGLOBAL last = 0\nOBJECTIVE o\n  GLOBAL last = MAX(t.X)\n  MINIMIZE last\n", Message),
+    contains(Message, "GLOBAL last is already given, at line 4"),
+    \+ contains(Message, "give this one another name").
+
+% A lookup in a message is shown as it was written, with its parentheses, and never as t_1.
+test(lookups_are_shown_as_written) :-
+    advice_model("CONSTRAINT r\n  FOREACH p IN 0..2\n  MUSTBE stops[Pos = (p + 1) % 3 + 1].City + 1 = 2\n", Text),
+    ir_error(Text, Message),
+    contains(Message, "stops[Pos = (p + 1) % 3 + 1].City"),
+    \+ contains(Message, "stops_").
 
 % All the errors in one go, without those that only follow from another: bad has no columns, so what
 % uses it isn't checked; "a" keeps its other statements when one is wrong; the same slip is told once.
@@ -2177,7 +2423,7 @@ ir_error(Text, Message) :- plunit_ir:ir_error(Text, Message).
 test(copied_rows) :-
     forall(member(Known-Count-Copies,
                   [ "KNOWN Bin IN 1..5\n  KNOWN Capacity IN (100, 100, 100, 100, 100)"-25-20,
-                    "KNOWN (Bin IN 1..5, Capacity) IN (100, 100, 100, 100, 100)"-5-0,
+                    "KNOWN (Bin, Capacity) IN MAP(1..5, (100, 100, 100, 100, 100))"-5-0,
                     "KNOWN Day IN 1..3\n  KNOWN Shift IN (early, late, late)"-9-3,
                     "KNOWN Weight IN (5, 5, 3)"-3-0,
                     "KNOWN (Size, Price) IN ((5, 1), (5, 1), (3, 1))"-3-1 ]),

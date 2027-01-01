@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 KEYWORDS = """GLOBAL TABLE KNOWN UNKNOWN CONSTRAINT OBJECTIVE ANSWER IN NOT AND OR WHENEVER FOREACH LOCAL MUSTBE MINIMIZE
-MAXIMIZE SUM COUNT MAX MIN ABS FOR DOMAIN ALLDIFFERENT OF ROWS FILE IF THEN ELSE HOLDS SOLVE WITHOUT""".split()
+MAXIMIZE SUM COUNT MAX MIN ABS FOR DOMAIN ALLDIFFERENT OF ROWS FILE MAP IF THEN ELSE HOLDS SOLVE WITHOUT""".split()
 CONNECTIVES = "IN FOR AND OR NOT WHENEVER OF IF THEN ELSE".split()      # not names in any case (ir.pl, mistyped_keyword/3)
 MAX_COLUMNS = 12                                                        # of a list of tuples
 
@@ -75,21 +75,18 @@ eol ::= s comment? "\n" skip
 skip ::= (s "\n"){0,3} (s comment "\n" (s "\n"){0,2}){0,12}
 
 # --- blocks
-global ::= s "GLOBAL" ss name s "=" wc (list | domain | expr | data | file) eol
+global ::= s "GLOBAL" ss name s "=" wc (list | domain | expr | data | file | numbered) eol
 table ::= s "TABLE" ss name eol column+
 column ::= s ("KNOWN" ss known | "UNKNOWN" ss name ss "IN" wd values) eol
-known ::= name ss "IN" wd (values | rows | file) | tuples | names ss "IN" wd (rows | file | name) | matrix | vector
+known ::= name ss "IN" wd (values | rows | file) | tuples | names ss "IN" wd (rows | file | name | numbered)
 values ::= range | list | domain | name
 names ::= "(" w name (w "," w name)+ w ")"
 rows ::= source-rows (w "," w source-rows)*
 source-rows ::= "ROWS" s "(" w argument (w "," w argument)* w ")" ww "OF" ss name tests?
 file ::= "FILE" s "(" s "\"" [^"\\\n]{1,100} "\"" s ")"
-matrix ::= "(" w name ss "IN" ss values w "," w name ss "IN" ss values w "," w name w ")" ss "IN" wd (file | name | data-rows)
-vector ::= "(" w name ss "IN" ss values w "," w name w ")" ss "IN" wd (file | name | list)
-data-rows ::= "(" wc row (wc "," wc row)* wc ")"
+numbered ::= "MAP" s "(" w values w "," wc (values w "," wc)? (file | name | list | data) w ")"
 data ::= "(" wc data-row (wc "," wc data-row)* wc ")"
 data-row ::= "(" w cell (w "," w cell)* w ")"
-row ::= "(" w value (w "," w value)* w ")"
 cell ::= value | "(" w (value (w "," w value)*)? w ")"
 list ::= "(" w value (w "," w value)* w ")"
 value ::= name | "-"? int

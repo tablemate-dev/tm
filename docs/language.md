@@ -93,11 +93,11 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    KNOWN Col IN 1..5` | a known column of numbers |
 | `    KNOWN (C1, C2, ...) IN ((a, 1, x), (b, 2, y), ...)` | known columns whose values go together: one tuple each |
 | `    KNOWN (C1, C2) IN ((a, (x, y)), (b, (y)), ...)` | a cell may hold a list, `(x, y)`: use the column only after `IN`, `s.Name IN r.C2` or `t[Name IN r.C2]` |
-| `    KNOWN (C1 IN (x, y, z), C2) IN (5, 7, 4)` | a vector, for a plain list of numbers in the request: one value of `C2` per value of `C1`, in the same order; the same as the tuples `(x, 5), (y, 7), (z, 4)`; `C1` may also be `1..3`, and the list a `GLOBAL` |
-| `    KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN ((5, 7, 4), (6, 0, _))` | a matrix, for a value of every pair, such as a table of costs: one row of `C3` per value of `C1`, with one value per value of `C2`; the same as the tuples `(1, x, 5), (1, y, 7), ...`; `_` where a pair has none |
-| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, a vector or a matrix's rows, from a CSV file: only when the request names the file; data given in the request is written in the model |
+| `    KNOWN (C1, C2) IN MAP(1..3, (5, 7, 4))` | the tuples `(1, 5), (2, 7), (3, 4)`, for a plain list of numbers in the request: the keys, a range or a list, `MAP((x, y, z), ...)`, then one value, or list of values, for each, in the same order |
+| `    KNOWN (C1, C2, C3) IN MAP(1..2, 1..3, ((5, 7, 4), (6, 0, _)))` | the tuples of a matrix, such as a table of costs, `(1, 1, 5), (1, 2, 7), ...`: the keys of its lines, those of its columns, then the lines; `_` where a pair has none |
+| `    KNOWN (C1, C2) IN FILE("data.csv")` | the tuples, from a CSV file, or in a `MAP` its values, `MAP(1..3, FILE("data.csv"))`: only when the request names the file; data given in the request is written in the model |
 | `    KNOWN Col IN name` | a known column with the values of a `GLOBAL` |
-| `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples; also a matrix's rows, `KNOWN (C1 IN 1..2, C2 IN (x, y, z), C3) IN name` |
+| `    KNOWN (C1, C2) IN name` | known columns whose values go together, from a `GLOBAL` of tuples or a `MAP` |
 | `    KNOWN A IN DOMAIN(t.Col)` and, on a line of its own, `KNOWN B IN DOMAIN(u.Col2)` | a row for every pair of a thing of the table `t` and a thing of the table `u` |
 | `    KNOWN (C1, C2) IN ROWS (a, b) OF t, ROWS (b, a) OF t[...]` | known columns whose tuples come from the rows of a table of data: one expression of its columns per declared column (`b`, `Km * 1000`), by position; the brackets pick rows; duplicate rows count once; `ROWS` takes the rows of one table, never the pairs of two (the line above) |
 | `    UNKNOWN Col IN 0..1` | an integer column the solver determines for every row |
@@ -105,7 +105,7 @@ A model is a sequence of blocks, each starting with its keyword and ending at th
 | `    UNKNOWN Col IN (Van1, Van2, Van3)` | a name the solver determines; compare it with `=`, `<>` or `IN` |
 | `    UNKNOWN Col IN DOMAIN(t.Col2)` | one of the values of a known column of another table (also for `KNOWN`; also `DOMAIN(t[...].Col2)`) |
 | `GLOBAL name = (v1, v2, ...)` | a named group the request talks about (`seniors`), for `IN name`; optional. Also `GLOBAL name = DOMAIN(t[...].Col)`, the values of a known column in the rows a lookup picks (not for a `TABLE`'s own columns) |
-| `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, a matrix's rows, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`. Anywhere else, look the data up in the table |
+| `GLOBAL name = ((a, 1), (b, 2), ...)` | the data of a table, kept apart from it: tuples, `MAP(...)`, or `FILE("data.csv")`; only for `KNOWN (C1, C2) IN name`, or the values of a `MAP`. Anywhere else, look the data up in the table |
 | `GLOBAL name = e` | names a value or an expression for every block: a number (`GLOBAL cap = 35`), or what the solver decides (`GLOBAL hired = COUNT(...)`); each use reads as `e` |
 | `ANSWER t` | the table that holds the plan (`ANSWER t1, t2` for several); its rows are what the solver reports |
 | `CONSTRAINT name` | a requirement, followed by its statements: `CONSTRAINT max_two_shifts` |
@@ -178,8 +178,7 @@ A chosen name can have a value of its own for "nowhere", `UNKNOWN Truck IN (None
 
 - **Several tables**: one per kind of thing. A table may hold data only, with no `UNKNOWN`, as long as another has one.
 - **Chosen values.** A number may come from a range or a list, `UNKNOWN Col IN (1, 3, 5)`. A name is compared with `=`, `<>` and `IN`, never ordered or added.
-- **A vector** takes one value per value of its first column, in order: `KNOWN (Batch IN (Soup, Stew), Litres) IN (6, 5)`. The numbers must be as many as the values of the first column, which say what each is for; a value with `_` has no row. A second list for the same rows is one more line: `KNOWN (Batch IN (Soup, Stew), Weight) IN (3, 2)`.
-- **A matrix** makes the same rows as its tuples, and a pair with `_` has no row. The values of its first two columns may also be a `GLOBAL` or a `DOMAIN(t.Col)`.
+- **`MAP(...)`** gives each key its value, for a list or a matrix whose values have no number or name beside them, and means the same as writing the tuples. With two parts, there is one tuple per key; a value in parentheses is a list in its cell with two columns, `KNOWN (Person, Likes) IN MAP(1..3, ((2, 3), (1), (2)))`, and several columns' values with more, `KNOWN (Worker, Fee, Most) IN MAP(1..3, ((40, 2), (65, 3), (30, 2)))`. With three parts it is a matrix. Each key is written once, there must be as many values, or lines, as keys, and one with `_` has no row. The keys may be a range, a list, a `GLOBAL` or a `DOMAIN(t.Col)`; the values a list, a `GLOBAL` or a `FILE`; and `GLOBAL Costs = MAP(...)` names the whole. A second list for the same rows is one more line, `KNOWN (Worker, Days) IN MAP(1..3, (5, 4, 5))`. Tuples that are complete need no `MAP`: `MAP((1, 40), (2, 65))` reads as the keys 1 and 40 with the values 2 and 65.
 - **Lists in cells.** With one item per column already, an inner tuple is a **list** in its cell (`()` is an empty one, a single value a list of one). A list is used after `IN` or `NOT IN` only: `sites[Site IN a.Sites, Open = 1]`, `p.Car IN p.Likes`, `t[...].Sites`; `DOMAIN(areas.Sites)` is all the values in the lists. Not supported: a loop over a cell (loop over the rows it picks, `FOREACH s IN sites[Site IN a.Sites]`), and the list of a row found through a chosen value.
 - **Nested tuples** are flattened to match the declared columns: `KNOWN (C1, C2, C3) IN (((a, b), 1))`.
 - **Two lists of tuples with one column in common** are joined on it, whatever their order: `KNOWN (Key, A) IN ((a, 1), (b, 2))` and `KNOWN (Key, B) IN ((b, 3), (a, 4))`. Each key must occur exactly once in each list, and both must have the same keys.
@@ -216,10 +215,10 @@ TABLE batches
     UNKNOWN Drawer          IN Drawers
 
 TABLE costs
-    KNOWN (Batch IN (Soup, Stew, Fish), Drawer IN Drawers, Cost) IN Costs
+    KNOWN (Batch, Drawer, Cost) IN MAP((Soup, Stew, Fish), Drawers, Costs)
 ```
 
-Tuples, a matrix's rows and a `FILE` may have a name, and mean the same as written in the table, so the data can change without touching the rest. The `GLOBAL` may come before or after the table. The columns get their names in the table, so the data has none of its own: `Batches[...]` or `FOREACH b IN Batches` is an error, and it is the table that is looked up. Each value stays in the tuple of its thing: there is no way to give the names in one list and their numbers in another, which would depend on their order.
+Tuples, a `MAP`, a matrix's lines and a `FILE` may have a name, and mean the same as written in the table, so the data can change without touching the rest. The `GLOBAL` may come before or after the table. The columns get their names in the table, so the data has none of its own: `Batches[...]` or `FOREACH b IN Batches` is an error, and it is the table that is looked up. Each value stays in the tuple of its thing; when the names are in one list and their numbers in another, a `MAP` puts them together, in order: `KNOWN (Batch, Litres) IN MAP(Names, Amounts)`.
 
 ### Values from a file
 
@@ -228,14 +227,14 @@ TABLE facilities
     KNOWN (ID, FixedCost, Capacity) IN FILE("facilities.csv")
 
 TABLE transport
-    KNOWN (Facility IN 1..10, Zone IN 1..20, Cost) IN FILE("costs.csv")
+    KNOWN (Facility, Zone, Cost) IN MAP(1..10, 1..20, FILE("costs.csv"))
 ```
 
 The file is a CSV or, with the extension `.tsv`, has tabs between its values. A CSV may have semicolons instead of commas, as spreadsheets write it in some countries. Its path is relative to the model's directory. For now files work on the command line only, not in the playground.
 
 - **Tuples**: the first line has the columns' names, and each line after it is a tuple. The columns are found by name, in any order, and others in the file are left out. Two lines with the same values are an error.
-- **A vector**: just its values, all in one line or one per line.
-- **A matrix**: one line per value of the first column and one value per value of the second, and nothing else; or the same with a first line and a first column of labels, which must be the values in the header, in the same order. An empty cell is a pair with no row, as `_`.
+- **The values of a `MAP` with two parts**: just the values, all in one line or one per line.
+- **A matrix, in a `MAP` with three**: one line per value of the first part and one value per value of the second, and nothing else; or the same with a first line and a first column of labels, which must be the keys in the `MAP`, in the same order. An empty cell is a pair with no row, as `_`.
 - Values are as in a model: whole numbers, and names of one word (letters, digits and `_`). Anything else is an error with the file's line.
 
 ## Lookups

@@ -26,10 +26,10 @@ TABLE project
     UNKNOWN J IN 1..consultant_count
 
 TABLE data_fixedcost
-    KNOWN (J IN 1..consultant_count, FixedCosts) IN ConsultantCosts
+    KNOWN (J, FixedCosts) IN MAP(1..consultant_count, ConsultantCosts)
 
 TABLE data_additionalcost
-    KNOWN (I IN 1..project_count, J IN 1..consultant_count, AdditionalCosts) IN ProjectCosts
+    KNOWN (I, J, AdditionalCosts) IN MAP(1..project_count, 1..consultant_count, ProjectCosts)
 
 ANSWER project
 

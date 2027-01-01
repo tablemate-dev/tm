@@ -26,7 +26,7 @@
           "captures": { "1": { "name": "invalid.illegal.keyword-case.tablemate" } } },
         { "match": "\\b(?!(?:IN|FOR|AND|OR|NOT|WHENEVER|OF|IF|THEN|ELSE)\\b)(?i:in|for|and|or|not|whenever|of|if|then|else)\\b",
           "name": "invalid.illegal.keyword-case.tablemate" },
-        { "match": "\\b(?!(?:SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT|FILE)\\b)(?i:sum|count|max|min|abs|domain|alldifferent|file)\\s*(?=\\()",
+        { "match": "\\b(?!(?:SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT|FILE|MAP)\\b)(?i:sum|count|max|min|abs|domain|alldifferent|file|map)\\s*(?=\\()",
           "name": "invalid.illegal.keyword-case.tablemate" }
       ]
     },
@@ -66,7 +66,7 @@
     },
     "aggregates": {
       "patterns": [
-        { "match": "\\b(SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT|FILE)\\s*(?=\\()", "name": "support.function.aggregate.tablemate" }
+        { "match": "\\b(SUM|COUNT|MAX|MIN|ABS|DOMAIN|ALLDIFFERENT|FILE|MAP)\\s*(?=\\()", "name": "support.function.aggregate.tablemate" }
       ]
     },
     "connectives": {

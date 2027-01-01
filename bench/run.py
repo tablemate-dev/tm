@@ -6,11 +6,14 @@
     python -m bench.run --solver minizinc ...             the models solved by HiGHS, not CLP(FD)
     python -m bench.run --language minizinc ...           the LLM writes MiniZinc instead: the rival
     python -m bench.run --task full --grammar ...         the replies follow tablemate's grammar (bench/grammar.py)
+    python -m bench.run --task full --tables-first --rounds 5 ...    the tables in a message of their own, then up to 5 models
     python -m bench.run --report bench/results/RUN        the summary table of a run
 
 The protocol: gemma4:12b through Ollama, thinking off; a prompt with the language (the same text
 for every domain), a worked example of the same domain where there is one, and the request;
-errors that stop the model from running are fed back, up to 3 replies in all. The request is
+errors that stop the model from running are fed back, up to 3 models in all (--rounds). With
+--tables-first the LLM decides the tables (in MiniZinc, the data and the variables) in a message before
+the first model; that reply isn't one of the --rounds, but the results' "rounds" count it. The request is
 read as prose: the model names its constraints as it likes, and is judged by its
 plan and answer only (judge.py, plan_only), or for the collections' problems by its optimal
 value. In MiniZinc, only the collections' problems can be judged, and the prompt has a guide to it
@@ -58,6 +61,30 @@ MZN_TASK = ("Write its data (keep the names the request uses for things), its de
             "request has one.")
 REPLY = " Reply with only the model, in one ``` code block."
 
+# The two steps of --tables-first, by language: what takes the place of the task in the first message, and the
+# message after its reply. The playground has tablemate's too (web/static/tables-first.mjs).
+TABLES_FIRST = {
+    "tablemate": ("""Don't write the model yet: decide its tables first.
+
+1. What do the requirements compare, count or add up? Those things are the rows.
+2. Give two ways round for the main table, each as a sentence: "one row for each ..., which chooses its ...". For each, write how the hardest requirement would read.
+3. Choose the one where the requirements read most simply.
+
+Then write only the TABLE blocks you chose, with all the data of the request, in one ``` code block.""",
+                  "Now write the whole model with these tables (correct them if a requirement can't be written with them): the TABLE blocks, "
+                  f"{LABELS}, any GLOBAL you need, and its OBJECTIVE, named after the goal, if the request has one." + REPLY),
+    "minizinc": ("""Don't write the model yet: decide its data and decision variables first.
+
+1. What do the requirements compare, count or add up? Those things are the index sets of the arrays.
+2. Give two ways round for the main decision, each as a sentence: "one variable for each ..., which is its ...". For each, write how the hardest requirement would read.
+3. Choose the one where the requirements read most simply.
+
+Then write only the data and the decision variables you chose, with all the data of the request, in one ``` code block.""",
+                 "Now write the whole model with this data and these variables (correct them if a requirement can't be written with them): "
+                 "its data, its decision variables, a constraint for each of its requirements, with the requirement in a comment, in the "
+                 "request's words, and its solve item, with the goal if the request has one." + REPLY),
+}
+
 
 # --- references, tables and prompts -------------------------------------------------------
 
@@ -91,7 +118,12 @@ def split_reference(problem):
     return "\n".join(data + [""] * bool(data) + table), "\n".join(before + lines[end:]).strip()
 
 
-def prompt(problem, task, language="tablemate"):
+def prompt(problem, task, language="tablemate", tables_first=False):
+    if tables_first:
+        assert task == "full", "with the constraints task the table is given"
+        whole, tail = prompt(problem, task, language), (MZN_TASK if language == "minizinc" else TASKS[task]) + REPLY
+        assert whole.endswith(tail)
+        return whole.removesuffix(tail) + TABLES_FIRST[language][0]
     if isinstance(problem, G.AnswerProblem):
         assert task == "full", "the collections' problems have the full task only"
         return "\n\n".join([guide(language), "--- Request ---\n" + problem.text(),
@@ -168,17 +200,25 @@ def feedback(problem, exported):
 _SCORES = ("answer_ok", "plan_ok", "optimal", "objective_ok", "unjudgeable")
 
 
-def attempt(client, problem, task, rounds, solver="clpfd", language="tablemate", keep=None):
-    messages = [{"role": "user", "content": prompt(problem, task, language)}]
+def attempt(client, problem, task, rounds, solver="clpfd", language="tablemate", keep=None, tables_first=False):
+    messages = [{"role": "user", "content": prompt(problem, task, language, tables_first)}]
     usage = {"prompt_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0}
     first, final = None, None
     start = time.time()
-    for round_ in range(rounds):
+
+    def ask():
         reply = client.chat(messages)
         for k in ("prompt_tokens", "output_tokens"):
             usage[k] += reply[k]
         usage["llm_seconds"] += reply["seconds"]
         messages.append({"role": "assistant", "content": reply["content"]})
+        return reply
+
+    if tables_first:
+        ask()
+        messages.append({"role": "user", "content": TABLES_FIRST[language][1]})
+    for round_ in range(rounds):
+        reply = ask()
         code = code_block(reply["content"])
         if code is None:
             message = "I found no code block in your reply. Reply with only the model, in one ``` code block."
@@ -243,17 +283,17 @@ def read_results(out):
 
 
 def run(models, task, domains, ids, trials, rounds, out, think=False, log=print, split=None, solver="clpfd",
-        language="tablemate", keep=False, grammar=False):
+        language="tablemate", keep=False, grammar=False, tables_first=False, collections=False, first_trial=1):
     out.mkdir(parents=True, exist_ok=True)
     problems = [p for d in domains for p in G.load_all(d, ids)]
     if split:
         problems = [p for p in problems if split_of(p.domain, p.id) == split]
     if task == "constraints":                       # it gives the reference's table: collections' problems have none
         problems = [p for p in problems if not isinstance(p, G.AnswerProblem)]
-    if language == "minizinc":                         # judged by the optimal value only
+    if collections or language == "minizinc":          # judged by the optimal value only
         problems = [p for p in problems if isinstance(p, G.AnswerProblem)]
     config = (f"models {' '.join(models)}; language {language}; task {task}; domains {' '.join(domains)}; problems {' '.join(ids or ['all'])}; "
-              f"split {split or 'both'}; trials {trials}; rounds {rounds}; solver {solver}; grammar {'on' if grammar else 'off'}; thinking {'on' if think else 'off'}; "
+              f"split {split or 'both'}; trials {trials} from {first_trial}; tables first {'on' if tables_first else 'off'}; rounds {rounds}; solver {solver}; grammar {'on' if grammar else 'off'}; thinking {'on' if think else 'off'}; "
               f"started {datetime.now().isoformat(timespec='seconds')}")
     (out / "config.txt").write_text(config + "\n")
     results = out / "results.csv"
@@ -267,7 +307,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
     for model in models:
         if model != "reference":
             LLM.Ollama(model, think=think).warm_up()
-        for trial in range(1, trials + 1):
+        for trial in range(first_trial, first_trial + trials):
             for p in referenced if model == "reference" else problems:
                 if model == "reference":
                     client = LLM.Scripted(lambda messages, p=p: reference_reply(p, task, language), model="reference")
@@ -275,7 +315,7 @@ def run(models, task, domains, ids, trials, rounds, out, think=False, log=print,
                     client = LLM.Ollama(model, seed=trial, think=think, grammar=rules)
                 kept = keep and split_of(p.domain, p.id) == "dev"
                 record = attempt(client, p, task, rounds, solver, language,
-                                 out / "replies" / f"{model.replace(':', '-').replace('/', '-')}-{p.domain}-{p.id}-{trial}.md" if kept else None)
+                                 out / "replies" / f"{model.replace(':', '-').replace('/', '-')}-{p.domain}-{p.id}-{trial}.md" if kept else None, tables_first)
                 record = {"model": model, "task": task, "domain": p.domain, "problem": p.id, "trial": trial, **record}
                 with results.open("a", newline="") as f:
                     csv.writer(f).writerow([_cell(record.get(k)) for k in FIELDS])
@@ -324,7 +364,11 @@ def main(argv=None):
     ap.add_argument("--problems", nargs="+")
     ap.add_argument("--split", choices=["dev", "heldout"], help="only the problems of this half (bench/split.json)")
     ap.add_argument("--trials", type=int, default=1)
-    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--first-trial", type=int, default=1, help="the first trial's number, which is its seed")
+    ap.add_argument("--rounds", type=int, default=3, help="the most models the LLM may send, the first one included")
+    ap.add_argument("--tables-first", action="store_true",
+                    help="the LLM decides the tables in a message before the first model (not counted in --rounds); for the full task")
+    ap.add_argument("--collections", action="store_true", help="only the collections' problems, the ones that MiniZinc's runs have")
     ap.add_argument("--think", choices=["on", "off"], default="off")
     ap.add_argument("--solver", choices=J.SOLVERS,
                     help="what answers the models: CLP(FD), the default, or HiGHS through MiniZinc, the only one for --language minizinc")
@@ -342,11 +386,14 @@ def main(argv=None):
     solver = args.solver or ("minizinc" if args.language == "minizinc" else "clpfd")
     if args.grammar and (args.language != "tablemate" or task != "full"):
         ap.error("--grammar is for whole models in tablemate: --task full")
+    if args.tables_first and task != "full":
+        ap.error("--tables-first is for whole models: --task full")
     if J.missing(solver):
         ap.error(J.missing(solver))
     out = args.out or RESULTS / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     run(args.models, task, args.domains, args.problems, args.trials, args.rounds, out, think=args.think == "on",
-        split=args.split, solver=solver, language=args.language, keep=args.keep, grammar=args.grammar)
+        split=args.split, solver=solver, language=args.language, keep=args.keep, grammar=args.grammar,
+        tables_first=args.tables_first, collections=args.collections, first_trial=args.first_trial)
     print(f"results in {out}")
     return 0
 

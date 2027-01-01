@@ -190,7 +190,14 @@ export function llmMessages(thread, language) {
         out.push({ role: "user", content: feedback + request + model + error + run + (STEPS[m.step]?.told ?? m.content) + (m.deciding ? `\n\n${DECIDING}` : "") });
         feedback = "";
     }
+    if (out.some((m) => m.role === "user" && /\bMAP\s*\(/.test(m.content))) out[0].content += `\n\n${MAPS}`;
     return out;
 }
+
+// The guide teaches tuples only, as MAP confuses a small LLM (bench/experiments/2026-12-label-pilot): it is told what
+// MAP means when the user's model has one.
+export const MAPS = "The user's model has a MAP, a short way to write tuples: KNOWN (Worker, Fee) IN MAP(1..3, (40, 65, 30)) is " +
+    "KNOWN (Worker, Fee) IN ((1, 40), (2, 65), (3, 30)), and KNOWN (Job, Worker, Cost) IN MAP(1..2, 1..3, ((7, 4, 9), (3, 6, 2))) has a tuple " +
+    "for each job and worker, ((1, 1, 7), (1, 2, 4), ...). Leave the user's as they are; in what you write, use tuples.";
 
 const quote = (text) => text.split("\n").map((l) => `> ${l}`).join("\n");

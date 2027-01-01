@@ -4559,14 +4559,74 @@ fixed_part(Goal, part(E, F, Source), Tree0, Ctx) :-
     nb_setval(ir_fixed_parts, Parts1).
 fixed_part(_, _, _, _).
 
-statements([], _, _, _, []).
-statements([node(N, Statement, Children)|Nodes], Ctx, Rows, Env, Goals) :-
+statements(Nodes, Ctx, Rows, Env, Goals) :-
+    statements_(Nodes, Ctx, Rows, Env, Goals0),
+    excused_lookups(Goals0, Env, Goals).
+
+statements_([], _, _, _, []).
+statements_([node(N, Statement, Children)|Nodes], Ctx, Rows, Env, Goals) :-
     statement(Statement, N, Children, Ctx, Rows, Env, Env1, Goals, Goals1),
     (   Statement = optimize(_, _), Nodes \== []
     ->  error(N, "MINIMIZE or MAXIMIZE must be the last statement", [])
     ;   true
     ),
-    statements(Nodes, Ctx, Rows, Env1, Goals1).
+    statements_(Nodes, Ctx, Rows, Env1, Goals1).
+
+% excused_lookups(+Goals0, +Env, -Goals): MUSTBE t[Pos = p + 1].V >= 2 WHENEVER p < 3 asks nothing when
+% p is 3, so the row isn't looked up then. Such a MUSTBE is '$excused'(Test, Goals) (excused/7), and
+% the goals of a lookup (and of the LOCALs computed from it) that only such MUSTBEs use are done
+% inside them: (Test -> true ; Goals). A lookup with any other use stays where it is.
+excused_lookups(Goals0, Env, Goals) :-
+    (   memberchk('$excused'(_, _), Goals0)
+    ->  term_variables(Env, Known),
+        lookup_goals(Goals0, Known, [], Tagged),
+        foldr_lookups(Tagged, Goals1),
+        maplist(excused_goal, Goals1, Goals)
+    ;   Goals = Goals0
+    ).
+
+% Tagged: row(Goal, New) for a goal that gives the new variables New from a lookup, else goal(Goal).
+lookup_goals([], _, _, []).
+lookup_goals([G|Gs], Known, FromRows, [Tag|Tags]) :-
+    term_variables(G, Vs),
+    exclude(among(Known), Vs, New),
+    (   New = [_|_], G \= '$excused'(_, _), G \= for_each(_, _, _),
+        ( looks_up(G) ; member(V, Vs), among(FromRows, V) )
+    ->  Tag = row(G, New), append(New, FromRows, FromRows1)
+    ;   Tag = goal(G), FromRows1 = FromRows
+    ),
+    append(New, Known, Known1),
+    lookup_goals(Gs, Known1, FromRows1, Tags).
+
+looks_up('$lookup'(_, _, _)) :- !.
+looks_up(G) :- functor(G, F, _), memberchk(F, [find_one, lookup_row, chosen_row]).
+
+among(Vs, V) :- member(W, Vs), W == V, !.
+
+foldr_lookups([], []).
+foldr_lookups([Tag|Tags], Goals) :-
+    foldr_lookups(Tags, Goals1),
+    (   Tag = row(G, New)
+    ->  (   partition(uses(New), Goals1, Users, _), Users = [_|_],
+            forall(member(U, Users), ( U = '$excused'(Test, _), \+ uses(New, Test) ))
+        ->  maplist(with_lookup(G, New), Goals1, Goals)
+        ;   Goals = [G|Goals1]
+        )
+    ;   Tag = goal(G), Goals = [G|Goals1]
+    ).
+
+uses(Vs, Goal) :- term_variables(Goal, Ws), member(W, Ws), among(Vs, W), !.
+
+with_lookup(G, New, Goal0, Goal) :-
+    ( uses(New, Goal0) -> Goal0 = '$excused'(Test, Gs), Goal = '$excused'(Test, [G|Gs]) ; Goal = Goal0 ).
+
+excused_goal(Goal0, Goal) :-
+    (   Goal0 = '$excused'(Test, Goals)
+    ->  conjunction(Goals, Body),
+        ( b_getval(ir_reify, true) -> Settled = holds_when(1 #= 1) ; Settled = true ),
+        Goal = ( Test -> Settled ; Body )
+    ;   Goal = Goal0
+    ).
 
 % combined_lines(+Alias, +Table, +Where, +Ctx, -Why): the lookup tests one KNOWN line of the table, and the
 % others have as many values, so each of its values has many rows: probably lists that were meant to go
@@ -4654,20 +4714,25 @@ statement(findone(Alias, Table, Where, Shown), N, Children, Ctx, Rows, Env, Env1
         conjunction_of(OwnCs, OwnWhere),
         % CPre computes known values only (a loop's name as its number): not the row's
         constraint(OwnWhere, N, Ctx, Rows, [Binding0|Env], CPre, Condition),
-        chosen_row(N, Alias, Table, Ctx, Row, Rows, Test, Condition, Context, Binding, Lookup),
-        Env1 = [looked_up(Alias), Binding|Env],
-        append([Pre, CPre, Lookup], Goals0),
+        ( declared(OwnCs, Alias, Table, Ctx, Condition, Value, Domain) -> Context1 = values(Value, Domain, Context) ; Context1 = Context ),
+        chosen_row(N, Alias, Table, Ctx, Row, Rows, Test, Condition, Context1, Binding, [Find, Lookup]),
+        founds(Where, Env, WhereFounds),
+        b_getval(ir_lookups, Id0),
+        Id is Id0 + 1,
+        b_setval(ir_lookups, Id),
+        Env1 = [row_of(Alias), founds(Alias, [found(Id, Found, unknown, Shown)|WhereFounds]), looked_up(Alias), Binding|Env],
+        append([Pre, CPre, [Find, '$lookup'(Id, Found, Lookup)]], Goals0),
         append(Goals0, Tail, Goals)
     ;   KeyCs == []
     ->  where(Where, N, Binding0, Ctx, Env, Pre, Test),
         Find = find_one(Row, Rows, Row, Test, Context),
-        Env1 = [Binding0|Env],
+        Env1 = [row_of(Alias), Binding0|Env],
         append(Pre, [Find|Tail], Goals)
     ;   conjunction_of(GivenCs, GivenWhere),
         where(GivenWhere, N, Binding0, Ctx, Env, Pre, Test),
         lookup(KeyCs, N, Alias, Table, Ctx, Env, Row, Rows, Test, Context, Binding, Lookup0),
         maybe_missing(KeyCs, GivenCs, Alias, Table, Shown, Ctx, Env, Lookup0, Lookup, Founds),
-        Env1 = [founds(Alias, Founds), looked_up(Alias), Binding|Env],
+        Env1 = [row_of(Alias), founds(Alias, Founds), looked_up(Alias), Binding|Env],
         append(Pre, Lookup, Goals0),
         append(Goals0, Tail, Goals)
     ).
@@ -4694,19 +4759,18 @@ statement(mustbe(Condition), N, Children, Ctx, Rows, Env, Env, Goals, Tail) :-
     ;   error(N, "this MUSTBE tests only KNOWN values, so there is nothing to choose: to pick rows, put the \c
                   test in the brackets of FOREACH", [])
     ),
-    (   Condition = alldifferent(_, _, _, _), \+ b_getval(ir_reify, true)
-    ->  different_values(Condition, N, Ctx, Rows, Env, Pre, Values),
-        Constraint = all_distinct(Values)
-    ;   ( b_getval(ir_reify, true) -> Strict = false ; Strict = true ),
-        strictly(Strict, constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0)),
-        (   b_getval(ir_reify, true) -> Constraint = holds_when(Constraint0) ; Constraint = Constraint0 )
+    (   excused(Condition, N, Ctx, Env, Test, Rest)
+    ->  required(Rest, N, Ctx, Rows, Env, Goals0),
+        Goals = ['$excused'(Test, Goals0)|Tail]
+    ;   required(Condition, N, Ctx, Rows, Env, Goals0),
+        append(Goals0, Tail, Goals)
     ),
     conjuncts(Condition, Conjuncts),
-    forall(member(C, Conjuncts), not_fixed(C, N, Ctx, Env)),
-    append(Pre, [Constraint|Tail], Goals).
+    forall(member(C, Conjuncts), not_fixed(C, N, Ctx, Env)).
 % LOCAL names a value for the statements after it: chosen (a SUM) or given (d.Day + 1).
-statement(let(Name, E), N, Children, Ctx, Rows, Env, [founds(Name, Founds), loop(Name, Var, Kind)|Env1], Goals, Tail) :-
+statement(let(Name, E), N, Children, Ctx, Rows, Env, [founds(Name, Founds), loop(Name, Var, Kind)|Env2], Goals, Tail) :-
     founds(E, Env, Founds0),
+    ( uses_a_row(E, Env) -> Env2 = [row_of(Name)|Env1] ; Env2 = Env1 ),
     no_children(Children, N, 'LOCAL'),
     (   ( memberchk(loop(Name, _, _), Env) ; memberchk(alias(Name, _, _, _), Env) )
     ->  error(N, "~w is already a name here: LOCAL needs a new one", [Name])
@@ -4766,6 +4830,54 @@ statement(seen(Alias, Where), N, _, Ctx, Rows, Env, Env, Goals, Tail) :-
 term_of(within(Nodes, E), within(Nodes, T)) :- !, term_of(E, T).
 term_of(op(Op, A, B), T) :- memberchk(Op, [+, -]), !, ( term_of(A, T) ; term_of(B, T) ).
 term_of(E, E).
+
+% required(+Condition, ..., -Goals): the goals that require a MUSTBE's condition.
+required(Condition, N, Ctx, Rows, Env, Goals) :-
+    (   Condition = alldifferent(_, _, _, _), \+ b_getval(ir_reify, true)
+    ->  different_values(Condition, N, Ctx, Rows, Env, Pre, Values),
+        Constraint = all_distinct(Values)
+    ;   ( b_getval(ir_reify, true) -> Strict = false ; Strict = true ),
+        strictly(Strict, constraint(Condition, N, Ctx, Rows, Env, Pre, Constraint0)),
+        (   b_getval(ir_reify, true) -> Constraint = holds_when(Constraint0) ; Constraint = Constraint0 )
+    ),
+    append(Pre, [Constraint], Goals).
+
+% excused(+Condition, ..., -Test, -Rest): Condition, which uses a row looked up, holds when Test does, a
+% test on known values, and is Rest otherwise: p < 3 in a WHENEVER p < 3, or p = 3 in p = 3 OR a.
+excused(Condition, N, Ctx, Env, Test, Rest) :-
+    memberchk(row_of(_), Env),
+    alternatives(Condition, As),
+    As = [_, _|_],
+    partition(on_the_solver(N, Ctx, Env), As, Chosen, Known),
+    either(Known, Either),
+    either(Chosen, Rest),
+    uses_a_row(Rest, Env),
+    !,
+    test(Either, N, Ctx, Env, Test).
+
+on_the_solver(N, Ctx, Env, C) :- mentions_chosen(C, N, Ctx, Env).
+
+either([C], C) :- !.
+either([C|Cs], or(C, E)) :- either(Cs, E).
+
+% The alternatives of a condition: it holds when one of them does.
+alternatives(or(A, B), As) :- !,
+    alternatives(A, As1), alternatives(B, As2), append(As1, As2, As).
+alternatives(not(not(A)), As) :- !,
+    alternatives(A, As).
+alternatives(not(and(A, B)), As) :- !,
+    alternatives(or(not(A), not(B)), As).
+alternatives(compare('<=', truth(A), truth(B)), As) :- !,           % a <= b: b whenever a
+    alternatives(or(not(A), B), As).
+alternatives(A, [A]).
+
+% Whether a term uses a row that was looked up, or a LOCAL computed from one.
+uses_a_row(Term, Env) :-
+    sub_term(S, Term),
+    ( S = column(Name, _) ; S = name(Name) ),
+    atom(Name),
+    memberchk(row_of(Name), Env),
+    !.
 
 % A lookup t[Key = e], with e chosen: the row whose given Key is e's value, as the solver
 % chooses it (CLP(FD)'s element/3, in the library's lookup_row/6). The row's other columns are
@@ -4972,8 +5084,21 @@ own_choice_only(N, Alias, Ctx, Env, Shown, C) :-
     ;   true
     ).
 
+% declared(+OwnCs, ..., +Condition, -Value, -Domain): the one test is Pos = Value, with Value computed from
+% known numbers, and Domain are the numbers declared for Pos: there is never a row for another.
+declared([C], Alias, Table, Ctx, Condition, Value, Domain) :-
+    pattern_equality(C, Alias, Column, E),
+    E \= int(_),
+    table_columns(Table, Ctx, Columns),
+    memberchk(col(Column, chosen, Domain0), Columns),
+    (   Domain0 = range(L, H), integer(L), integer(H) -> Domain = L-H
+    ;   Domain0 = values(Domain), is_list(Domain), maplist(integer, Domain)
+    ),
+    nonvar(Condition), Condition = (A #= B),
+    ( C = compare(_, column(Alias, Column), _) -> Value = B ; Value = A ).
+
 % The one row, among those the known tests pick, whose own chosen values pass Condition: its
-% cells follow the solver's choice (chosen_row/6 in the library); its names are numbered.
+% cells follow the solver's choice (chosen_row/6 in the library, or /7 if it may be missing); its names are numbered.
 chosen_row(N, Alias, Table, Ctx, Row, Rows, Test, Condition, Context, alias(Alias, N, Table, Map),
            [Find, chosen_row(Matching, Row, Condition, Context, NameCols, Found)]) :-
     Ctx = ctx(Tables, _),

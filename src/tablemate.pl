@@ -50,6 +50,7 @@
         lookup_row/5,
         lookup_row/6,
         chosen_row/6,
+        chosen_row/7,
         item_terms/3,
         all_different_when/2,
         in_list/4,
@@ -655,19 +656,48 @@ found_cells(Matching, Keys, NameCols, I, Row) :-
     maplist(lookup_cell(Matching, Positions, NameCols, I), Js, Row).
 
 %!  chosen_row(+Matching, +Template, +Condition, +Context, +NameCols, -Row) is det.
+%!  chosen_row(+Matching, +Template, +Condition, +Context, +NameCols, -Row, -Found) is det.
 %
 %   The one row of Matching whose chosen values meet Condition, a constraint on Template's
 %   variables (stops[shop = Butcher]): exactly one of them must, and Row's cells follow which
-%   (element/3 on the row's number). Throws no_single_row/3 when Matching is empty.
-chosen_row(Matching, Template, Condition, Context0, NameCols, Row) :-
-    (   Context0 = Context-_ -> true ; Context = Context0 ),
-    (   Matching == []
-    ->  throw(error(no_single_row(Context, [], 0), _))
-    ;   true
-    ),
-    maplist(meets(Template-Condition), Matching, Bs),
+%   (element/3 on the row's number). Throws no_single_row/3 when Matching is empty, and when
+%   Context is values(Value, Domain, Context1) and Value isn't in Domain, the numbers that the
+%   column can have (Low-High or a list): no choice gives such a row.
+%
+%   With Found, no row may meet it: Found is 1 when one does, else 0, and Row is then the first row
+%   of Matching, as in lookup_row/6.
+chosen_row(Matching, Template, Condition, Context, NameCols, Row) :-
+    chosen_rows(Matching, Template, Condition, Context, Bs),
     sum(Bs, #=, 1),
     element(I, Bs, 1),
+    chosen_cells(Matching, NameCols, I, Row).
+
+chosen_row(Matching, Template, Condition, Context, NameCols, Row, Found) :-
+    chosen_rows(Matching, Template, Condition, Context, Bs),
+    Found in 0..1,
+    sum(Bs, #=, Found),
+    Missing #= 1 - Found,
+    append(Bs, [Missing], Bs1),
+    element(I, Bs1, 1),
+    Matching = [First|_],
+    append(Matching, [First], Matching1),
+    chosen_cells(Matching1, NameCols, I, Row).
+
+chosen_rows(Matching, Template, Condition, Context0, Bs) :-
+    ( Context0 = values(Value0, Domain, Context1) -> true ; Context1 = Context0, Domain = any ),
+    ( Context1 = Context-_ -> true ; Context = Context1 ),
+    (   Matching == []
+    ->  throw(error(no_single_row(Context, [], 0), _))
+    ;   Domain \== any, Value is Value0, \+ declared_number(Domain, Value)
+    ->  throw(error(no_single_row(Context, [Value], 0), _))
+    ;   true
+    ),
+    maplist(meets(Template-Condition), Matching, Bs).
+
+declared_number(L-H, V) :- !, V >= L, V =< H.
+declared_number(Vs, V) :- memberchk(V, Vs).
+
+chosen_cells(Matching, NameCols, I, Row) :-
     length(Row, Width),
     numlist(1, Width, Js),
     maplist(lookup_cell(Matching, [], NameCols, I), Js, Row).

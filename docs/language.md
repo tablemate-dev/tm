@@ -292,7 +292,16 @@ MUSTBE truck.Hired = 1 OR COUNT(parcels[Truck = truck.Truck]) = 0
 
 `trucks[Truck = p.Truck]` finds the row the parcel's chosen truck points to: the row's numbers (`Size`) and choices (`Hired`) follow the solver's choice. Its names other than the key can't be used, since they aren't known before the solver chooses. The keys must be different within the rows the rest of the lookup picks. Several keys find a row by a combination: `legs[From = a.Shop, To = b.Shop].Km`, the distance between two chosen stops.
 
-**Lookups with no row.** If the chosen value has no row (`p.Truck` can be `None`, and `trucks` has no `None`), a test on the row fails, and only that test: `MUSTBE trucks[Truck = p.Truck].Size >= p.Kg WHENEVER p.Truck <> None` leaves a parcel with no truck alone, while the same `MUSTBE` without its `WHENEVER` rules `None` out. `NOT` of such a test holds. In a sum, a `MAX` or `MIN`, or an objective, a missing row has no number, and a value with no row is an error: give the table a row for it (`(None, 0)`), or sum over the others, `SUM(trucks[Truck = p.Truck].Cost FOR p IN parcels[Truck <> None])`. With several keys, a combination with no row (`legs` from a shop to itself) is ruled out there instead.
+**Lookups with no row.** If the chosen value has no row (`p.Truck` can be `None`, and `trucks` has no `None`), a test on the row fails, and only that test: `MUSTBE trucks[Truck = p.Truck].Size >= p.Kg WHENEVER p.Truck <> None` leaves a parcel with no truck alone, while the same `MUSTBE` without its `WHENEVER` rules `None` out. `NOT` of such a test holds. In a sum, a `MAX` or `MIN`, or an objective, a missing row has no number, and a value with no row is an error: give the table a row for it (`(None, 0)`), or sum over the others, `SUM(trucks[Truck = p.Truck].Cost FOR p IN parcels[Truck <> None])`. With several keys, a combination with no row (`legs` from a shop to itself) is ruled out there instead. The same goes for a row found by its own chosen value, `stops[Shop = Butcher]` when nobody has to go to the butcher's.
+
+When known values settle a requirement, its rows aren't looked up at all. After the last place there is no other, and this asks nothing of it:
+
+```
+FOREACH p IN 1..5
+MUSTBE jobs[Pos = p + 1].Start >= jobs[Pos = p].Start + 2 WHENEVER p < 5
+```
+
+`MUSTBE p = 5 OR ...` says the same, and the row may have a name, `LOCAL next = jobs[Pos = p + 1]`. Without such a condition a row that can never be there is an error, "found no row for 6".
 
 **Each, or all together.** "A parcel fits in its truck" is about each parcel, `FOREACH p IN parcels MUSTBE p.Kg <= trucks[Truck = p.Truck].Size`; "a truck carries no more than its size" is about all its parcels together:
 

@@ -1760,6 +1760,60 @@ test(a_lookup_with_no_row_fails_its_own_test_only) :-
     none_car_plans("  FOREACH x IN people\n  LOCAL c = cars[Car = x.Car]\n\c
                     \x20 MUSTBE c.Seats >= 1\n  MUSTBE c.Seats = 2 WHENEVER x.Car <> None\n", 1).
 
+% Three jobs, each at a place Pos or with a known number J, and each at least 2 after the one before.
+% The last has none after it: a test on known values that settles the requirement comes before its
+% lookups, in every way to write it, and the plans are those of the loop that leaves the last out.
+next_job(Key, Loop, Body, Text) :-
+    atomic_list_concat(Parts, '@', Body),
+    atomic_list_concat(Parts, Key, Body1),
+    atomic_list_concat(["TABLE s\n  KNOWN J IN 1..3\n  UNKNOWN Pos IN 1..3\n  UNKNOWN V IN 0..5\nCONSTRAINT d\n\c
+                         \x20 MUSTBE ALLDIFFERENT(s.Pos)\nCONSTRAINT c\n  FOREACH p IN ", Loop, "\n", Body1, "\n"], Text).
+
+test(a_requirement_settled_by_known_values_looks_nothing_up) :-
+    forall(member(Key, ['Pos', 'J']),
+           (   next_job(Key, '1..2', "  MUSTBE s[@ = p + 1].V >= s[@ = p].V + 2", T0),
+               ir_plans(T0, Plans0),
+               assertion(Plans0 == 24),
+               forall(member(Body, ["  MUSTBE s[@ = p + 1].V >= s[@ = p].V + 2 WHENEVER p < 3",
+                                    "  MUSTBE p = 3 OR s[@ = p + 1].V >= s[@ = p].V + 2",
+                                    "  MUSTBE s[@ = p + 1].V >= s[@ = p].V + 2 OR p = 3",
+                                    "  MUSTBE NOT (p < 3) OR s[@ = p + 1].V >= s[@ = p].V + 2",
+                                    "  MUSTBE (p < 3) <= (s[@ = p + 1].V >= s[@ = p].V + 2)",
+                                    "  MUSTBE s[@ = p + 1].V >= s[@ = p].V + 2 WHENEVER p < 3 AND s[J = 1].V >= 0",
+                                    "  LOCAL b = s[@ = p + 1]\n  MUSTBE b.V >= s[@ = p].V + 2 WHENEVER p < 3",
+                                    "  LOCAL b = s[@ = p + 1]\n  LOCAL v = b.V - 2\n  LOCAL last = 3\n\c
+                                     \x20 MUSTBE v >= s[@ = p].V WHENEVER p < last\n  MUSTBE b.V >= 2 WHENEVER p < last"]),
+                      (   next_job(Key, '1..3', Body, T),
+                          ir_plans(T, Plans),
+                          assertion(Key-Body-Plans == Key-Body-Plans0)
+                      ))
+           )).
+
+% No known value excuses the row: an error that names it, and not a plan that is missing or has one
+% requirement more (nobody after the last: V = 0 for it, in the third).
+test(a_row_that_can_never_be_there) :-
+    forall(( member(Key, ['Pos', 'J']),
+             member(Body, ["  MUSTBE s[@ = p + 1].V >= 2",
+                           "  MUSTBE s[@ = p + 1].V >= 2 WHENEVER p < 4",
+                           "  MUSTBE s[@ = p + 1].V >= 2 WHENEVER s[J = p].V > 0",
+                           "  LOCAL b = s[@ = p + 1]\n  MUSTBE b.V >= 2 WHENEVER p < 3\n  MUSTBE b.V <= 4"]) ),
+           (   next_job(Key, '1..3', Body, Text),
+               catch(( ir_plans(Text, Plans), Found = plans(Plans) ), error(no_single_row(_, Given, N), _), Found = none(Given, N)),
+               assertion(Key-Body-Found == Key-Body-none([4], 0))
+           )).
+
+% A row found by its own chosen value, which the solver may leave without one (nobody at 1): only the
+% test on it fails. Two people at 0..2, V 0 or 1: 36 plans, 32 of them without two at 1.
+test(a_row_of_a_chosen_value_may_be_missing) :-
+    Count = [Body, Plans]>>(
+        atomic_list_concat(["TABLE s\n  KNOWN J IN 1..2\n  UNKNOWN Pos IN 0..2\n  UNKNOWN V IN 0..1\nCONSTRAINT c\n  MUSTBE ", Body, "\n"], T),
+        ir_plans(T, Plans0),
+        assertion(Body-Plans0 == Body-Plans)),
+    call(Count, "s[Pos = 1].V = 1", 8),                                     % one at 1, with V 1
+    call(Count, "s[Pos = 1].V = 1 WHENEVER COUNT(s[Pos = 1]) = 1", 24),     % that, or nobody at 1 (16); never two
+    call(Count, "NOT s[Pos = 1].V = 1", 24),                                % nobody at 1, or one with V 0
+    call(Count, "s[Pos = 1].V = 1 OR s[J = 1].V = 1", 18).
+
 % Added up or optimized, a missing row has no number: an error, not a value left out silently.
 test(a_lookup_with_no_row_has_no_number) :-
     none_car("  MUSTBE SUM(cars[Car = x.Car].Seats FOR x IN people) <= 6\n", T1),
@@ -2588,6 +2642,15 @@ test(rules_out_a_plan_or_adds_nothing) :-
     forall(member(Labels-Expected, [["first"]-true, ["early"]-false, ["first", "early"]-true]),
            (   service([F, D]>>test_model(F, Labels, D), Text, D),
                D.rules_out == Expected
+           )).
+
+% What known values settle holds: the last row asks nothing, so the block adds nothing.
+test(rules_out_when_known_values_settle_it) :-
+    Model = "TABLE t\n  KNOWN A IN 1..2\n  UNKNOWN B IN 1..2\nCONSTRAINT next\n  FOREACH a IN ~w\n  MUSTBE t[A = a + 1].B = 1 WHENEVER a < 2\n",
+    forall(member(Loop-Expected, ['1..2'-true, '2..2'-false]),
+           (   format(string(Text), Model, [Loop]),
+               service([F, D]>>test_model(F, ["next"], D), Text, D),
+               assertion(Loop-D.rules_out == Loop-Expected)
            )).
 
 test(error_with_its_line) :-

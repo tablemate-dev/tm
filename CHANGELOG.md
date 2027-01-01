@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`); `make release VERSION=x.y.z` turns the "Unreleased" section into the new version's (see the README, "Version").
 
+## 0.16.1 (2027-01-01)
+
+- Fixed: a requirement that known values settle no longer looks up its rows. `MUSTBE s[Pos = p + 1].V >= s[Pos = p].V + 2 WHENEVER p < 3` had no plan when `Pos` is UNKNOWN, and was an error when it is KNOWN, because there is no row after the last. The same holds for `p = 3 OR ...`, `NOT (p < 3) OR ...` and a row named with `LOCAL`.
+- Fixed: a row found by its own chosen value (`stops[Shop = Butcher]`) that the solver leaves without one fails only the test that uses it, as the documentation says, and not the whole requirement.
+- Changed: a row that can never be there, `s[Pos = p + 1]` beyond the last value declared for `Pos`, is an error ("found no row for 4") and no longer a model with no plan.
+
 ## 0.16.0 (2027-01-01)
 
 - Changed: error messages are shorter. They say what can't be read and where, why if that is certain, and what to write if it can be worked out, and no longer repeat the language's rules or list alternatives: "a column is KNOWN Name IN (...), KNOWN (Name, Name) IN ((...), ...) or UNKNOWN Name IN low..high; this one can't be read at ..." is "this column can't be read at ...".
